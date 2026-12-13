@@ -396,7 +396,9 @@ fn a_restart_after_a_retarget_gives_the_same_difficulty() {
     }
     with_temp_datadir(|| {
         let tip = first_boundary();
-        let ts = view(SPACING_MS, vec![(tip - interval() / 2, 10 * HOUR_MS)]);
+        // Blocks twice as fast as intended: the target halves. (A pause would ease the
+        // target, but the restart difficulty is the proof-of-work limit, which cannot ease.)
+        let ts = view(SPACING_MS / 2, vec![]);
         let blocks = blocks_from(&ts, tip);
         let start = rules::xephash_start_nbits();
 
@@ -421,7 +423,7 @@ fn a_restart_after_a_retarget_gives_the_same_difficulty() {
         restarted.adjust_difficulty();
 
         assert_eq!(running_nbits, restarted.nbits);
-        assert!(ratio(start, running_nbits) > 1.9, "the pause was measured");
+        assert!(ratio(start, running_nbits) < 0.6, "the window was measured");
         // And the same as the view the side branches use.
         let direct = Blockchain::nbits_after_view(tip, start, &ts);
         assert_eq!(running_nbits, direct);
