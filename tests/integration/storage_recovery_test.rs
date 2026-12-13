@@ -40,7 +40,9 @@ fn with_temp_datadir<F: FnOnce()>(f: F) {
 
 /// The block store can no longer be opened (its index is a file, not a database).
 fn break_the_block_index() {
-    let index = datadir::blocks_dir().join("index");
+    let dir = datadir::blocks_dir();
+    std::fs::create_dir_all(&dir).expect("the blocks folder"); // it may not exist yet
+    let index = dir.join("index");
     let _ = std::fs::remove_dir_all(&index);
     std::fs::write(&index, b"this is not a database").expect("replace the block index by a file");
 }

@@ -401,12 +401,16 @@ fn a_restart_after_a_retarget_gives_the_same_difficulty() {
         let start = rules::xephash_start_nbits();
 
         // Node that has been running: the whole chain, difficulty recomputed.
-        let mut running = Blockchain::new();
-        running.chain = blocks.clone();
-        for b in running.chain.iter_mut().skip(1) {
-            b.nbits = start;
-        }
-        running.adjust_difficulty();
+        // (Dropped before the "restart": two chains cannot hold the state database.)
+        let running_nbits = {
+            let mut running = Blockchain::new();
+            running.chain = blocks.clone();
+            for b in running.chain.iter_mut().skip(1) {
+                b.nbits = start;
+            }
+            running.adjust_difficulty();
+            running.nbits
+        };
 
         // The same node after a restart: blocks loaded again, same computation.
         let mut restarted = Blockchain::new();
@@ -416,11 +420,11 @@ fn a_restart_after_a_retarget_gives_the_same_difficulty() {
         }
         restarted.adjust_difficulty();
 
-        assert_eq!(running.nbits, restarted.nbits);
-        assert!(ratio(start, running.nbits) > 1.9, "the pause was measured");
+        assert_eq!(running_nbits, restarted.nbits);
+        assert!(ratio(start, running_nbits) > 1.9, "the pause was measured");
         // And the same as the view the side branches use.
         let direct = Blockchain::nbits_after_view(tip, start, &ts);
-        assert_eq!(running.nbits, direct);
+        assert_eq!(running_nbits, direct);
     });
 }
 
