@@ -646,10 +646,14 @@ impl SyncState {
             // unaffordable stayed in it and kept being relayed.
             chain.prune_mempool_after_block();
 
-            // Persist the new active block and demote the previous tip
-            // if it had been stored as a fork.
-            let _ = storage::save_block_only(&block);
-            let _ = storage::set_block_status(&block.hash, BlockStatus::Active);
+            // Persist the new active block. A failure is never ignored: the
+            // state and the in-memory chain are already at this block, so the
+            // chain is halted (the caller stops the node, and the next start
+            // finds the state one block ahead of the block store and rolls it
+            // back with the undo data).
+            if let Err(e) = persist_active_block(&block) {
+                return Err(persistence_fault(chain, "an accepted block", &e));
+            }
 
             // Try to connect any orphans whose parent is now known.
             drain_orphans(chain, sync_state);
@@ -699,7 +703,12 @@ impl SyncState {
         // Store the block on disk as a side branch before deciding
         // whether to reorganize. If the node restarts, the block is
         // still available.
-        let _ = storage::save_side_chain_block(&block);
+        // A branch that cannot be stored cannot be switched to (the
+        // reorganization reads its blocks from the block store), so a failed
+        // write halts the chain instead of being ignored.
+        if let Err(e) = storage::save_side_chain_block(&block) {
+            return Err(persistence_fault(chain, "a side-branch block", &e));
+        }
 
         if branch_chainwork > active_chainwork {
             // Path 4: the side branch is now heavier. Reorganize.
@@ -1397,6 +1406,24 @@ fn abort_switch(
     }
 }
 
+/// Write a block that was just connected to the block store as an active block.
+fn persist_active_block(block: &Block) -> Result<(), String> {
+    storage::save_block_only(block)?;
+    storage::set_block_status(&block.hash, BlockStatus::Active)
+}
+
+/// A write to the block store failed after the chain changed (or, for a side
+/// branch, before a reorganization that needs the block on disk). The chain is
+/// halted, so no block, transaction or save is accepted from this memory any
+/// more, and the error is returned. The callers that own the node (`handle_block`
+/// and the RPC server) stop it at once when `Blockchain::fault` is set.
+fn persistence_fault(chain: &mut Blockchain, what: &str, e: &str) -> String {
+    let reason = format!("{} could not be written to the block store: {}", what, e);
+    chain.raise_fault(&reason);
+    eprintln!("[node] FATAL: {}", reason);
+    reason
+}
+
 /// Stop the node because the chain is halted. Used by the callers that own the
 /// process (the P2P loop and the RPC server): the in-memory chain is not
 /// written to disk, and the next start repairs the data directory.
@@ -1521,11 +1548,18 @@ fn drain_orphans(chain: &mut Blockchain, sync_state: &mut SyncState) {
                 chain.chain.push(orphan.block.clone());
                 chain.adjust_difficulty();
                 chain.prune_mempool_after_block(); // drop entries the connected orphan made unusable
-                let _ = storage::save_block_only(&orphan.block);
-                let _ = storage::set_block_status(&orphan.block.hash, BlockStatus::Active);
+                if let Err(e) = persist_active_block(&orphan.block) {
+                    // The orphan is applied, but it could not be stored: the
+                    // chain is halted and the caller stops the node.
+                    persistence_fault(chain, "an accepted orphan block", &e);
+                    return;
+                }
                 sync_state.connected_block(&hash);
             } else {
-                let _ = storage::save_side_chain_block(&orphan.block);
+                if let Err(e) = storage::save_side_chain_block(&orphan.block) {
+                    persistence_fault(chain, "a side-branch orphan block", &e);
+                    return;
+                }
                 sync_state.add_side_chain_block(&hash, orphan.block);
             }
         }

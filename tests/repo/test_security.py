@@ -270,6 +270,58 @@ class SourceGuardTests(unittest.TestCase):
         self.assertLess(side.index("rule_block_nbits") if "rule_block_nbits" in side else side.index("E902"),
                         side.index("rule_block_pow"))
 
+    def test_header_rules_check_timestamp_and_chainwork_before_the_proof_of_work(self):
+        src = read("chain/validation.rs")
+        body = src[src.index("pub fn validate_header_only("):]
+        body = body[:body.index("\n}\n")]
+        order = re.findall(r"^\s*(rule_\w+)\(", body, re.M)
+        for cheap in ("rule_block_timestamp_monotonic", "rule_block_chainwork", "rule_block_checkpoint",
+                      "rule_header_nbits_path"):
+            self.assertLess(order.index(cheap), order.index("rule_block_pow"), cheap)
+
+    def test_save_chain_does_not_swallow_storage_errors(self):
+        src = read("storage/mod.rs")
+        body = src[src.index("pub fn save_chain("):]
+        body = body[:body.index("\n}\n")]
+        self.assertNotIn("if let Ok(store)", body)
+        self.assertNotIn("WARNING", body)
+        self.assertIn("BlockStore::open_default()", body)
+        self.assertGreaterEqual(body.count(".map_err("), 3)
+
+    def test_block_persistence_errors_in_p2p_are_not_dropped(self):
+        src = read("p2p/sync.rs")
+        for name in ("save_block_only", "save_side_chain_block", "set_block_status"):
+            self.assertNotRegex(src, r"let _ = storage::%s\(" % name)
+        self.assertIn("persistence_fault(", src)
+        self.assertIn("chain.raise_fault(", src)
+
+    def test_the_start_refuses_a_broken_block_store_and_trusts_no_unmarked_state(self):
+        src = read("storage/mod.rs")
+        self.assertNotIn("XEPAY_STRICT_CHAIN", src)
+        self.assertNotIn("state_matches_chain_tip", src)
+        # the missing-marker branch compares with the root the tip block commits to
+        branch = src[src.index("fn recover_state("):]
+        branch = branch[:branch.index("let root_ok")]
+        self.assertIn("tip.state_root", branch)
+        self.assertNotIn("chain.state.state_root(),\n                    });", branch)
+
+    def test_block_rules_for_messages_use_the_height_of_the_block(self):
+        src = read("chain/validation.rs")
+        self.assertNotIn("_latest()", src)
+        self.assertNotIn("rule_self_send(tx)?", src)
+        self.assertNotIn("rule_message_format(tx)?", src)
+        self.assertIn("rule_self_send_at(tx, height)?", src)
+        self.assertIn("rule_message_format_at(tx, height)?", src)
+
+    def test_supply_info_follows_the_reward_schedule(self):
+        src = read("rpc/rpc.rs")
+        body = src[src.index("fn m_getsupplyinfo("):]
+        body = body[:body.index("fn m_getblockchaininfo(")]
+        self.assertIn("rewarded_blocks_after_in", body)
+        self.assertIn("current_era()", body)
+        self.assertNotIn("initial_reward()", body)
+        self.assertNotIn("era_reward", body)
+
     def test_dependency_pairs_that_must_match(self):
         crypto = read("crypto/Cargo.toml")
         pbkdf2 = re.search(r'^pbkdf2 = \{ version = "([^"]+)"', crypto, re.M).group(1)

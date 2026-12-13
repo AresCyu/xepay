@@ -35,7 +35,7 @@ Fees are paid to the miner. The relay minimum is 1 ALD per byte (higher when the
 
 ## State root
 
-From `STATE_ROOT_ACTIVATION_*` every header carries `state_root`: the root of a hexary Merkle Patricia Trie over all accounts (key = SHA3-256 of the address, leaf value = SHA3-256 of the RLP encoded account, nodes RLP-encoded and referenced by SHA3-256, no inlining of small nodes). A block is accepted only if the root computed after applying it equals the declared one. The block is applied to an in-memory batch first; accounts, undo data and the tip marker are then committed in one synced LevelDB write, so a crash leaves either the old or the new state. On start the node replays, rolls back or rebuilds the state as needed.
+From `STATE_ROOT_ACTIVATION_*` every header carries `state_root`: the root of a hexary Merkle Patricia Trie over all accounts (key = SHA3-256 of the address, leaf value = SHA3-256 of the RLP encoded account, nodes RLP-encoded and referenced by SHA3-256, no inlining of small nodes). A block is accepted only if the root computed after applying it equals the declared one. The block is applied to an in-memory batch first; accounts, undo data and the tip marker are then committed in one synced LevelDB write, so a crash leaves either the old or the new state. On start the node replays, rolls back or rebuilds the state as needed. A state without a tip marker is not trusted: it is kept only when its root equals the root committed by the tip block, otherwise the chain is replayed. A block store that is not one continuous chain stops the start.
 
 ## Auto key-rotation
 
@@ -50,6 +50,8 @@ See `XEPHASH.md`. The block id (`hash`) is the SHA3-256 hash of the full header;
 State root (with the transaction and receipt roots and uncles) and Xephash activate at heights set in `consensus/rules.rs` (see `SPECIFICATION.md`, section 8). Blocks below the activation keep the old rules, so the existing chain stays valid. Every node must upgrade before the activation height.
 
 **Order of the block rules.** `validate_block` runs the cheap rules first (transaction count, timestamp, checkpoint, `nbits`, chainwork), then the rules that walk the transactions (merkle, roots, reward), and the proof of work last, before the signature checks. This is an order of evaluation, not a rule change: a block is valid only when every rule passes, so the set of valid blocks is the same. It only decides which error a block with several defects reports.
+
+The transaction rules that can change through a rule era (note length, message amount and length, the self-send exception for messages) are judged by the rules of the height of the block that carries the transaction, never by the newest rules. A new mempool transaction is judged by the rules of the next block.
 
 ## Genesis
 

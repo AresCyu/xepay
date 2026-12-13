@@ -1088,28 +1088,14 @@ impl RpcHandler {
         };
 
         let current_height = c.height();
-        let era_interval = consensus::subsidy_halving_interval();
-        let current_era = current_height / era_interval;
-
-        let mut remaining_blocks: u64 = 0;
-        let mut era_reward = consensus::initial_reward();
-
-        // No era limit: the loop ends when the reward reaches 0 by itself.
-        let mut era = current_era;
-        loop {
-            let blocks_in_era = if era == current_era {
-                era_interval - (current_height % era_interval)
-            } else {
-                era_interval
-            };
-            remaining_blocks += blocks_in_era;
-            era_reward = era_reward.saturating_mul(consensus::reward_reduction_numerator())
-                / consensus::reward_reduction_denominator();
-            if era_reward == 0 {
-                break;
-            }
-            era += 1;
-        }
+        // The era and the number of blocks that still pay a subsidy come from
+        // the real reward schedule (`reward_reductions_at`, `reward_segment_in`
+        // and the rule eras), the same arithmetic as `calculate_reward`.
+        let current_era = c.current_era();
+        let remaining_blocks = Blockchain::rewarded_blocks_after_in(
+            crate::consensus::rules::rule_schedule(),
+            current_height,
+        );
 
         RpcResponse::ok(json!({
             "max_supply_xepc": to_coin(max_supply),

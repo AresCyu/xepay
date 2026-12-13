@@ -666,6 +666,68 @@ impl Blockchain {
         reward
     }
 
+    /// Number of reward reductions after which the subsidy is 0 (the same
+    /// arithmetic as `calculate_reward`). `u64::MAX` when it never gets there.
+    pub fn reductions_until_no_reward() -> u64 {
+        // A reduction factor of 1 or more would never reach 0; the cap keeps
+        // the loop finite for any constants.
+        const CAP: u64 = 100_000;
+        let mut reward = spec::INITIAL_REWARD;
+        let mut reductions: u64 = 0;
+        while reward != 0 && reductions < CAP {
+            reward = match reward.checked_mul(spec::REWARD_REDUCTION_NUMERATOR) {
+                Some(v) => v / spec::REWARD_REDUCTION_DENOMINATOR,
+                None => 0,
+            };
+            reductions += 1;
+        }
+        if reward == 0 {
+            reductions
+        } else {
+            u64::MAX
+        }
+    }
+
+    /// The first height whose block pays no subsidy, according to `schedule`:
+    /// the first height with `reductions_until_no_reward()` reductions behind
+    /// it. Era lengths come from the rule schedule segment by segment (the same
+    /// arithmetic as `rules::reward_reductions_in`), so a schedule that changes
+    /// the era length is followed. `None` when no height reaches it.
+    pub fn first_height_without_reward_in(schedule: &[crate::consensus::rules::RuleEra]) -> Option<u64> {
+        let needed = Self::reductions_until_no_reward();
+        if needed == u64::MAX {
+            return None;
+        }
+        let mut steps: u64 = 0;
+        let mut start: u64 = 0;
+        let mut interval = crate::consensus::rules::BASE_RULES.subsidy_halving_interval.max(1);
+        for era in schedule {
+            let in_segment = era.activation_height.saturating_sub(start) / interval;
+            if steps.saturating_add(in_segment) >= needed {
+                break; // the reductions are reached inside the current segment
+            }
+            steps = steps.saturating_add(in_segment);
+            start = era.activation_height;
+            interval = era.rules.subsidy_halving_interval.max(1);
+        }
+        let more = needed.saturating_sub(steps);
+        Some(start.saturating_add(more.saturating_mul(interval)))
+    }
+
+    /// Blocks above `height` that will still pay a subsidy, according to
+    /// `schedule`. This is what `getsupplyinfo` reports, so the number follows
+    /// the real reward schedule and the era that has already been passed
+    /// (it never starts again from the initial reward).
+    pub fn rewarded_blocks_after_in(
+        schedule: &[crate::consensus::rules::RuleEra],
+        height: u64,
+    ) -> u64 {
+        match Self::first_height_without_reward_in(schedule) {
+            Some(end) => end.saturating_sub(height.saturating_add(1)),
+            None => u64::MAX,
+        }
+    }
+
     pub fn current_era(&self) -> u64 {
         crate::consensus::rules::reward_reductions_at(self.height())
     }

@@ -123,15 +123,14 @@ pub fn save_chain(chain: &mut Blockchain) -> std::io::Result<()> {
     // Step 3: persist every block to the append-only block store.
     // `write_block` is idempotent, so re-writing already-stored blocks
     // is harmless and guarantees that locally mined blocks are persisted.
-    if let Ok(store) = BlockStore::open_default() {
-        for block in &chain.chain {
-            if let Err(e) = store.write_block(block, BlockStatus::Active) {
-                eprintln!(
-                    "[storage] WARNING: failed to persist block {}: {}",
-                    block.index, e
-                );
-            }
-        }
+    // A failure here is an error: the caller must not be told that the chain
+    // was saved when a block (or the block index) could not be written.
+    let store = BlockStore::open_default()
+        .map_err(|e| Error::other(format!("failed to open the block store: {}", e)))?;
+    for block in &chain.chain {
+        store
+            .write_block(block, BlockStatus::Active)
+            .map_err(|e| Error::other(format!("failed to persist block {}: {}", block.index, e)))?;
     }
 
     Ok(())
@@ -275,22 +274,19 @@ pub fn load_chain() -> std::io::Result<Blockchain> {
     }
 
     // Structural integrity check of the stored chain: every block must sit at
-    // its own height and link to its predecessor. A gap, a duplicate height
-    // or a broken link means the block data is damaged or incomplete. By
-    // default this is reported loudly; set XEPAY_STRICT_CHAIN=1 to refuse to
-    // start instead.
+    // its own height and link to its predecessor. A gap, a duplicate height or
+    // a broken link means the block data is damaged or incomplete, and
+    // everything after this point (the state recovery indexes the chain by
+    // height) assumes a continuous chain, so the start is refused.
     if let Some(problem) = chain_continuity_problem(&blocks) {
-        eprintln!(
-            "[node] WARNING: block store continuity check failed: {}",
-            problem
-        );
-        eprintln!("[node] The stored chain has a gap, a duplicate height or a broken hash link.");
-        if std::env::var("XEPAY_STRICT_CHAIN").is_ok() {
-            return Err(Error::other(format!(
-                "consensus failure: the block store is not a continuous chain: {}",
-                problem
-            )));
-        }
+        return Err(Error::other(format!(
+            "consensus failure: the block store is not a continuous chain: {}. \
+             The block data is damaged or incomplete. BACK UP your wallet file first, \
+             then remove the block data and restart so the node syncs the chain again: \
+             {}",
+            problem,
+            datadir::as_str(&datadir::datadir())
+        )));
     }
 
     let mempool = load_mempool().unwrap_or_default();
@@ -487,58 +483,6 @@ fn open_state_db(db_path: &std::path::Path) -> std::io::Result<crate::storage::S
     }
 }
 
-/// Return true when the on-disk state matches the chain tip.
-///
-/// The check counts the number of distinct addresses that appear in the
-/// chain history, and compares that count with the number of accounts
-/// currently stored in the state database. A state that was rebuilt from
-/// an incomplete block history contains fewer accounts than the chain
-/// requires, even when the reward of the tip block is present.
-///
-/// This is the check that catches the failure mode where the state
-/// contains the reward of the tip block but not the transactions that
-/// came before it: the reward entry is present, but most of the accounts
-/// that the chain history touches are missing.
-fn state_matches_chain_tip(chain: &Blockchain) -> bool {
-    let tip = match chain.chain.last() {
-        Some(t) => t,
-        None => return true,
-    };
-
-    if tip.index == 0 {
-        return true;
-    }
-
-    // Count the distinct addresses that the chain history touches.
-    let mut expected: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-    expected.insert("GENESIS".to_string());
-    for block in &chain.chain {
-        if !block.mined_for.is_empty() {
-            expected.insert(block.mined_for.clone());
-        }
-        for tx in &block.transactions {
-            if validation::is_special_tx(tx) {
-                continue;
-            }
-            expected.insert(tx.from.clone());
-            expected.insert(tx.to.clone());
-        }
-    }
-
-    let actual = chain.state.account_count();
-    if actual < expected.len() {
-        return false;
-    }
-
-    // Verify that the miner of the tip block has the reward of the tip
-    // block in the state. A state that lags the chain tip will be
-    // missing that entry.
-    match chain.state.get_account(&tip.mined_for) {
-        Ok(Some(acc)) => acc.immature_rewards.contains_key(&tip.index),
-        _ => false,
-    }
-}
-
 fn rebuild_state_from_blocks(chain: &mut Blockchain) -> std::io::Result<()> {
     rebuild_state_upto(chain, u64::MAX).map_err(Error::other)?;
     println!(
@@ -608,15 +552,25 @@ fn recover_state(chain: &mut Blockchain) -> Result<(), String> {
     let st = match chain.state.tip() {
         Some(t) => t,
         None => {
-            // State written by an older build (no tip marker).
-            if chain.chain.len() <= 1 || state_matches_chain_tip(chain) {
-                let root = chain.state.state_root();
+            // No tip marker (missing or unreadable). Nothing stored locally says
+            // which block this state belongs to, so it is not trusted: counting
+            // accounts or finding the reward of the tip block proves nothing,
+            // and the root of the local database must not become the new truth.
+            // The state is accepted only when its root equals the state root
+            // that the validated tip block COMMITS to (so the accounts are
+            // exactly the accounts after that block). In every other case the
+            // blocks are replayed, and the replay verifies every declared root.
+            if crate::consensus::rules::state_root_active(tip.index)
+                && !tip.state_root.is_empty()
+                && chain.state.state_root() == tip.state_root
+            {
                 return chain.state.set_tip(&crate::storage::StateTip {
                     height: tip.index,
                     hash: tip.hash.clone(),
-                    state_root: root,
+                    state_root: tip.state_root.clone(),
                 });
             }
+            eprintln!("[node] no state tip marker and no matching state root: replaying the chain");
             return rebuild_state_upto(chain, u64::MAX);
         }
     };
@@ -637,8 +591,16 @@ fn recover_state(chain: &mut Blockchain) -> Result<(), String> {
     }
 
     if st.height < tip.index {
-        let known = &chain.chain[st.height as usize];
-        if known.hash != st.hash || !root_ok(chain, &st) {
+        // The marker must name a block of this chain, and (from the activation
+        // height) its root must be the root that block commits to, not only the
+        // root the marker itself claims.
+        let known = match chain.chain.get(st.height as usize) {
+            Some(b) => b.clone(),
+            None => return rebuild_state_upto(chain, u64::MAX),
+        };
+        let committed_ok = !crate::consensus::rules::state_root_active(known.index)
+            || st.state_root == known.state_root;
+        if known.hash != st.hash || !committed_ok || !root_ok(chain, &st) {
             return rebuild_state_upto(chain, u64::MAX);
         }
         eprintln!(

@@ -73,11 +73,16 @@ pub fn rule_address_format(addr: &str, chain: &Blockchain) -> Result<(), Validat
     Ok(())
 }
 
-pub fn rule_self_send(tx: &Transaction) -> Result<(), ValidationError> {
+/// Self-send rule under the rules of `schedule` at `height`.
+pub fn rule_self_send_in(
+    schedule: &[rules::RuleEra],
+    tx: &Transaction,
+    height: u64,
+) -> Result<(), ValidationError> {
     if tx.from == tx.to {
-        // Allow self-send only if it is a message transaction with a
-        // minimal amount.
-        if tx.is_message_tx() && tx.amount == rules::min_message_amount_latest() {
+        // Allow self-send only if it is a message transaction with the exact
+        // message amount of the rules that apply at `height`.
+        if tx.is_message_tx() && tx.amount == rules::rules_in(schedule, height).min_message_amount {
             return Ok(());
         }
         return Err(ValidationError::new(
@@ -88,10 +93,28 @@ pub fn rule_self_send(tx: &Transaction) -> Result<(), ValidationError> {
     Ok(())
 }
 
-pub fn rule_message_format(tx: &Transaction) -> Result<(), ValidationError> {
+/// Self-send rule at `height`. A block is judged by the rules of its own
+/// height, never by the newest rules, so a later rule era cannot change the
+/// verdict on an old block.
+pub fn rule_self_send_at(tx: &Transaction, height: u64) -> Result<(), ValidationError> {
+    rule_self_send_in(rules::rule_schedule(), tx, height)
+}
+
+/// Self-send rule of the newest rules (for building new transactions).
+pub fn rule_self_send(tx: &Transaction) -> Result<(), ValidationError> {
+    rule_self_send_at(tx, u64::MAX)
+}
+
+/// Message format rule under the rules of `schedule` at `height`.
+pub fn rule_message_format_in(
+    schedule: &[rules::RuleEra],
+    tx: &Transaction,
+    height: u64,
+) -> Result<(), ValidationError> {
     if !tx.is_message_tx() {
         return Ok(());
     }
+    let rule_set = rules::rules_in(schedule, height);
 
     // Message tx must be self-send.
     if tx.from != tx.to {
@@ -101,13 +124,13 @@ pub fn rule_message_format(tx: &Transaction) -> Result<(), ValidationError> {
         ));
     }
 
-    // Amount must be exactly MIN_MESSAGE_AMOUNT.
-    if tx.amount != rules::min_message_amount_latest() {
+    // Amount must be exactly the message amount of the rules at `height`.
+    if tx.amount != rule_set.min_message_amount {
         return Err(ValidationError::new(
             "E054",
             format!(
                 "message transaction amount must be exactly {} ALD",
-                rules::min_message_amount_latest()
+                rule_set.min_message_amount
             ),
         ));
     }
@@ -122,14 +145,24 @@ pub fn rule_message_format(tx: &Transaction) -> Result<(), ValidationError> {
             ))
         }
     };
-    if msg.len() > rules::max_message_len_latest() {
+    if msg.len() > rule_set.max_message_len {
         return Err(ValidationError::new(
             "E054",
-            format!("message exceeds {} bytes", rules::max_message_len_latest()),
+            format!("message exceeds {} bytes", rule_set.max_message_len),
         ));
     }
 
     Ok(())
+}
+
+/// Message format rule at `height` (see `rule_self_send_at`).
+pub fn rule_message_format_at(tx: &Transaction, height: u64) -> Result<(), ValidationError> {
+    rule_message_format_in(rules::rule_schedule(), tx, height)
+}
+
+/// Message format rule of the newest rules (for building new transactions).
+pub fn rule_message_format(tx: &Transaction) -> Result<(), ValidationError> {
+    rule_message_format_at(tx, u64::MAX)
 }
 
 /// SECURITY FIX: `output_script` is part of the txid but NOT of the signing
@@ -1007,9 +1040,12 @@ pub fn validate_header_only(prev: &Block, h: &Block) -> Result<(), ValidationErr
     }
     rule_header_nbits_path(prev, h)?;
     rule_block_checkpoint(h)?;
-    rule_block_pow(h)?;
+    // Constant-time rules before the proof of work: a header with a bad
+    // timestamp or chainwork is refused without verifying its Xephash. The set
+    // of rules is the same; only the order of evaluation changed.
     rule_block_timestamp_monotonic(prev, h)?;
     rule_block_chainwork(prev, h)?;
+    rule_block_pow(h)?;
     Ok(())
 }
 
@@ -1142,11 +1178,13 @@ fn validate_transaction_stateless(
     rule_output_script_empty(tx)?; // unsigned script data is not allowed
     rule_address_format(&tx.from, chain)?;
     rule_address_format(&tx.to, chain)?;
-    rule_self_send(tx)?;
-    rule_message_format(tx)?;
+    // A new (mempool) transaction is judged by the rules of the block it can
+    // go into: the next one.
+    let next_height = chain.height().saturating_add(1);
+    rule_self_send_at(tx, next_height)?;
+    rule_message_format_at(tx, next_height)?;
     rule_amount_nonzero(tx)?;
     rule_money_range(tx)?;
-    let next_height = chain.height().saturating_add(1);
     rule_note_length_at(tx, next_height)?;
     let pk = resolve_pubkey(tx, next_height, |a| chain.state.get_pubkey(a))?;
     rule_signature_with(tx, &pk)?;
@@ -1177,8 +1215,8 @@ pub fn validate_tx_for_block(
     rule_output_script_empty(tx)?; // unsigned script data is not allowed
     rule_address_format(&tx.from, chain)?;
     rule_address_format(&tx.to, chain)?;
-    rule_self_send(tx)?;
-    rule_message_format(tx)?;
+    rule_self_send_at(tx, height)?;
+    rule_message_format_at(tx, height)?;
     rule_amount_nonzero(tx)?;
     rule_money_range(tx)?;
     rule_note_length_at(tx, height)?;
@@ -1258,8 +1296,8 @@ pub fn validate_block_transactions(
         rule_output_script_empty(tx)?; // unsigned script data is not allowed
         rule_address_format(&tx.from, chain)?;
         rule_address_format(&tx.to, chain)?;
-        rule_self_send(tx)?;
-        rule_message_format(tx)?;
+        rule_self_send_at(tx, height)?;
+        rule_message_format_at(tx, height)?;
         rule_amount_nonzero(tx)?;
         rule_money_range(tx)?;
         rule_note_length_at(tx, height)?;
