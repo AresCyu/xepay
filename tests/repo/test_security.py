@@ -331,6 +331,47 @@ class SourceGuardTests(unittest.TestCase):
         # the cheap fee check runs before the proof of work, like in validate_block
         self.assertLess(body.index("rule_block_total_fees(cur)?;"), body.index("pow::block_meets_pow(cur)"))
 
+    def test_every_block_builder_floors_the_timestamp_at_the_parent(self):
+        # A block earlier than its parent is E032; the parent may be ahead of the miner's clock.
+        self.assertIn("pub fn with_min_timestamp(", read("chain/block.rs"))
+        mine = read("chain/blockchain.rs")
+        mine = mine[mine.index("pub fn mine_pending("):]
+        self.assertIn(".with_min_timestamp(prev.timestamp)", mine[:mine.index("pow::mine(")])
+        rpc = read("rpc/rpc.rs")
+        self.assertIn(".with_min_timestamp(previous_timestamp)", rpc)
+        self.assertIn('"previous_timestamp"', rpc)
+        miner = read("cmd/xepay-miner.rs")
+        self.assertIn(".with_min_timestamp(previous_timestamp)", miner)
+        self.assertIn('template["previous_timestamp"]', miner)
+
+    def test_header_nbits_range_is_exactly_the_retarget_clamp(self):
+        src = read("chain/validation.rs")
+        body = src[src.index("pub fn rule_header_nbits_path("):]
+        body = body[:body.index("pub fn rule_genesis_fingerprint(")]
+        self.assertIn("retarget_bounds(prev.nbits)", body)
+        self.assertNotIn("1040", body)  # the old slack
+        self.assertNotIn(", 48)", body)
+
+    def test_no_emergency_difficulty_rule_is_in_the_code(self):
+        # docs/EDA_PROPOSAL.md is a proposal. Nothing may implement it without a decision.
+        for path in walk(suffixes={".rs"}):
+            name = rel(path)
+            if name.startswith(("tests/", "target/")):
+                continue
+            text = path.read_text(encoding="utf-8").lower()
+            self.assertNotIn("emergency_difficulty", text, name)
+            self.assertNotIn("fn eda_", text, name)
+        self.assertIn("not implemented", read("docs/EDA_PROPOSAL.md").lower())
+
+    def test_difficulty_scenarios_are_registered_and_the_model_checks_itself(self):
+        self.assertIn("mod difficulty_scenarios_test;", read("tests/integration/mod.rs"))
+        import subprocess
+        import sys
+        from tests.repo.common import ROOT
+        out = subprocess.run([sys.executable, "-I", str(ROOT / "scripts" / "difficulty_sim.py"), "--check"],
+                             capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+
     def test_dependency_pairs_that_must_match(self):
         crypto = read("crypto/Cargo.toml")
         pbkdf2 = re.search(r'^pbkdf2 = \{ version = "([^"]+)"', crypto, re.M).group(1)

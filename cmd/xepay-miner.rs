@@ -48,6 +48,12 @@ fn main() {
             .unwrap_or("0")
             .parse::<u128>()
             .unwrap_or(0);
+        // Milliseconds; a node that does not send it (older node) means "no floor".
+        let previous_timestamp = template["previous_timestamp"]
+            .as_str()
+            .unwrap_or("0")
+            .parse::<u128>()
+            .unwrap_or(0);
         let nbits = match template["nbits"]
             .as_u64()
             .and_then(|v| u32::try_from(v).ok())
@@ -96,6 +102,7 @@ fn main() {
             previous_chainwork,
         ) {
             Ok(b) => b
+                .with_min_timestamp(previous_timestamp) // never earlier than the parent (E032)
                 .with_uncles(uncles)
                 .with_state_root(template["state_root"].as_str().unwrap_or("").to_string()),
             Err(e) => {

@@ -15,6 +15,7 @@ mod bug_regression_test;
 mod candidate_block_test;
 mod cli_options_test;
 mod coin_creation_test;
+mod difficulty_scenarios_test;
 mod difficulty_test;
 mod ed25519_test;
 mod fee_market_test;

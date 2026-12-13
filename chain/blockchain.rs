@@ -1780,6 +1780,7 @@ impl Blockchain {
             miner,
             prev.chainwork,
         )?
+        .with_min_timestamp(prev.timestamp) // never earlier than the parent (E032)
         .with_state_root(root);
 
         if !pow::mine(&mut new_block, self.nbits) {
@@ -1954,6 +1955,18 @@ pub fn compute_retarget(current_nbits: u32, actual_secs: u64, expected_secs: u64
         new_target = limit; // never easier than the limit
     }
     target_to_nbits(&new_target)
+}
+
+/// The hardest and the easiest `nbits` that `compute_retarget` can return for a
+/// window that ended with `current_nbits`: the results for a window 4x too fast
+/// and 4x too slow (the clamp), in that order. Every valid retarget lies between
+/// them because the rule is monotone in the measured time.
+pub(crate) fn retarget_bounds(current_nbits: u32) -> (u32, u32) {
+    // 250/1000 and 4000/1000 give the fixed-point ratios 64 and 1024 exactly.
+    (
+        compute_retarget(current_nbits, 250, 1000),
+        compute_retarget(current_nbits, 4000, 1000),
+    )
 }
 
 fn target_to_nbits(target: &[u8; 32]) -> u32 {

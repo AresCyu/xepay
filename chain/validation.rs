@@ -1053,7 +1053,8 @@ pub fn validate_header_only(prev: &Block, h: &Block) -> Result<(), ValidationErr
 /// could mint cheap headers with an arbitrarily easy `nbits`. Inside an
 /// interval nbits must equal the parent's; right after a retarget block
 /// the target may change by at most the clamp used by `adjust_difficulty`
-/// (x0.25 .. x4, with slack for nbits rounding). Regtest never retargets.
+/// (x0.25 .. x4, exactly as `compute_retarget` rounds it; no slack). Regtest
+/// never retargets.
 pub fn rule_header_nbits_path(prev: &Block, h: &Block) -> Result<(), ValidationError> {
     // The first Xephash block restarts the difficulty at a fixed value.
     if spec::current_network() != Network::Regtest && h.index == rules::xephash_activation_height()
@@ -1072,13 +1073,18 @@ pub fn rule_header_nbits_path(prev: &Block, h: &Block) -> Result<(), ValidationE
     let retarget_boundary = rules::retarget_after(prev.index);
     let ok = if !retarget_boundary {
         h.nbits == prev.nbits
+    } else if h.nbits == prev.nbits {
+        true // an unusable measurement keeps the difficulty
     } else {
-        let pt = pow::nbits_to_target(prev.nbits);
+        // The exact range of `compute_retarget`: its hardest and its easiest
+        // result for this parent (0.25x .. 4x, compacted, never above the
+        // proof-of-work limit). The retarget is monotone in the measured time,
+        // so the nbits of every valid block lies inside it. A header cannot be
+        // checked more tightly than this: it does not carry the window.
+        let (hardest, easiest) = crate::blockchain::retarget_bounds(prev.nbits);
         let ht = pow::nbits_to_target(h.nbits);
-        let max = crate::blockchain::scale_target(&pt, 1040);
-        let min = crate::blockchain::scale_target(&pt, 48);
-        // SECURITY FIX: also enforce the proof-of-work limit, otherwise a peer
-        // could ratchet up cheap headers with an easier target than allowed.
+        let min = pow::nbits_to_target(hardest);
+        let max = pow::nbits_to_target(easiest);
         ht <= max && ht >= min && ht.as_slice() <= crate::blockchain::pow_limit_bytes().as_slice()
     };
     if !ok {

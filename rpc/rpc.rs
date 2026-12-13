@@ -1175,9 +1175,9 @@ impl RpcHandler {
         let next_height = c.height() + 1;
         let subsidy = Blockchain::calculate_reward(next_height);
 
-        let (prev_hash, previous_chainwork, nbits) = {
+        let (prev_hash, previous_chainwork, nbits, previous_timestamp) = {
             let prev = c.chain.last().unwrap();
-            (prev.hash.clone(), prev.chainwork, c.nbits)
+            (prev.hash.clone(), prev.chainwork, c.nbits, prev.timestamp)
         };
 
         // Transactions are selected and simulated on a throw-away state
@@ -1219,6 +1219,8 @@ impl RpcHandler {
             "height": next_height,
             "previous_hash": prev_hash,
             "previous_chainwork": previous_chainwork.to_string(),
+            // Milliseconds. A block must not be stamped earlier than its parent.
+            "previous_timestamp": previous_timestamp.to_string(),
             "state_root": state_root,
             "nbits": nbits,
             "mining_address": mining_address,
@@ -1913,6 +1915,7 @@ impl RpcHandler {
                 total_fees,
                 state_root,
                 uncles,
+                previous_timestamp,
             ) = {
                 let mut chain = self.state.chain.blocking_write();
                 let prev = chain.chain.last().unwrap().clone();
@@ -1951,6 +1954,7 @@ impl RpcHandler {
                     total_fees,
                     root,
                     uncles,
+                    prev.timestamp,
                 )
             };
 
@@ -1964,7 +1968,10 @@ impl RpcHandler {
                 addr.clone(),
                 previous_chainwork,
             ) {
-                Ok(b) => b.with_uncles(uncles).with_state_root(state_root),
+                Ok(b) => b
+                    .with_min_timestamp(previous_timestamp) // never earlier than the parent (E032)
+                    .with_uncles(uncles)
+                    .with_state_root(state_root),
                 Err(e) => {
                     return RpcResponse::err(&format!("failed to create block: {}", e));
                 }

@@ -182,6 +182,30 @@ impl Block {
         self
     }
 
+    /// Make sure the timestamp is not earlier than `parent_timestamp` (ms).
+    ///
+    /// A block is valid only when its timestamp is not earlier than its parent's
+    /// (`rule_block_timestamp_monotonic`, E032), while the parent may lie up to
+    /// `max_future_block_time_secs` ahead of the local clock. A miner that stamps
+    /// its block with its own clock alone would therefore build a block that every
+    /// node refuses whenever the parent was stamped ahead of that clock (a miner
+    /// whose clock runs fast, or a clock that was stepped back). Every block
+    /// builder calls this after `new_for`; the timestamp, `mined_at`, the
+    /// coinbase id (it commits to the timestamp) and the hash are refreshed.
+    /// A timestamp that is already late enough is left untouched.
+    pub fn with_min_timestamp(mut self, parent_timestamp: u128) -> Self {
+        if self.timestamp >= parent_timestamp {
+            return self;
+        }
+        self.timestamp = parent_timestamp;
+        self.mined_at = format_datetime(parent_timestamp);
+        self.coinbase_txid = sha3_256_hex(
+            format!("{}|{}|{}", self.index, self.mined_for, self.timestamp).as_bytes(),
+        );
+        self.hash = self.calculate_hash();
+        self
+    }
+
     /// Set the state root and refresh the hash.
     pub fn with_state_root(mut self, root: String) -> Self {
         if !rules::state_root_active(self.index) {

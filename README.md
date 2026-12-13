@@ -87,6 +87,7 @@ XEPC_MINE_FOR="<address>" ./xepay-miner   # stand-alone miner (all CPU cores)
 | `docs/SPECIFICATION.md` | all parameters: supply, emission, fees, networks, P2P |
 | `docs/CONSENSUS.md` | block validity rules, difficulty, state root |
 | `docs/XEPHASH.md` | the proof-of-work algorithm and the `xephash` tool |
+| `docs/DIFFICULTY_AUDIT.md`, `docs/EDA_PROPOSAL.md` | how the difficulty behaves when mining stops (audit), and the evaluated, NOT implemented, emergency rules |
 | `docs/CHECKPOINTS.md` | how checkpoints work and how to add them |
 | `docs/GENESIS_AND_RULES.md` | immutable genesis, current pinned values, rule schedule and upgrade process |
 | `docs/SOFT_FORK_ANNOUNCEMENT.md` | template and checklist for a rule change |

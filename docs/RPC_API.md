@@ -67,7 +67,7 @@ Client for scripts: `clients/python/xepay_rpc.py` (documentation in the file, ex
 
 ## Mining
 
-- `getblocktemplate <mining_address>`: template with transactions chosen by fee rate and the `state_root` to commit to.
+- `getblocktemplate <mining_address>`: template with transactions chosen by fee rate and the `state_root` to commit to; `previous_timestamp` (ms) is the floor of the block timestamp.
 - `submitblock <block_json>`: validate and connect a mined block.
 - `generatetoaddress <n> <address>`: mine n blocks (useful on regtest).
 - `getaddtowallet`, `getaddtoaddress <address>`: choose the mining target.
