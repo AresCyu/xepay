@@ -36,6 +36,54 @@ use crate::blockchain::Blockchain;
 use crate::storage::{self, BlockStatus};
 use crate::validation;
 
+/// How long past the consensus limit a block that is "too far in the future" is
+/// still only WAITED for, in seconds. A block whose timestamp is ahead of the
+/// local clock by more than `max_future_block_time_at` is not valid YET, but it
+/// is not a forgery either: the clock of the node that mined it, or this node's
+/// own clock, may be off. Such a block is kept and checked again when the local
+/// clock has caught up; the peer that sent it is not punished. A block that is
+/// further ahead than this stays an ordinary rejection. This is a node policy,
+/// not a consensus rule: it never changes which blocks are valid.
+pub const FUTURE_BLOCK_WAIT_SECS: u64 = 7_200;
+
+/// Maximum number of blocks waiting for the local clock (oldest dropped first).
+pub const MAX_FUTURE_BLOCKS: usize = 32;
+
+/// What the local clock says about a block timestamp.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FutureVerdict {
+    /// Not ahead of the consensus limit: the normal rules decide.
+    Current,
+    /// Ahead of the consensus limit, but within `FUTURE_BLOCK_WAIT_SECS` of it:
+    /// not valid yet, wait for the clock.
+    Wait,
+    /// Further ahead than that: an ordinary rejection (E050).
+    TooFar,
+}
+
+/// Classify `timestamp_ms` against the local clock `now_ms` (both milliseconds).
+/// `limit_secs` is the consensus limit in force (`rules::max_future_block_time_at`).
+/// Pure: no clock is read, so it is testable with any "now".
+pub fn future_verdict(timestamp_ms: u128, now_ms: u128, limit_secs: u64) -> FutureVerdict {
+    let limit_ms = now_ms.saturating_add(u128::from(limit_secs).saturating_mul(1000));
+    if timestamp_ms <= limit_ms {
+        return FutureVerdict::Current;
+    }
+    let wait_ms = u128::from(FUTURE_BLOCK_WAIT_SECS).saturating_mul(1000);
+    if timestamp_ms <= limit_ms.saturating_add(wait_ms) {
+        FutureVerdict::Wait
+    } else {
+        FutureVerdict::TooFar
+    }
+}
+
+/// A block that waits for the local clock, and the peer that sent it.
+#[derive(Debug, Clone)]
+pub struct FutureBlock {
+    pub block: Block,
+    pub from_peer: Option<u64>,
+}
+
 /// Maximum number of blocks that can be requested from a single peer at once.
 pub const MAX_BLOCKS_IN_TRANSIT_PER_PEER: usize = 16;
 
@@ -242,6 +290,11 @@ pub enum BlockOutcome {
     Orphan,
     /// The block was already known.
     Duplicate,
+    /// The block is ahead of the local clock by more than the consensus limit,
+    /// but not by much (`FUTURE_BLOCK_WAIT_SECS`). It was kept and is checked
+    /// again when the clock has caught up (`SyncState::take_due_future_blocks`).
+    /// It is not an invalid block and the peer must not be punished.
+    Deferred,
     /// The block failed validation. The `code` field is the validation
     /// error code (for example "E021" or "E022") so that the caller can
     /// decide whether the failure is a misbehavior or a state mismatch
@@ -274,6 +327,9 @@ pub struct SyncState {
     pub side_chain_pool: HashMap<String, Block>,
     /// Insertion order of the side chain pool, used for FIFO pruning.
     pub side_chain_order: VecDeque<String>,
+    /// Blocks that are ahead of the local clock and wait for it (oldest first).
+    /// Bounded by `MAX_FUTURE_BLOCKS`.
+    pub future_blocks: VecDeque<FutureBlock>,
 }
 
 impl Default for SyncState {
@@ -296,6 +352,7 @@ impl SyncState {
             orphan_added_at: HashMap::new(),
             side_chain_pool: HashMap::new(),
             side_chain_order: VecDeque::new(),
+            future_blocks: VecDeque::new(),
         }
     }
 
@@ -577,6 +634,38 @@ impl SyncState {
         ready
     }
 
+    /// Keep a block that is ahead of the local clock. Returns `false` when the
+    /// block is already waiting. The pool is bounded: the oldest entry makes room.
+    pub fn defer_future_block(&mut self, block: Block, from_peer: Option<u64>) -> bool {
+        if self.future_blocks.iter().any(|f| f.block.hash == block.hash) {
+            return false;
+        }
+        while self.future_blocks.len() >= MAX_FUTURE_BLOCKS {
+            self.future_blocks.pop_front();
+        }
+        self.future_blocks.push_back(FutureBlock { block, from_peer });
+        true
+    }
+
+    /// Remove and return the waiting blocks whose timestamp the local clock
+    /// `now_ms` now allows, in the order they were deferred. The caller runs them
+    /// through `process_block` again, which applies every rule in full. Nothing
+    /// is returned for a block that is still ahead of the consensus limit.
+    pub fn take_due_future_blocks(&mut self, now_ms: u128) -> Vec<FutureBlock> {
+        let mut due: Vec<FutureBlock> = Vec::new();
+        let mut waiting: VecDeque<FutureBlock> = VecDeque::new();
+        while let Some(f) = self.future_blocks.pop_front() {
+            let limit = crate::consensus::rules::max_future_block_time_at(f.block.index);
+            if future_verdict(f.block.timestamp, now_ms, limit) == FutureVerdict::Current {
+                due.push(f);
+            } else {
+                waiting.push_back(f);
+            }
+        }
+        self.future_blocks = waiting;
+        due
+    }
+
     /// Add a block whose parent is known to the side chain pool. The
     /// block has already been validated. Returns `true` if the block was
     /// added, `false` if it was already present.
@@ -616,6 +705,22 @@ impl SyncState {
         if chain.has_block_hash(&block.hash) || sync_state.side_chain_pool.contains_key(&block.hash)
         {
             return Ok(BlockOutcome::Duplicate);
+        }
+
+        // A block that is only a little ahead of the local clock is not a
+        // forgery: wait for the clock instead of rejecting it (and punishing the
+        // peer that relayed it). Only a block that already carries valid work for
+        // the difficulty we expect is kept, so junk cannot fill the pool; every
+        // rule is applied in full when the block is processed again.
+        let limit = crate::consensus::rules::max_future_block_time_at(block.index);
+        if future_verdict(block.timestamp, crate::utils::now_millis(), limit) == FutureVerdict::Wait
+        {
+            let extends_tip = chain.chain.last().map(|t| t.hash == block.previous_hash) == Some(true);
+            let difficulty_fits = !extends_tip || block.nbits == chain.nbits;
+            if difficulty_fits && validation::rule_block_pow(&block).is_ok() {
+                sync_state.defer_future_block(block, from_peer);
+                return Ok(BlockOutcome::Deferred);
+            }
         }
 
         // Validate the block against the current active tip. A block

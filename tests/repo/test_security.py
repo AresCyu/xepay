@@ -372,6 +372,23 @@ class SourceGuardTests(unittest.TestCase):
                              capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
 
+    def test_early_blocks_wait_instead_of_punishing_the_peer(self):
+        sync = read("p2p/sync.rs")
+        body = sync[sync.index("pub fn process_block("):]
+        body = body[:body.index("let parent_is_active_tip")]
+        self.assertIn("FutureVerdict::Wait", body)
+        self.assertIn("validation::rule_block_pow(&block).is_ok()", body)  # only blocks with work are kept
+        self.assertIn("BlockOutcome::Deferred", body)
+        net = read("p2p/network.rs")
+        self.assertIn("BlockOutcome::Deferred", net)
+        self.assertIn("take_due_future_blocks", net)
+        self.assertIn("process_due_future_blocks().await", net[net.index("async fn on_tick"):])
+        self.assertIn("forgivable", net)
+        # The consensus limit is not touched by this policy.
+        self.assertIn("MAX_FUTURE_BLOCK_TIME_SECS: u64 = 600;", read("consensus/spec.rs"))
+        self.assertIn("pub const FUTURE_BLOCK_WAIT_SECS: u64 = 7_200;", sync)
+        self.assertIn("mod timestamp_protection_test;", read("tests/integration/mod.rs"))
+
     def test_dependency_pairs_that_must_match(self):
         crypto = read("crypto/Cargo.toml")
         pbkdf2 = re.search(r'^pbkdf2 = \{ version = "([^"]+)"', crypto, re.M).group(1)

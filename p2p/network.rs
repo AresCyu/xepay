@@ -577,6 +577,7 @@ impl Network {
         self.peer_manager.tick();
         self.addr_book.prune(Duration::from_secs(3600));
         self.sync_state.expire_requests();
+        self.process_due_future_blocks().await;
 
         let stalling_peers = self.sync_state.check_stalling_peers(self.stalling_timeout);
         for peer_id in stalling_peers {
@@ -1748,7 +1749,10 @@ impl Network {
         // STORED copy becomes the parent of the next header, never the copy
         // that was sent, so a header that only claims a known hash cannot
         // change what the following headers are checked against.
-        let invalid: Option<(u64, String)> = {
+        // `forgivable`: the header is only ahead of the local clock (E050), by a
+        // little, and carries valid work. That is a clock difference, not
+        // misbehavior: the batch is dropped and the peer keeps its connection.
+        let invalid: Option<(u64, String, bool)> = {
             let chain_handle = self.chain.clone();
             let chain = chain_handle.read().await;
             let mut found = None;
@@ -1771,14 +1775,29 @@ impl Network {
                     }
                 }
                 if let Err(e) = validation::validate_header_only(&prev, h) {
-                    found = Some((h.index, e.to_string()));
+                    let limit = crate::consensus::rules::max_future_block_time_at(h.index);
+                    let forgivable = e.code == "E050"
+                        && crate::p2p::sync::future_verdict(
+                            h.timestamp,
+                            crate::utils::now_millis(),
+                            limit,
+                        ) == crate::p2p::sync::FutureVerdict::Wait
+                        && validation::rule_block_pow(h).is_ok();
+                    found = Some((h.index, e.to_string(), forgivable));
                     break;
                 }
                 prev = h.clone();
             }
             found
         };
-        if let Some((index, why)) = invalid {
+        if let Some((index, why, forgivable)) = invalid {
+            if forgivable {
+                println!(
+                    "[p2p] header {} from {} is ahead of the local clock; dropped, not punished: {}",
+                    index, id, why
+                );
+                return;
+            }
             self.punish(id, 50, &format!("invalid header at {}: {}", index, why))
                 .await;
             return;
@@ -1883,6 +1902,55 @@ impl Network {
             self.send_getheaders(id).await;
         }
         self.request_blocks_from_peers().await;
+    }
+
+    /// Process again the blocks that waited for the local clock and that the
+    /// clock now allows. They go through `process_block`, which applies every
+    /// rule in full; nobody is punished here (the sender may be gone, and the
+    /// block was only early).
+    async fn process_due_future_blocks(&mut self) {
+        if self.sync_state.future_blocks.is_empty() {
+            return;
+        }
+        let due = self
+            .sync_state
+            .take_due_future_blocks(crate::utils::now_millis());
+        for waiting in due {
+            let height = waiting.block.index;
+            let hash = waiting.block.hash.clone();
+            let mut chain = self.chain.write().await;
+            let outcome = SyncState::process_block(
+                &mut chain,
+                waiting.block,
+                waiting.from_peer,
+                &mut self.sync_state,
+            );
+            if let Some(reason) = chain.fault() {
+                crate::p2p::sync::halt_node(reason);
+            }
+            drop(chain);
+            match outcome {
+                Ok(BlockOutcome::Connected) | Ok(BlockOutcome::Reorganized) => {
+                    self.inv.add_block(&hash);
+                    self.sync_state.connected_block(&hash);
+                    self.broadcast_block_announcement(&hash);
+                    println!("[p2p] block {} accepted after waiting for the clock", height);
+                    self.request_blocks_from_peers().await;
+                }
+                Ok(BlockOutcome::SideChain) => {
+                    self.inv.add_block(&hash);
+                    self.sync_state.connected_block(&hash);
+                }
+                Ok(BlockOutcome::Invalid { code, message }) => {
+                    println!(
+                        "[p2p] block {} dropped after waiting for the clock: [{}] {}",
+                        height, code, message
+                    );
+                }
+                Ok(_) => {}
+                Err(e) => println!("[p2p] block {} could not be processed: {}", height, e),
+            }
+        }
     }
 
     async fn handle_block(&mut self, id: u64, block: Block) {
@@ -1993,6 +2061,18 @@ impl Network {
                 // Already known. Forget that it was marked as received, or
                 // the hash would stay in that set for good.
                 self.sync_state.connected_block(&hash);
+            }
+            Ok(BlockOutcome::Deferred) => {
+                // Ahead of the local clock by more than the consensus limit,
+                // but only a little: the block waits for the clock (see
+                // `SyncState::take_due_future_blocks`). Not misbehavior: the
+                // clock of the miner or of this node may be off, so the peer
+                // is not punished and the block is not marked invalid.
+                self.sync_state.connected_block(&hash);
+                println!(
+                    "[p2p] block {} from {} is ahead of the local clock; waiting for it",
+                    height, id
+                );
             }
             Ok(BlockOutcome::Invalid { code, message }) => {
                 // The block failed validation. Some failures indicate a

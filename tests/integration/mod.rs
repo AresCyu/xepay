@@ -46,6 +46,7 @@ mod storage_durability_test;
 mod storage_recovery_test;
 mod storage_test;
 mod supply_reorg_test;
+mod timestamp_protection_test;
 mod uncle_test;
 mod validation_test;
 mod vectors_test;
