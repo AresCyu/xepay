@@ -3,6 +3,13 @@
 // file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
 
 //! Chain parameters shared by transaction and block validation.
+//!
+//! These are the parameters of the stand-alone core, NOT of the Mainnet: the
+//! node does not use this crate, and the reward rule below (halving by a
+//! binary shift, no supply cap) is not the Mainnet monetary policy (10% less
+//! every 5,200,000 blocks, 780,000,000 XEPC at most), which is defined in
+//! `consensus/spec.rs` of the node. There is deliberately no Mainnet parameter
+//! set here; see `core/README.md`, "Monetary policy".
 
 use crate::scheme::{ALGO_ED25519, ALGO_FALCON_512}; // algorithm ids
 

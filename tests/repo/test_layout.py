@@ -131,6 +131,23 @@ class LayoutTests(unittest.TestCase):
         self.assertTrue((ROOT / "crypto" / "cmd" / "xephash.rs").is_file())
         self.assertFalse((ROOT / "crypto" / "src" / "bin").exists())
 
+    def test_the_stand_alone_core_stays_out_of_the_node_and_has_no_mainnet_parameters(self):
+        # xepay-core has another reward rule (halving by a shift, no supply cap, u128
+        # amounts), so it must not be wired into the node by accident.
+        node_manifest = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+        deps = node_manifest.split("[dependencies]", 1)[1].split("\n[", 1)[0]
+        self.assertNotIn("xepay-core", deps)
+        self.assertNotIn("xepay_core", deps)
+        for folder in ("chain", "consensus", "keys", "node", "p2p", "rpc", "storage", "wallet", "cmd"):
+            for f in (ROOT / folder).rglob("*.rs"):
+                self.assertNotIn("xepay_core", f.read_text(encoding="utf-8"), str(f))
+        self.assertNotIn("xepay_core", (ROOT / "lib.rs").read_text(encoding="utf-8").replace("//!", ""))
+        params = (ROOT / "core" / "src" / "params.rs").read_text(encoding="utf-8")
+        self.assertIsNone(re.search(r"fn\s+(mainnet|main_net|main)\b", params))
+        self.assertIn("NOT of the Mainnet", params)
+        readme = (ROOT / "core" / "README.md").read_text(encoding="utf-8")
+        self.assertIn("NOT the Mainnet policy", readme)
+
 
 if __name__ == "__main__":
     unittest.main()

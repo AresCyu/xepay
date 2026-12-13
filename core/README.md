@@ -52,6 +52,37 @@ The workspace `Cargo.lock` pins `ed25519-dalek`; build with `--locked` to keep i
 6. A transaction with `amount = 0` is rejected; a new account is created on its
    first incoming payment with `active_auth_hash = address[1..33]`.
 
+## Monetary policy: this crate is NOT the Mainnet policy
+
+The Mainnet monetary policy lives in ONE place, `consensus/spec.rs` of the node
+(reward 15 XEPC, 10% less every 5,200,000 blocks, maximum supply 780,000,000
+XEPC; the node enforces the supply cap and pays the fees to the miner without
+creating coins). `xepay-core` does not follow it:
+
+| | node (`xepay`, Mainnet) | `xepay-core` |
+|---|---|---|
+| reward reduction | x 9/10 every 5,200,000 blocks | halves (`>> halvings`) every `halving_interval` blocks |
+| maximum supply | 780,000,000 XEPC, enforced | none (the halving bounds it, no rule rejects a block) |
+| amounts | `u64` ALD | `u128` |
+| parameter sets | Main, Test, Regtest | `regtest()` only: there is NO Mainnet constructor |
+
+So a node built from this crate would reward, validate and serialize differently
+from Mainnet and would follow another chain. That is why it is not wired into
+`xepay`, and `tests/repo/test_layout.py` fails if the node starts to depend on
+it, if a Mainnet-looking parameter set is added to it, or if its manifest names
+the node. To make it a Mainnet engine, all of this must happen first, as a
+planned migration and not as a side effect of a refactoring:
+
+1. one monetary policy (the reduction factor, the era length and the supply cap
+   come from one definition that both implementations read, or the core takes
+   them as explicit parameters filled from `consensus/spec.rs`);
+2. shared test vectors for reward, supply cap and fee handling, checked by BOTH
+   implementations (`test-vectors/` is the place);
+3. the same block, transaction and hash serialization, or a deliberate new
+   chain with its own genesis;
+4. an activation height and a coordinated upgrade if it ever replaces the
+   validation of a running network.
+
 ## Status
 
 * `cargo test -p xepay-core` runs 37 unit tests (`src/tests.rs`); they passed in the

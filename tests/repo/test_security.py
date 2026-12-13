@@ -322,6 +322,15 @@ class SourceGuardTests(unittest.TestCase):
         self.assertNotIn("initial_reward()", body)
         self.assertNotIn("era_reward", body)
 
+    def test_verifychain_recomputes_the_fees_and_checks_the_state_root_format(self):
+        src = read("chain/validation.rs")
+        body = src[src.index("pub fn validate_chain("):]
+        body = body[:body.index("pub fn validate_mempool(")]
+        self.assertIn("rule_block_total_fees(cur)?;", body)
+        self.assertIn("rule_block_state_root_format(cur)?;", body)
+        # the cheap fee check runs before the proof of work, like in validate_block
+        self.assertLess(body.index("rule_block_total_fees(cur)?;"), body.index("pow::block_meets_pow(cur)"))
+
     def test_dependency_pairs_that_must_match(self):
         crypto = read("crypto/Cargo.toml")
         pbkdf2 = re.search(r'^pbkdf2 = \{ version = "([^"]+)"', crypto, re.M).group(1)

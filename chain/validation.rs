@@ -1582,6 +1582,13 @@ pub fn validate_chain(chain: &mut Blockchain) -> Result<(), ValidationError> {
                 ));
             }
             rule_block_roots(cur)?;
+            // The fees of a block are the sum of the fees of its transactions.
+            // `expected_block_reward` below uses the declared `total_fees`, so
+            // without this check a block that declares too many fees (and the
+            // matching reward) would pass a chain verification. The state root
+            // must at least be well formed (its value needs the replay).
+            rule_block_total_fees(cur)?;
+            rule_block_state_root_format(cur)?;
             if !pow::block_meets_pow(cur) {
                 return Err(ValidationError::new(
                     "E037",
