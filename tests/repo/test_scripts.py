@@ -96,7 +96,7 @@ class BumpVersionTests(unittest.TestCase):
     def test_rules_cover_the_places_that_the_version_test_checks(self):
         paths = {rule.path for rule in bump.RULES}
         for needed in ("Cargo.toml", "crypto/Cargo.toml", "core/Cargo.toml", "Cargo.lock",
-                       "consensus/spec.rs", "p2p/wire/message.rs",
+                       "version/mod.rs", "p2p/wire/message.rs",
                        "docs/SPECIFICATION.md", "AGENTS.md", "packaging/rpm/xepay.spec",
                        "packaging/homebrew/xepay.rb", "packaging/scoop/xepay.json",
                        "packaging/winget/XepayProject.Xepay.yaml",
@@ -111,7 +111,7 @@ class BumpVersionTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(bump.problems(self.root), [])
         self.assertEqual(bump.current_version(self.root), "9.9.9")
-        self.assertIn('pub const VERSION: &str = "9.9.9";', (self.root / "consensus/spec.rs").read_text())
+        self.assertIn('pub const VERSION: &str = "9.9.9";', (self.root / "version/mod.rs").read_text())
         self.assertIn("/xepay:9.9.9/", (self.root / "p2p/wire/message.rs").read_text())
         self.assertIn("Version:        9.9.9", (self.root / "packaging/rpm/xepay.spec").read_text())
         self.assertIn("download/v9.9.9/", (self.root / "packaging/scoop/xepay.json").read_text())
@@ -220,13 +220,13 @@ class BumpVersionTests(unittest.TestCase):
         self.assertEqual(bump.current_version(self.root), "0.10.0")
 
     def test_inconsistent_tree_is_refused_and_reported(self):
-        path = self.root / "consensus/spec.rs"
+        path = self.root / "version/mod.rs"
         path.write_text(path.read_text().replace('"%s"' % self.old, '"0.0.5"', 1))
         err = self.assert_refused("9.9.9")
-        self.assertIn("consensus/spec.rs", err)
+        self.assertIn("version/mod.rs", err)
         code, out, err = self.run_main("--check")
         self.assertEqual(code, 1)
-        self.assertIn("consensus/spec.rs", err)
+        self.assertIn("version/mod.rs", err)
 
     def test_missing_file_is_refused(self):
         (self.root / "AGENTS.md").unlink()
@@ -469,7 +469,7 @@ class ReleaseScriptTests(unittest.TestCase):
         self.assert_fails("linux-x64", "--bin-dir", str(self.bins), "--out", str(self.out), text="release note missing")
 
     def test_inconsistent_version_is_refused(self):
-        path = self.tree / "consensus/spec.rs"
+        path = self.tree / "version/mod.rs"
         path.write_text(path.read_text().replace('"%s"' % self.version, '"0.0.5"', 1))
         self.assert_fails("linux-x64", "--bin-dir", str(self.bins), "--out", str(self.out), text="not the same")
         ok = self.release("linux-x64", "--bin-dir", str(self.bins), "--out", str(self.out), "--skip-checks")

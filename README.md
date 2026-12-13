@@ -94,6 +94,8 @@ XEPC_MINE_FOR="<address>" ./xepay-miner   # stand-alone miner (all CPU cores)
 | `docs/HARD_FORK_ED25519.md`, `docs/KEY_ROTATION.md`, `docs/FALCON_HARDFORK.md` | signatures, key rotation and the Falcon-512 upgrade path |
 | `docs/ARCHITECTURE.md`, `docs/P2P_NETWORK.md`, `docs/SECURITY.md`, `docs/SECURITY_AUDIT.md` | design, threat model and audit notes |
 | `docs/RPC_API.md`, `docs/WALLET.md`, `docs/GETTING_STARTED.md` | usage |
+| `docs/VERSIONING.md`, `docs/OBSERVABILITY.md` | the version file, logging and metrics |
+| `docs/DESIGN_P2P_ENCRYPTION.md`, `docs/DESIGN_PRUNING_SNAPSHOT.md` | designs that are NOT implemented: encrypted P2P transport with NAT traversal, state snapshots and pruning |
 | `docs/release-history/` | release notes |
 
 ## License

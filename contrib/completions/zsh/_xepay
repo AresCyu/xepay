@@ -58,6 +58,7 @@ commands=(
   'decoderawtransaction:decode a transaction'
   'testmempoolaccept:test whether the mempool would accept a transaction'
   'getmempoolinfo:mempool summary'
+  'getmetrics:node counters since start'
   'getnonce:next expected nonce of an address'
   'generatetoaddress:mine blocks to an address'
   'sendtoaddress:send coins'

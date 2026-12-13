@@ -10,7 +10,8 @@
 //! - `chain/`     the chain state, validation, proof of work check; `types/` (blocks, transactions)
 //! - `consensus/` consensus parameters, rule schedule and the genesis block
 //! - `keys/`      addresses of the network the node runs on (the primitives are in `crypto/`)
-//! - `node/`      configuration file, data directory, small helpers
+//! - `node/`      configuration file, data directory, logging, metrics, small helpers
+//! - `version/`   the software version (one file, see `docs/VERSIONING.md`)
 //! - `p2p/`       peer-to-peer network; `discovery/`, `session/`, `wire/`, `relay/`
 //! - `rpc/`       JSON-RPC server and its login
 //! - `storage/`   `blocks/` (block files, index, undo data, journal), `accounts/` (state database, trie)
@@ -32,6 +33,7 @@ pub mod p2p;
 #[path = "rpc/rpc.rs"]
 pub mod rpc;
 pub mod storage;
+pub mod version;
 #[path = "wallet/wallet.rs"]
 pub mod wallet;
 

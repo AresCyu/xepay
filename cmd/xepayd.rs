@@ -36,7 +36,7 @@ fn main() {
             "-daemon" | "--daemon" => daemon = true,
             "-printtoconsole" | "--printtoconsole" => print_to_console = true,
             "-version" | "-v" => {
-                println!("xepayd {}", env!("CARGO_PKG_VERSION"));
+                println!("xepayd {}", xepay::version::VERSION);
                 return;
             }
             "--daemon-child" => is_daemon_child = true,
@@ -66,7 +66,7 @@ fn main() {
                 return;
             }
             "--version" => {
-                println!("xepayd {}", env!("CARGO_PKG_VERSION"));
+                println!("xepayd {}", xepay::version::VERSION);
                 return;
             }
             other if xepay::datadir::apply_path_option(other) => {}
@@ -107,6 +107,18 @@ fn main() {
     println!(
         "XEPAY server starting (network: {})",
         selected_network.name()
+    );
+    for problem in xepay::node::log::init_from_env() {
+        eprintln!("warning: {}", problem);
+    }
+    xepay::node::metrics::mark_start();
+    xepay::node::log::info(
+        "node",
+        "starting",
+        &[
+            ("version", xepay::version::banner()),
+            ("network", selected_network.name().to_string()),
+        ],
     );
     if is_daemon_child {
         println!("[daemon] running in the background.");

@@ -138,7 +138,9 @@ pub const UNIT_NAME: &str = "Aldian";
 /// Symbol of the smallest unit.
 pub const UNIT_SYMBOL: &str = "ALD";
 
-pub const VERSION: &str = "0.2.0";
+// The software version is written in `version/mod.rs` (the only place). It is re-exported here so
+// that `consensus::spec::VERSION` and `consensus::version()` keep working.
+pub use crate::version::VERSION;
 pub const PROTOCOL_VERSION: u32 = 2;
 
 pub const HASH_ALGO: &str = "SHA3-256";

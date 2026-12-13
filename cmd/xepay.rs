@@ -242,6 +242,14 @@ fn main() {
             rpc::call_and_print("testmempoolaccept", vec![json!(args[2])]);
         }
         "getmempoolinfo" => rpc::call_and_print("getmempoolinfo", vec![]),
+        "getmetrics" => {
+            let params = if args.len() >= 3 {
+                vec![json!(args[2])]
+            } else {
+                vec![]
+            };
+            rpc::call_and_print("getmetrics", params);
+        }
         "getnonce" => {
             let params = if args.len() >= 3 {
                 vec![json!(args[2])]
@@ -386,6 +394,7 @@ fn print_help() {
     println!("  decoderawtransaction \"<txid>\"       decode a transaction in a readable format");
     println!("  testmempoolaccept \"<txid>\"          test whether a transaction would be accepted into the mempool");
     println!("  getmempoolinfo                      mempool summary");
+    println!("  getmetrics [json|prometheus]        node counters since start (blocks, peers, RPC)");
     println!("  getnonce [address]                  next expected nonce for an address");
     println!("  getlistwallet                       list all addresses in the wallet");
     println!("  getcreatewallet                     create a new Legacy (Base58Check) address in the wallet");

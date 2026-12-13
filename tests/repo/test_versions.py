@@ -31,7 +31,7 @@ class VersionTests(unittest.TestCase):
             self.assertEqual(match.group(1), self.version, "Cargo.lock entry of %s" % name)
 
     def test_software_version_constant(self):
-        match = re.search(r'pub const VERSION: &str = "([^"]+)";', read("consensus/spec.rs"))
+        match = re.search(r'pub const VERSION: &str = "([^"]+)";', read("version/mod.rs"))
         self.assertIsNotNone(match)
         self.assertEqual(match.group(1), self.version)
 

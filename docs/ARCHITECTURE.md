@@ -12,7 +12,8 @@ chain/        blockchain (chain state), validation, pow (proof of work check)
   types/      block, transaction
 consensus/    spec (network constants), rules (rule schedule), genesis, pow
 keys/         addresses of the running network (ed25519.rs, address.rs); the primitives are in crypto/
-node/         config (config file), datadir, utils
+node/         config (config file), datadir, log (leveled logging), metrics (counters), utils
+version/      the software version (the one place, see docs/VERSIONING.md)
 p2p/          peer-to-peer network (network.rs ties it together)
   discovery/  address book, DNS seeds, anchors, addnode, peers
   session/    handshake, peer, peer manager, ban manager

@@ -8,13 +8,13 @@ XEPAY CHAIN (coin symbol XEPC, smallest unit Aldian, ALD) is a Proof-of-Work blo
 
 - Account-based (not UTXO), Ed25519 signatures with automatic key rotation, SHA3-256 hashing.
 - Proof of work: Xephash (SHA3-256 based). Block time 15 seconds, difficulty retarget every 2,400 blocks.
-- Current version is `0.2.0` (`Cargo.toml` of the three crates, `Cargo.lock`, `VERSION` in `consensus/spec.rs`, `USER_AGENT` in `p2p/wire/message.rs`). Change it only when the maintainer asks, and then change all of those places and add a file in `docs/release-history/`.
+- Current version is `0.2.0` (`Cargo.toml` of the three crates, `Cargo.lock`, `VERSION` in `version/mod.rs`, `USER_AGENT` in `p2p/wire/message.rs`). Change it only when the maintainer asks, and then change all of those places and add a file in `docs/release-history/`.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `chain/`, `keys/`, `node/`, `rpc/`, `wallet/`, `storage/`, `p2p/` | One folder per domain (see `docs/ARCHITECTURE.md`, "Source layout"). `lib.rs` re-exports the old flat paths such as `xepay::block` |
+| `chain/`, `keys/`, `node/`, `rpc/`, `wallet/`, `storage/`, `p2p/`, `version/` | One folder per domain (see `docs/ARCHITECTURE.md`, "Source layout"). `lib.rs` re-exports the old flat paths such as `xepay::block` |
 | `cmd/` | `xepay` (CLI), `xepayd` (node), `xepay-miner`, `xepay-genesis` |
 | `consensus/` | Network constants, rule schedule (soft-fork activation heights), pinned genesis |
 | `tests/integration/` | Integration and regression tests |

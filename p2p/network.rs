@@ -30,6 +30,8 @@ use crate::p2p::peer_manager::{PeerEvent, PeerManager};
 use crate::p2p::sync::{
     BlockOutcome, SyncState, MAX_BLOCKS_IN_TRANSIT_PER_PEER, MAX_HEADERS_RESULTS,
 };
+use crate::node::log;
+use crate::node::metrics::{metrics, Metrics};
 use crate::utils::{format_datetime, now_millis};
 use crate::validation;
 
@@ -1645,6 +1647,7 @@ impl Network {
 
                 let mut chain = self.chain.write().await;
                 if chain.add_transaction(tx.clone()) {
+                    Metrics::inc(&metrics().txs_accepted);
                     self.inv.add_tx(&tx.txid);
 
                     let now = now_millis();
@@ -1661,6 +1664,8 @@ impl Network {
                         inv_type: InvType::Transaction,
                         hash: tx.txid.clone(),
                     }]);
+                } else {
+                    Metrics::inc(&metrics().txs_rejected);
                 }
             }
             Message::Reject {
@@ -2026,21 +2031,30 @@ impl Network {
 
                 self.broadcast_block_announcement(&hash);
 
-                println!("[p2p] block {} accepted from {}", height, id);
+                log::info(
+                    "p2p",
+                    "block accepted",
+                    &[("height", height.to_string()), ("peer", id.to_string())],
+                );
 
                 self.request_blocks_from_peers().await;
             }
             Ok(BlockOutcome::SideChain) => {
                 self.inv.add_block(&hash);
                 self.sync_state.connected_block(&hash);
-                println!("[p2p] block {} from {} stored on a side branch", height, id);
+                log::info(
+                    "p2p",
+                    "block stored on a side branch",
+                    &[("height", height.to_string()), ("peer", id.to_string())],
+                );
             }
             Ok(BlockOutcome::Reorganized) => {
                 self.inv.add_block(&hash);
                 self.sync_state.connected_block(&hash);
-                println!(
-                    "[p2p] block {} from {} triggered a reorganization",
-                    height, id
+                log::warn(
+                    "p2p",
+                    "block triggered a reorganization",
+                    &[("height", height.to_string()), ("peer", id.to_string())],
                 );
                 self.request_blocks_from_peers().await;
             }
@@ -2069,9 +2083,10 @@ impl Network {
                 // clock of the miner or of this node may be off, so the peer
                 // is not punished and the block is not marked invalid.
                 self.sync_state.connected_block(&hash);
-                println!(
-                    "[p2p] block {} from {} is ahead of the local clock; waiting for it",
-                    height, id
+                log::info(
+                    "p2p",
+                    "block is ahead of the local clock, waiting for it",
+                    &[("height", height.to_string()), ("peer", id.to_string())],
                 );
             }
             Ok(BlockOutcome::Invalid { code, message }) => {
@@ -2160,7 +2175,8 @@ impl Network {
         for ev in events {
             match ev {
                 PeerEvent::HandshakeComplete(id) => {
-                    println!("[p2p] handshake complete with {}", id);
+                    Metrics::inc(&metrics().peers_connected);
+                    log::info("p2p", "handshake complete", &[("peer", id.to_string())]);
                     self.sync_state.register_peer(id);
                     // Ask the peer to send new blocks as `headers`
                     // directly (the headers-announcement protocol). This removes one round trip
@@ -2175,7 +2191,12 @@ impl Network {
                 PeerEvent::Disconnected(id, reason) => {
                     self.connections.remove(&id);
                     self.sync_state.remove_peer(id);
-                    println!("[p2p] peer {} disconnected: {}", id, reason);
+                    Metrics::inc(&metrics().peers_disconnected);
+                    log::info(
+                        "p2p",
+                        "peer disconnected",
+                        &[("peer", id.to_string()), ("reason", reason.to_string())],
+                    );
 
                     if reason.contains("stalling") {
                         // Double the adaptive stalling timeout, capped at
@@ -2206,7 +2227,12 @@ impl Network {
                     self.peer_manager.remove_silent(id);
                 }
                 PeerEvent::Banned(id, reason) => {
-                    println!("[p2p] peer {} banned: {}", id, reason);
+                    Metrics::inc(&metrics().peers_banned);
+                    log::warn(
+                        "p2p",
+                        "peer banned",
+                        &[("peer", id.to_string()), ("reason", reason.to_string())],
+                    );
                 }
                 PeerEvent::Connected(_) => {}
             }

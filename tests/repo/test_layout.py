@@ -13,7 +13,7 @@ SRC = ROOT
 MOD_RE = re.compile(
     r'^\s*(?:#\[path\s*=\s*"([^"]+)"\]\s*)?(?:pub(?:\([a-z]+\))?\s+)?mod\s+([a-z_0-9]+)\s*;', re.M)
 NAMED_AFTER_FOLDER = {"wallet", "rpc"}
-GROUPS = {"chain", "consensus", "keys", "node", "p2p", "rpc", "storage", "wallet"}
+GROUPS = {"chain", "consensus", "keys", "node", "p2p", "rpc", "storage", "version", "wallet"}
 
 
 def declared_files(file: Path, seen: set) -> None:

@@ -697,6 +697,17 @@ impl SyncState {
         from_peer: Option<u64>,
         sync_state: &mut SyncState,
     ) -> Result<BlockOutcome, String> {
+        let result = Self::process_block_inner(chain, block, from_peer, sync_state);
+        record_block_outcome(&result);
+        result
+    }
+
+    fn process_block_inner(
+        chain: &mut Blockchain,
+        block: Block,
+        from_peer: Option<u64>,
+        sync_state: &mut SyncState,
+    ) -> Result<BlockOutcome, String> {
         // A halted chain (see `Blockchain::fault`) takes no more blocks.
         if let Some(f) = chain.fault() {
             return Err(format!("node halted, chain state is inconsistent: {}", f));
@@ -1668,6 +1679,21 @@ fn drain_orphans(chain: &mut Blockchain, sync_state: &mut SyncState) {
                 sync_state.add_side_chain_block(&hash, orphan.block);
             }
         }
+    }
+}
+
+/// Count the result of `process_block` (see `node::metrics`). Only counts, changes nothing.
+fn record_block_outcome(result: &Result<BlockOutcome, String>) {
+    use crate::node::metrics::{metrics, Metrics};
+    let m = metrics();
+    match result {
+        Ok(BlockOutcome::Connected) => Metrics::inc(&m.blocks_connected),
+        Ok(BlockOutcome::SideChain) => Metrics::inc(&m.blocks_side_chain),
+        Ok(BlockOutcome::Reorganized) => Metrics::inc(&m.blocks_reorganized),
+        Ok(BlockOutcome::Orphan) => Metrics::inc(&m.blocks_orphan),
+        Ok(BlockOutcome::Duplicate) => Metrics::inc(&m.blocks_duplicate),
+        Ok(BlockOutcome::Deferred) => Metrics::inc(&m.blocks_deferred),
+        Ok(BlockOutcome::Invalid { .. }) | Err(_) => Metrics::inc(&m.blocks_rejected),
     }
 }
 

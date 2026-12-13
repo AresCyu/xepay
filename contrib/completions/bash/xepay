@@ -19,7 +19,7 @@ getdifficulty getchaintips getlistwallet getcreatewallet getcreatewalletbech32 \
 getaddressinfo setlabel backupwallet dumpprivkey dumpwallet importprivkey \
 encryptwallet walletpassphrase walletlock getaddtowallet getaddtoaddress getblockhash \
 getblockheader getblock getrawtransaction decoderawtransaction testmempoolaccept \
-getmempoolinfo getnonce generatetoaddress sendtoaddress sendmessage getmessages \
+getmempoolinfo getmetrics getnonce generatetoaddress sendtoaddress sendmessage getmessages \
 getbalance submitblock"
 
 _xepay_flags="-testnet -regtest"

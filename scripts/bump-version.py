@@ -10,7 +10,7 @@
     python3 scripts/bump-version.py --check            check that every place has the same version
 
 Places (see RULES below): the three Cargo.toml files, the three XEPAY entries of Cargo.lock, VERSION in
-consensus/spec.rs, the P2P user agent, docs/SPECIFICATION.md, AGENTS.md, the packaging manifests
+version/mod.rs (the single source of the software version), the P2P user agent, docs/SPECIFICATION.md, AGENTS.md, the packaging manifests
 (.rpm, Homebrew, Scoop, winget), the manual pages (version and month in the .TH line), the examples in the packaging scripts and the bug report template.
 It also adds an entry to the .rpm changelog and creates docs/release-history/release-v<version>.md from
 a template when that file does not exist yet.
@@ -64,7 +64,7 @@ RULES = [
     Rule("Cargo.lock", r'name = "%s"\nversion = "(?P<v>[^"]+)"' % re.escape(name))
     for name in CRATES
 ] + [
-    Rule("consensus/spec.rs", r'pub const VERSION: &str = "(?P<v>[^"]+)";'),
+    Rule("version/mod.rs", r'pub const VERSION: &str = "(?P<v>[^"]+)";'),
     Rule("p2p/wire/message.rs", r'pub const USER_AGENT: &str = "/xepay:(?P<v>[^/"]+)/";'),
     Rule("docs/SPECIFICATION.md", r"\| Software version \| (?P<v>[0-9]+\.[0-9]+\.[0-9]+) "),
     Rule("AGENTS.md", r"Current version is `(?P<v>[^`]+)`"),

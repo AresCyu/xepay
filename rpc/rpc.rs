@@ -13,6 +13,7 @@ use crate::consensus;
 use crate::consensus::spec::Network;
 use crate::datadir;
 use crate::ed25519::{address, keypair::KeyPair};
+use crate::node::metrics::{self, Metrics};
 use crate::p2p::addnode::{self, AddedNodeList};
 use crate::p2p::network::{lock_registry, NetworkCommand, PeerInfo, PeerRegistry};
 use crate::pow;
@@ -756,6 +757,10 @@ impl RpcHandler {
         };
 
         let resp = self.dispatch(&req);
+        Metrics::inc(&metrics::metrics().rpc_calls);
+        if !resp.ok {
+            Metrics::inc(&metrics::metrics().rpc_errors);
+        }
         write_http_response(stream, 200, &resp)
     }
 
@@ -809,6 +814,7 @@ impl RpcHandler {
             "decoderawtransaction" => self.m_decoderawtransaction(req),
             "testmempoolaccept" => self.m_testmempoolaccept(req),
             "getmempoolinfo" => self.m_getmempoolinfo(),
+            "getmetrics" => self.m_getmetrics(req),
             "estimatefee" => self.m_estimatefee(),
             "validatemempool" => self.m_validatemempool(),
             "getnonce" => self.m_getnonce(req),
@@ -1808,6 +1814,52 @@ impl RpcHandler {
                 "reject-reason": e.message
             }])),
         }
+    }
+
+    /// `getmetrics [format]`: counters of the node since it started (`node/metrics.rs`) and a few
+    /// values read now. `format` is `json` (default) or `prometheus`.
+    fn m_getmetrics(&self, req: &RpcRequest) -> RpcResponse {
+        let prometheus = match req.params.first().and_then(|v| v.as_str()) {
+            None | Some("json") => false,
+            Some("prometheus") => true,
+            Some(other) => {
+                return RpcResponse::err(&format!(
+                    "unknown format \"{}\" (use json or prometheus)",
+                    other
+                ))
+            }
+        };
+        let (height, mempool_size) = {
+            let chain = self.state.chain.blocking_read();
+            (chain.height(), chain.mempool.len() as u64)
+        };
+        let peers = lock_registry(&self.state.peer_registry).len() as u64;
+        let uptime = metrics::uptime_secs();
+        let m = metrics::metrics();
+        if prometheus {
+            let gauges = [
+                ("xepay_height", "Height of the active chain", height),
+                ("xepay_mempool_size", "Transactions in the mempool", mempool_size),
+                ("xepay_peers", "Connected peers", peers),
+                ("xepay_uptime_seconds", "Seconds since the node started", uptime),
+            ];
+            return RpcResponse::ok(json!({
+                "format": "prometheus",
+                "text": metrics::render_prometheus(m, &gauges),
+            }));
+        }
+        let mut counters = serde_json::Map::new();
+        for (name, _help, value) in m.snapshot() {
+            counters.insert(name.to_string(), json!(value));
+        }
+        RpcResponse::ok(json!({
+            "version": crate::version::VERSION,
+            "uptime_seconds": uptime,
+            "height": height,
+            "mempool_size": mempool_size,
+            "peers": peers,
+            "counters": counters,
+        }))
     }
 
     fn m_getmempoolinfo(&self) -> RpcResponse {

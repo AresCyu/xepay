@@ -109,6 +109,7 @@ complete -c xepay -n __xepay_needs_command -a getrawtransaction -d 'details of a
 complete -c xepay -n __xepay_needs_command -a decoderawtransaction -d 'decode a transaction'
 complete -c xepay -n __xepay_needs_command -a testmempoolaccept -d 'test whether the mempool would accept a transaction'
 complete -c xepay -n __xepay_needs_command -a getmempoolinfo -d 'mempool summary'
+complete -c xepay -n __xepay_needs_command -a getmetrics -d 'node counters since start'
 complete -c xepay -n __xepay_needs_command -a getnonce -d 'next expected nonce of an address'
 complete -c xepay -n __xepay_needs_command -a generatetoaddress -d 'mine blocks to an address'
 complete -c xepay -n __xepay_needs_command -a sendtoaddress -d 'send coins'
