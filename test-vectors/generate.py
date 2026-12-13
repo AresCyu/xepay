@@ -45,7 +45,7 @@ HERE = Path(__file__).resolve().parent
 KDF_DOMAIN = b"XEPAY_KDF_V1"  # crypto/src/ed25519/mod.rs
 ALGO_ED25519 = 0x01  # crypto/src/ed25519/mod.rs
 ADDR_SUFFIX = b"addr"  # crypto/src/ed25519/address.rs
-TX_DOMAIN = "XEPAY_TX_V1"  # chain/transaction.rs
+TX_DOMAIN = "XEPAY_TX_V1"  # chain/types/transaction.rs
 MESSAGE_PREFIX = "[MSG]"  # consensus/rules.rs
 MIN_MESSAGE_AMOUNT = 1  # consensus/rules.rs
 
@@ -328,7 +328,7 @@ def u64(value):
 
 
 def compute_txid(tx):
-    """chain/transaction.rs, compute_txid."""
+    """chain/types/transaction.rs, compute_txid."""
     payload = b"".join([
         tx["from"].encode(), b"\x00",
         tx["to"].encode(), b"\x00",
@@ -341,7 +341,7 @@ def compute_txid(tx):
 
 
 def signing_hash(tx, network):
-    """chain/transaction.rs, signing_hash_for."""
+    """chain/types/transaction.rs, signing_hash_for."""
     payload = "|".join([
         TX_DOMAIN,
         network[1].hex(),
@@ -364,7 +364,7 @@ def new_tx(frm, to, amount, fee, nonce, note=""):
 
 
 def sign_tx(tx, master, network):
-    """chain/transaction.rs, sign_opt: key number == nonce, next_auth_hash from key nonce + 1."""
+    """chain/types/transaction.rs, sign_opt: key number == nonce, next_auth_hash from key nonce + 1."""
     seed, public = key_at(master, tx["nonce"])
     _, next_public = key_at(master, tx["nonce"] + 1)
     tx["public_key"] = public
@@ -628,7 +628,7 @@ def vectors_transactions():
         "format_probe": {
             "description": "Digests of the fixed probe transaction (from 'probe-from', to 'probe-to', amount 1, fee 2, "
                            "nonce 3, note 'probe-note', public key 0x11 x32, signature 0x22 x64, next auth hash "
-                           "0x33 x20). They are part of the genesis commitment (chain/transaction.rs, format_probe).",
+                           "0x33 x20). They are part of the genesis commitment (chain/types/transaction.rs, format_probe).",
             "probes": probes,
         },
         "coinbase": {"description": "Transaction id of COINBASE -> MINER with amount 0 and the given note.",

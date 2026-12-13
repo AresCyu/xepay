@@ -65,7 +65,7 @@ RULES = [
     for name in CRATES
 ] + [
     Rule("consensus/spec.rs", r'pub const VERSION: &str = "(?P<v>[^"]+)";'),
-    Rule("p2p/message.rs", r'pub const USER_AGENT: &str = "/xepay:(?P<v>[^/"]+)/";'),
+    Rule("p2p/wire/message.rs", r'pub const USER_AGENT: &str = "/xepay:(?P<v>[^/"]+)/";'),
     Rule("docs/SPECIFICATION.md", r"\| Software version \| (?P<v>[0-9]+\.[0-9]+\.[0-9]+) "),
     Rule("AGENTS.md", r"Current version is `(?P<v>[^`]+)`"),
     Rule("packaging/rpm/xepay.spec", r"^Version:\s+(?P<v>\S+)", 1, re.M),

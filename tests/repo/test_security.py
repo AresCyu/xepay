@@ -181,7 +181,7 @@ class SourceGuardTests(unittest.TestCase):
         body = body[: body.index("\npub fn spawn(")]
         self.assertIn("header_only()", body)
         self.assertNotIn("transactions.clear()", body, "clearing only the transactions keeps the uncles")
-        blk = read("chain/block.rs")
+        blk = read("chain/types/block.rs")
         f = blk[blk.index("pub fn header_only"):]
         f = f[: f.index("\n    }\n")]
         self.assertNotIn(".clone();", f.split("Block {")[0], "do not clone the whole block first")
@@ -189,7 +189,7 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn("transactions: Vec::new()", f)
 
     def test_remembered_hashes_are_bounded(self):
-        inv = read("p2p/inv.rs")
+        inv = read("p2p/relay/inv.rs")
         self.assertIn("MAX_KNOWN_BLOCKS", inv)
         self.assertIn("MAX_KNOWN_TXS", inv)
         self.assertNotIn("known_blocks: HashSet", inv)
@@ -210,7 +210,7 @@ class SourceGuardTests(unittest.TestCase):
         k = handler.index("Message::NotFound")
         self.assertNotIn("self.inv.add_", handler[k:])
         self.assertIn("is_in_flight", handler[k:])
-        for path in ("p2p/network.rs", "p2p/sync.rs"):
+        for path in ("p2p/network.rs", "p2p/relay/sync.rs"):
             src = read(path)
             self.assertNotIn("chain.chain.iter().any(|b| b.hash", src, path)
             self.assertNotIn("chain.chain.iter().find(|b| b.hash", src, path)
@@ -238,7 +238,7 @@ class SourceGuardTests(unittest.TestCase):
         self.assertNotIn(".iter()\n                .find(", f, "the parent is found by height, not by a scan")
 
     def test_orphan_release_does_not_copy_the_chain(self):
-        sync = read("p2p/sync.rs")
+        sync = read("p2p/relay/sync.rs")
         self.assertNotIn("chain.chain.iter().map(|b| b.hash.clone())", sync)
         self.assertNotIn("chain.chain.iter().find", sync)
 
@@ -262,7 +262,7 @@ class SourceGuardTests(unittest.TestCase):
         # every rule still runs: nothing was dropped by the reordering
         self.assertEqual(len(order), len(set(order)))
         self.assertEqual(len(order), 20)
-        side = read("p2p/sync.rs")
+        side = read("p2p/relay/sync.rs")
         side = side[side.index("fn validate_block_structural("):]
         side = side[:side.index("fn branch_nbits_after")]
         self.assertLess(side.index("rule_block_tx_count"), side.index("rule_block_merkle_root"))
@@ -289,7 +289,7 @@ class SourceGuardTests(unittest.TestCase):
         self.assertGreaterEqual(body.count(".map_err("), 3)
 
     def test_block_persistence_errors_in_p2p_are_not_dropped(self):
-        src = read("p2p/sync.rs")
+        src = read("p2p/relay/sync.rs")
         for name in ("save_block_only", "save_side_chain_block", "set_block_status"):
             self.assertNotRegex(src, r"let _ = storage::%s\(" % name)
         self.assertIn("persistence_fault(", src)
@@ -333,7 +333,7 @@ class SourceGuardTests(unittest.TestCase):
 
     def test_every_block_builder_floors_the_timestamp_at_the_parent(self):
         # A block earlier than its parent is E032; the parent may be ahead of the miner's clock.
-        self.assertIn("pub fn with_min_timestamp(", read("chain/block.rs"))
+        self.assertIn("pub fn with_min_timestamp(", read("chain/types/block.rs"))
         mine = read("chain/blockchain.rs")
         mine = mine[mine.index("pub fn mine_pending("):]
         self.assertIn(".with_min_timestamp(prev.timestamp)", mine[:mine.index("pow::mine(")])
@@ -373,7 +373,7 @@ class SourceGuardTests(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
 
     def test_early_blocks_wait_instead_of_punishing_the_peer(self):
-        sync = read("p2p/sync.rs")
+        sync = read("p2p/relay/sync.rs")
         body = sync[sync.index("pub fn process_block("):]
         body = body[:body.index("let parent_is_active_tip")]
         self.assertIn("FutureVerdict::Wait", body)

@@ -150,10 +150,14 @@ fn main() {
         "importprivkey" => {
             if args.len() < 3 {
                 println!("a private key argument is required");
-                println!("usage: xepay importprivkey \"<privkey>\"");
+                println!("usage: xepay importprivkey \"<privkey>\" [bech32|legacy|both]");
                 return;
             }
-            rpc::call_and_print("importprivkey", vec![json!(args[2])]);
+            let mut params = vec![json!(args[2])];
+            if let Some(kind) = args.get(3) {
+                params.push(json!(kind));
+            }
+            rpc::call_and_print("importprivkey", params);
         }
         "encryptwallet" => {
             if args.len() < 3 {
@@ -405,7 +409,7 @@ fn print_help() {
         "  dumpprivkey \"<address>\"             display the private key for the given address"
     );
     println!("  dumpwallet                          dump all wallet addresses and private keys");
-    println!("  importprivkey \"<privkey>\"           import a private key into the wallet");
+    println!("  importprivkey \"<privkey>\" [type]  import a private key (type: bech32 default, legacy, both)");
     println!("  getbalance [address]                compute the wallet balance");
     println!();
     println!("daemon:");

@@ -14,21 +14,17 @@
 //! - Ban manager (`banman.rs`): persistent manual bans and ephemeral
 //!   discouragement of misbehaving peers.
 
-pub mod addnode;
-pub mod addr_book;
-pub mod anchors;
-pub mod banman;
-pub mod dns_seed;
-pub mod framing;
-pub mod handshake;
-pub mod header_tree;
-pub mod inv;
-pub mod message;
+pub mod discovery;
 pub mod network;
-pub mod peer;
-pub mod peer_manager;
-pub mod peers;
-pub mod sync;
+pub mod relay;
+pub mod session;
+pub mod wire;
+
+// The module paths that existed before the files were sorted into folders.
+pub use discovery::{addnode, addr_book, anchors, dns_seed, peers};
+pub use relay::{header_tree, inv, sync};
+pub use session::{banman, handshake, peer, peer_manager};
+pub use wire::{framing, message};
 
 pub use message::{Message, NetAddr, VersionMessage, PROTOCOL_VERSION, USER_AGENT};
 pub use network::{Network, NetworkConfig};

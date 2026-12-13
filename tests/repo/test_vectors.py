@@ -126,7 +126,7 @@ class ConstantsMatchTheNodeTests(unittest.TestCase):
         self.assertEqual(order, sorted(order))
 
     def test_transaction_format(self):
-        tx = read("chain/transaction.rs")
+        tx = read("chain/types/transaction.rs")
         self.assertIn('"%s|{}|{:02x}|{}|{}|{}|{}|{}|{}|{}|{}"' % self.gen.TX_DOMAIN, tx)
         # The order of the fields of the txid payload.
         body = tx[tx.index("pub fn compute_txid"):tx.index("pub fn signing_hash")]
@@ -148,7 +148,7 @@ class ConstantsMatchTheNodeTests(unittest.TestCase):
         self.assertIn("pub const MIN_MESSAGE_AMOUNT: u64 = %d;" % self.gen.MIN_MESSAGE_AMOUNT, rules)
 
     def test_probe_matches_format_probe_in_the_node(self):
-        tx = read("chain/transaction.rs")
+        tx = read("chain/types/transaction.rs")
         probe = tx[tx.index("pub fn format_probe"):tx.index("impl Transaction")]
         for needle in ('from: "probe-from".into()', 'to: "probe-to".into()', "amount: 1,", "fee: 2,",
                        "nonce: 3,", 'note: "probe-note".into()', "vec![0x11;", "vec![0x22;", "vec![0x33;"):

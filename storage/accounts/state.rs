@@ -23,7 +23,7 @@ use rusty_leveldb::{LdbIterator, Options, WriteBatch, DB as LevelDB};
 
 use super::account::Account;
 use super::trie::{Hash32, StateTrie};
-use super::undo::UndoData;
+use crate::storage::undo::UndoData;
 use crate::consensus::rules;
 use xepay_crypto::sha3_256;
 

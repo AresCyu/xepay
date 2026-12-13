@@ -7,13 +7,12 @@
 //! Legacy storage functions (blocks, mempool, state snapshot) live in this
 //! file (`storage/mod.rs`) next to the submodules.
 
-pub mod account;
-pub mod block_index;
-pub mod block_store;
-pub mod reorg_journal;
-pub mod state;
-pub mod trie;
-pub mod undo;
+pub mod accounts;
+pub mod blocks;
+
+// The module paths that existed before the files were sorted into folders.
+pub use accounts::{account, state, trie};
+pub use blocks::{block_index, block_store, reorg_journal, undo};
 
 pub use account::Account;
 pub use block_index::{BlockIndex, BlockIndexEntry, BlockStatus};

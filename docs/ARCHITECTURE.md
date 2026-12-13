@@ -8,16 +8,25 @@ SHA3-256 hashing, Ed25519 signatures with auto key-rotation and Xephash proof of
 The repository root has one folder per domain:
 
 ```
-chain/        block, blockchain (chain state), transaction, validation, pow (proof of work check)
+chain/        blockchain (chain state), validation, pow (proof of work check)
+  types/      block, transaction
 consensus/    spec (network constants), rules (rule schedule), genesis, pow
 keys/         addresses of the running network (ed25519.rs, address.rs); the primitives are in crypto/
 node/         config (config file), datadir, utils
-p2p/          peer-to-peer network (framing, messages, handshake, sync, peers)
+p2p/          peer-to-peer network (network.rs ties it together)
+  discovery/  address book, DNS seeds, anchors, addnode, peers
+  session/    handshake, peer, peer manager, ban manager
+  wire/       framing, messages
+  relay/      headers-first sync, header tree, inventory
 rpc/          JSON-RPC server (rpc.rs) and its login (auth.rs)
-storage/      block files, state database, trie, undo data, reorganization journal
+storage/      (mod.rs: save and load the chain)
+  blocks/     block store, block index, undo data, reorganization journal
+  accounts/   account, state database, state trie
 wallet/       wallet.rs (Wallet), entry.rs (one key), accounts.rs (new address), file.rs (wallet.dat), encrypt.rs
 cmd/          xepay (CLI), xepayd (node), xepay-miner, xepay-genesis
-lib.rs        module list; re-exports the flat paths (xepay::block, xepay::rpc_auth, ...)
+lib.rs        module list; re-exports the flat paths (xepay::block, xepay::rpc_auth, ...);
+              each folder's mod.rs re-exports its subfolders' modules, so xepay::p2p::sync and
+              xepay::storage::state still work
 tests/        integration/ (Rust tests, one binary) and repo/ (Python checks of the repository)
 crypto/       the crate xepay-crypto: SHA3, Xephash, AES-GCM, PBKDF2, ed25519/, base58, bech32
 core/         the crate xepay-core

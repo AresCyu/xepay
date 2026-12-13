@@ -2827,6 +2827,22 @@ fn m_importprivkey(req: &RpcRequest) -> RpcResponse {
         None => return RpcResponse::err("importprivkey requires a private key"),
     };
 
+    // One key, one address by default (the same format `getnewaddress` makes).
+    // The address format is a choice of the wallet, not a second wallet: both
+    // formats come from the same key, but they are two separate accounts in the
+    // state, so a second address is made only when it is asked for.
+    let (want_legacy, want_bech32) = match req.params.get(1).and_then(|v| v.as_str()) {
+        None | Some("bech32") => (false, true),
+        Some("legacy") => (true, false),
+        Some("both") => (true, true),
+        Some(other) => {
+            return RpcResponse::err(&format!(
+                "unknown address type \"{}\" (use bech32, legacy or both)",
+                other
+            ))
+        }
+    };
+
     if secret.len() != 64 || !secret.chars().all(|c| c.is_ascii_hexdigit()) {
         return RpcResponse::err("private key must be 64 hexadecimal characters");
     }
@@ -2867,7 +2883,7 @@ fn m_importprivkey(req: &RpcRequest) -> RpcResponse {
     let public_key_hex = kp.public_key_hex();
     let secret_key_hex = kp.secret_key_hex();
 
-    if w.get_entry(&legacy_addr).is_none() {
+    if want_legacy && w.get_entry(&legacy_addr).is_none() {
         let entry = WalletEntry {
             address: legacy_addr.clone(),
             public_key: public_key_hex.clone(),
@@ -2879,7 +2895,7 @@ fn m_importprivkey(req: &RpcRequest) -> RpcResponse {
         w.entries.push(entry);
     }
 
-    if w.get_entry(&bech32_addr).is_none() {
+    if want_bech32 && w.get_entry(&bech32_addr).is_none() {
         let entry = WalletEntry {
             address: bech32_addr.clone(),
             public_key: public_key_hex.clone(),
@@ -2892,11 +2908,17 @@ fn m_importprivkey(req: &RpcRequest) -> RpcResponse {
     }
 
     match w.save_default() {
-        Ok(_) => RpcResponse::ok(json!({
-            "legacy_address": legacy_addr,
-            "bech32_address": bech32_addr,
-            "public_key": public_key_hex,
-        })),
+        Ok(_) => {
+            let mut out = json!({ "public_key": public_key_hex });
+            if want_bech32 {
+                out["bech32_address"] = json!(bech32_addr);
+            }
+            if want_legacy {
+                out["legacy_address"] = json!(legacy_addr);
+            }
+            out["address"] = json!(if want_bech32 { bech32_addr } else { legacy_addr });
+            RpcResponse::ok(out)
+        }
         Err(e) => RpcResponse::err(&format!("failed to save wallet: {}", e)),
     }
 }

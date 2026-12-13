@@ -5,8 +5,10 @@
 //! The chain itself: blocks, transactions, the chain state, validation and
 //! the proof of work check. (The consensus parameters are in `consensus`.)
 
-pub mod block;
 pub mod blockchain;
 pub mod pow;
-pub mod transaction;
+pub mod types;
 pub mod validation;
+
+// The module paths that existed before the files were sorted into folders.
+pub use types::{block, transaction};

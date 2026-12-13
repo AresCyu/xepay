@@ -8,7 +8,7 @@ XEPAY CHAIN (coin symbol XEPC, smallest unit Aldian, ALD) is a Proof-of-Work blo
 
 - Account-based (not UTXO), Ed25519 signatures with automatic key rotation, SHA3-256 hashing.
 - Proof of work: Xephash (SHA3-256 based). Block time 15 seconds, difficulty retarget every 2,400 blocks.
-- Current version is `0.2.0` (`Cargo.toml` of the three crates, `Cargo.lock`, `VERSION` in `consensus/spec.rs`, `USER_AGENT` in `p2p/message.rs`). Change it only when the maintainer asks, and then change all of those places and add a file in `docs/release-history/`.
+- Current version is `0.2.0` (`Cargo.toml` of the three crates, `Cargo.lock`, `VERSION` in `consensus/spec.rs`, `USER_AGENT` in `p2p/wire/message.rs`). Change it only when the maintainer asks, and then change all of those places and add a file in `docs/release-history/`.
 
 ## Layout
 
@@ -68,7 +68,7 @@ Tests that share global state use `serial_test`. Under `cargo nextest` they run 
 ## Where to look first
 
 - Block and transaction validation: `chain/validation.rs`
-- Applying blocks to the state (money conservation check): `chain/blockchain.rs` (`connect_block`), `storage/state.rs`
+- Applying blocks to the state (money conservation check): `chain/blockchain.rs` (`connect_block`), `storage/accounts/state.rs`
 - Rule schedule and constants: `consensus/`
 - P2P message parsing and sync: `p2p/`
 - RPC methods: `rpc/rpc.rs`

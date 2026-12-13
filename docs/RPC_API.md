@@ -63,7 +63,7 @@ Client for scripts: `clients/python/xepay_rpc.py` (documentation in the file, ex
 - `sendtoaddress <amount> <to> [from] [fee]`: the wallet picks the source address and the fee (0.01 XEPC by default, higher when the mempool is congested). `fee` (in ALD) is only read together with `from`; the nonce is always the next nonce of the sending account.
 - Amounts are in XEPC by default (`1.5`). A unit may follow, in any letter case: `1.5 xepc`, or the smallest unit with whole numbers only, `150000000 aldian` or `150000000 ald` (quote it: `"150000000 ald"`).
 - `sendmessage <msg> [from] [fee]`, `getmessages [address] [start] [end]`: on-chain messages.
-- `importprivkey`, `dumpprivkey`, `dumpwallet`, `backupwallet <destination>` (the destination must be a new file: an existing file is never overwritten), `encryptwallet <password>`, `walletpassphrase <password> [timeout_seconds]`, `walletlock`.
+- `importprivkey <key> [bech32|legacy|both]` (default `bech32`: one address, like `getnewaddress`), `dumpprivkey`, `dumpwallet`, `backupwallet <destination>` (the destination must be a new file: an existing file is never overwritten), `encryptwallet <password>`, `walletpassphrase <password> [timeout_seconds]`, `walletlock`.
 
 ## Mining
 

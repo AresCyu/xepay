@@ -212,8 +212,8 @@ Show the private key of an address. Whoever has the key owns the coins.
 .B dumpwallet
 Show all addresses and private keys. Whoever has them owns the coins.
 .TP
-\fBimportprivkey\fR \fIprivkey\fR
-Import a private key into the wallet.
+\fBimportprivkey\fR \fIprivkey\fR [\fItype\fR]
+Import a private key into the wallet. One address is made for it: \fBbech32\fR (the default, the format \fBgetnewaddress\fR makes), \fBlegacy\fR, or \fBboth\fR. The two formats of one key are two separate accounts.
 .SS Sending
 .TP
 \fBsendtoaddress\fR \fIamount\fR \fIto\fR [\fIfrom\fR] [\fIfee\fR]

@@ -7,7 +7,7 @@
 #     proves that this script models the node code exactly), and
 # (2) mine the genesis of the current layout: fatal parameters only, plus the state root,
 #     transaction root and receipt root in the header.
-# The current layout is the one implemented by consensus/genesis.rs and chain/block.rs.
+# The current layout is the one implemented by consensus/genesis.rs and chain/types/block.rs.
 import hashlib, struct, sys
 
 def sha3_hex(b): return hashlib.sha3_256(b).hexdigest()

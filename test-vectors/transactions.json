@@ -108,7 +108,7 @@
     }
   ],
   "format_probe": {
-    "description": "Digests of the fixed probe transaction (from 'probe-from', to 'probe-to', amount 1, fee 2, nonce 3, note 'probe-note', public key 0x11 x32, signature 0x22 x64, next auth hash 0x33 x20). They are part of the genesis commitment (chain/transaction.rs, format_probe).",
+    "description": "Digests of the fixed probe transaction (from 'probe-from', to 'probe-to', amount 1, fee 2, nonce 3, note 'probe-note', public key 0x11 x32, signature 0x22 x64, next auth hash 0x33 x20). They are part of the genesis commitment (chain/types/transaction.rs, format_probe).",
     "probes": [
       {
         "network": "main",

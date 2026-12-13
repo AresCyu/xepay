@@ -186,7 +186,7 @@ fn genesis_code_never_reads_a_rule_parameter() {
         );
     }
     // Neither may the genesis builders of block.rs (between the markers).
-    let block_src = include_str!("../../chain/block.rs");
+    let block_src = include_str!("../../chain/types/block.rs");
     let begin = block_src
         .find("// GENESIS-BEGIN")
         .expect("GENESIS-BEGIN marker");

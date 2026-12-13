@@ -7,13 +7,13 @@
 //! Layout of the repository root (one folder per domain, like a node client
 //! usually looks):
 //!
-//! - `chain/`     blocks, transactions, the chain state, validation, proof of work check
+//! - `chain/`     the chain state, validation, proof of work check; `types/` (blocks, transactions)
 //! - `consensus/` consensus parameters, rule schedule and the genesis block
 //! - `keys/`      addresses of the network the node runs on (the primitives are in `crypto/`)
 //! - `node/`      configuration file, data directory, small helpers
-//! - `p2p/`       peer-to-peer network
+//! - `p2p/`       peer-to-peer network; `discovery/`, `session/`, `wire/`, `relay/`
 //! - `rpc/`       JSON-RPC server and its login
-//! - `storage/`   block files, state database, trie, undo data, reorganization journal
+//! - `storage/`   `blocks/` (block files, index, undo data, journal), `accounts/` (state database, trie)
 //! - `wallet/`    the wallet: keys, addresses, wallet file, encryption
 //! - `cmd/`       the executables (`xepay`, `xepayd`, `xepay-miner`, `xepay-genesis`)
 //! - `tests/`     `integration/` (Rust tests, one binary) and `repo/` (Python checks)

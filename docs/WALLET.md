@@ -12,7 +12,7 @@ key chain of one seed is the only derivation scheme.
 
 ## Keys and backup
 
-- Dump a key: `./xepay dumpprivkey "<address>"`; import: `./xepay importprivkey "<secret>"`.
+- Dump a key: `./xepay dumpprivkey "<address>"`; import: `./xepay importprivkey "<secret>" [bech32|legacy|both]` (one address by default, bech32; the two formats of one key are separate accounts, so a second one is made only when asked for).
 - Dump everything: `./xepay dumpwallet`.
 - Backup: `./xepay backupwallet "<destination>"`. The destination must be a new file; the command refuses to overwrite an existing file (so it can never empty `wallet.dat` by naming it as the destination). The copy is private (mode 0600 on Unix). See `docs/BACKUP_AND_RECOVERY.md`.
 
