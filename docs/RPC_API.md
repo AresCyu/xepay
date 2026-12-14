@@ -52,6 +52,8 @@ Client for scripts: `clients/python/xepay_rpc.py` (documentation in the file, ex
 ## Mempool and fees
 
 - `getmempoolinfo`: size, total fees, capacity and the fee rate needed for the next block.
+- `txpoolstatus`: how many transactions are pending (mempool) and queued (waiting for an earlier nonce), and the queue limits.
+- `txpoolcontent [address]`: pending and queued transactions grouped by sender and nonce (at most 5,000 per section; `truncated` says if more exist). See `docs/TXPOOL.md`.
 - `getmetrics [json|prometheus]`: counters since the node started (blocks connected, on a side branch, reorganized, orphan, duplicate, deferred, rejected; transactions accepted or refused from the network; peers connected, disconnected, banned; RPC calls and errors), plus height, peers, mempool size and uptime. `prometheus` returns the same numbers as Prometheus text in `result.text`. The counters are not saved and start at zero on each start. See `docs/OBSERVABILITY.md`.
 - `estimatefee`: default fee (0.01 XEPC), suggested fee now and whether the mempool is congested.
 - `testmempoolaccept <txid>`, `validatemempool`.

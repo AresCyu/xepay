@@ -1116,6 +1116,7 @@ version = "0.2.0"
 dependencies = [
  "aes-gcm",
  "base64",
+ "curve25519-dalek",
  "ed25519-dalek",
  "hex",
  "pbkdf2",

@@ -84,18 +84,64 @@ class ObservationOnlyTests(unittest.TestCase):
 
 
 class DesignOnlyDocumentsTests(unittest.TestCase):
-    """The two design documents say that they are not implemented. Keep that true or update them."""
+    """What is still only a design says so. What is built has its own document."""
 
-    def test_the_documents_say_design_only(self):
+    def test_the_pruning_design_says_design_only(self):
+        self.assertIn("design only, not implemented", read("docs/DESIGN_PRUNING.md"))
+
+    def test_the_old_design_documents_are_gone(self):
         for rel in ("docs/DESIGN_P2P_ENCRYPTION.md", "docs/DESIGN_PRUNING_SNAPSHOT.md"):
-            with self.subTest(doc=rel):
-                self.assertIn("design only, not implemented", read(rel))
+            self.assertFalse((ROOT / rel).exists(), rel)
 
-    def test_no_transport_cipher_crate_has_been_added_unnoticed(self):
+    def test_the_built_features_have_documents(self):
+        for rel in ("docs/TXPOOL.md", "docs/SNAPSHOTS.md", "docs/P2P_ENCRYPTION.md"):
+            self.assertTrue((ROOT / rel).exists(), rel)
+
+    def test_only_the_one_transport_crate_was_added(self):
         cargo = read("Cargo.toml") + read("crypto/Cargo.toml")
         for crate in ("x25519", "chacha20poly1305", "hkdf", "igd"):
             self.assertNotIn(crate, cargo,
-                             "%s was added: update docs/DESIGN_P2P_ENCRYPTION.md and this test" % crate)
+                             "%s was added: update docs/P2P_ENCRYPTION.md and this test" % crate)
+        self.assertIn("curve25519-dalek", read("crypto/Cargo.toml"))
+
+
+class TransportAndPoolTests(unittest.TestCase):
+    """Guards for txpool, snapshot, encrypted transport and NAT-PMP."""
+
+    FILES = {
+        "chain/txpool.rs": "pub mod txpool;",
+        "storage/accounts/snapshot.rs": "pub mod snapshot;",
+        "p2p/session/upgrade.rs": "pub mod upgrade;",
+        "p2p/discovery/natpmp.rs": "pub mod natpmp;",
+    }
+
+    def test_new_modules_are_declared(self):
+        for rel, decl in self.FILES.items():
+            parent = rel.rsplit("/", 1)[0] + "/mod.rs"
+            with self.subTest(file=rel):
+                self.assertIn(decl, read(parent))
+
+    def test_the_integration_tests_are_registered(self):
+        mod = read("tests/integration/mod.rs")
+        for name in ("txpool_test", "snapshot_test"):
+            self.assertIn("mod %s;" % name, mod)
+
+    def test_the_upgrade_commands_have_payload_limits(self):
+        src = read("p2p/wire/framing.rs")
+        for cmd in ("encinit", "encack", "encgo"):
+            self.assertIn('"%s"' % cmd, src)
+
+    def test_the_genesis_hash_is_untouched(self):
+        self.assertIn("00000edc753d3dbe1764cc0143ad36fcb4f3046cd24604083a6e23dded8ecf21",
+                      read("consensus/genesis.rs"))
+
+    def test_natpmp_is_off_by_default_and_documented(self):
+        self.assertIn("XEPAY_NATPMP", read("docs/P2P_ENCRYPTION.md"))
+        self.assertIn('Err(_) => Ok(Setting::Off)', read("p2p/discovery/natpmp.rs"))
+
+    def test_the_transport_can_be_switched_off(self):
+        self.assertIn("XEPAY_V2TRANSPORT", read("docs/P2P_ENCRYPTION.md"))
+        self.assertIn("XEPAY_V2TRANSPORT", read("p2p/session/upgrade.rs"))
 
 
 if __name__ == "__main__":

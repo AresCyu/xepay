@@ -493,6 +493,9 @@ pub struct Blockchain {
     pub balances: std::collections::HashMap<String, u64>,
     pub nonces: std::collections::HashMap<String, u64>,
     pub mempool_timestamps: std::collections::HashMap<String, u64>,
+    /// Transactions that wait for an earlier nonce of the same sender (see `chain/txpool.rs`).
+    /// Policy only: not part of consensus, not saved, not relayed.
+    pub queued: Vec<crate::chain::txpool::QueuedTx>,
     pub addresses: Vec<String>,
     pub state: StateDB,
     /// Set when the chain, the state database and the block index may no
@@ -598,6 +601,7 @@ impl Blockchain {
             balances: std::collections::HashMap::new(),
             nonces: std::collections::HashMap::new(),
             mempool_timestamps: std::collections::HashMap::new(),
+            queued: Vec::new(),
             addresses: vec!["GENESIS".to_string()],
             state,
             fault: None,
@@ -1133,6 +1137,8 @@ impl Blockchain {
     /// entries stayed in the mempool for days and were relayed to peers.
     pub fn prune_mempool_after_block(&mut self) {
         let removed = self.prune_mempool_with_reasons();
+        // The new tip may have filled a gap for a queued transaction, or made one stale.
+        self.refresh_queue();
         if removed.is_empty() {
             return;
         }

@@ -21,7 +21,10 @@ A version bump to 0.2.0 on the maintainer's request. It contains everything that
 - `tests/repo/` has new checks for all of the above (vectors, scripts, client, manual pages and completions).
 - `version/mod.rs` is the one file that holds the software version (`docs/VERSIONING.md`); `consensus/spec.rs` re-exports it.
 - Logging and metrics (`docs/OBSERVABILITY.md`): `node/log.rs` (levels, text or JSON lines, `XEPAY_LOG`, `XEPAY_LOG_FORMAT`), `node/metrics.rs` (counters) and the RPC `getmetrics` (`xepay getmetrics [json|prometheus]`). They only observe; no consensus code reads them.
-- Designs that are NOT implemented: `docs/DESIGN_P2P_ENCRYPTION.md` (encrypted transport, NAT) and `docs/DESIGN_PRUNING_SNAPSHOT.md` (snapshots, pruning).
+- Transaction queue for nonce gaps, `txpoolstatus` and `txpoolcontent` (`docs/TXPOOL.md`).
+- State snapshots: `dumpsnapshot`, `verifysnapshot`, `-loadsnapshot` (`docs/SNAPSHOTS.md`).
+- Encrypted P2P transport (in-band upgrade, opt-out) and opt-in NAT-PMP (`docs/P2P_ENCRYPTION.md`).
+- Design that is NOT implemented: `docs/DESIGN_PRUNING.md` (block pruning, snapshot sync without old blocks).
 
 ### ⚠️ Upgrade notes
 - Replace the binaries and start with a NEW data directory (or delete `blocks/`, `chainstate/`, `undo/`, `peers.json` and `mempool.json` of an old one): a chain built on the old genesis is rejected. Keep `wallet.dat` (back it up first); the keys do not depend on the chain.

@@ -164,6 +164,21 @@ Test whether a transaction would be accepted into the mempool.
 .B getmempoolinfo
 Summary of the mempool.
 .TP
+.B dumpsnapshot
+\fIname\fR
+Write every account of the current state to \fIdatadir\fR/snapshots/\fIname\fR (a file that is never overwritten).
+.TP
+.B verifysnapshot
+\fIname\fR
+Check a snapshot file: the state root is computed again from the entries and compared with the block header of this node.
+.TP
+.B txpoolstatus
+Number of pending transactions (in the mempool) and queued transactions (waiting for an earlier nonce).
+.TP
+.B txpoolcontent
+[\fIaddress\fR]
+The pending and queued transactions, by sender and nonce.
+.TP
 .B getmetrics
 [\fIjson\fR|\fIprometheus\fR]
 Node counters since the node started (blocks by outcome, peers, RPC calls), the height, the peers, the mempool size and the uptime.

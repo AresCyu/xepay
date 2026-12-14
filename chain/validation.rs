@@ -1176,7 +1176,7 @@ pub fn validate_transaction(chain: &Blockchain, tx: &Transaction) -> Result<(), 
 
 /// The checks of `validate_transaction` that do not depend on the other
 /// pending transactions of the sender: format, signature and address rules.
-fn validate_transaction_stateless(
+pub fn validate_transaction_stateless(
     chain: &Blockchain,
     tx: &Transaction,
 ) -> Result<(), ValidationError> {

@@ -18,13 +18,15 @@ pbkdf2 = { version = "0.12", optional = true }
 sha2 = { version = "0.10", optional = true }
 base64 = { version = "0.21", optional = true }
 ed25519-dalek = { version = "2.1", optional = true }
+# X25519 for the encrypted P2P transport. Already in the dependency tree through ed25519-dalek.
+curve25519-dalek = { version = "4.1", optional = true }
 rand = { version = "0.8", optional = true }
 
 [features]
 # The default build keeps every helper the node already uses (nothing changes).
 default = ["full"]
 # "full" = wallet encryption + hex helpers + Ed25519 / Base58 / Bech32 + the `xephash` command line tool.
-full = ["dep:hex", "dep:aes-gcm", "dep:pbkdf2", "dep:sha2", "dep:base64", "dep:ed25519-dalek", "dep:rand"]
+full = ["dep:hex", "dep:aes-gcm", "dep:pbkdf2", "dep:sha2", "dep:base64", "dep:ed25519-dalek", "dep:curve25519-dalek", "dep:rand"]
 
 # The CLI prints hex, so it is only built when the `full` feature is on.
 [[bin]]

@@ -75,6 +75,9 @@ Bootstrap node used instead of the DNS seeds. The option can be repeated.
 .BI \-miningaddress= address
 Default mining address.
 .TP
+.B \-loadsnapshot=\fIname\fR
+Start from the verified snapshot \fIname\fR in the snapshot folder of the data directory (written by the \fBdumpsnapshot\fR command of \fBxepay\fR) instead of replaying the old blocks. The block files must be present. Cannot be combined with \fB\-reindex\fR.
+.TP
 .B \-reindex
 Rebuild the state database from the block files.
 .TP

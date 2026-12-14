@@ -13,6 +13,8 @@ pub mod encryption;
 pub mod hash;
 pub mod sha3;
 pub mod xephash;
+#[cfg(feature = "full")]
+pub mod transport;
 
 // Keys, signatures and address encodings. They need `ed25519-dalek` and `rand`
 // (and the hex helper), so they are behind the `full` feature too: a build

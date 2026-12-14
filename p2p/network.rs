@@ -31,6 +31,8 @@ use crate::p2p::sync::{
     BlockOutcome, SyncState, MAX_BLOCKS_IN_TRANSIT_PER_PEER, MAX_HEADERS_RESULTS,
 };
 use crate::node::log;
+use crate::p2p::upgrade::{self, EncState};
+use crate::txpool::Placement;
 use crate::node::metrics::{metrics, Metrics};
 use crate::utils::{format_datetime, now_millis};
 use crate::validation;
@@ -197,6 +199,75 @@ struct Connection {
     /// Last time the queued data shrank (or the queue was empty). A peer that never reads
     /// is dropped when this is older than `WRITE_STALL_TIMEOUT`.
     last_write_progress: Instant,
+    /// State of the upgrade to the encrypted transport (`p2p/session/upgrade.rs`).
+    enc: EncState,
+    /// Set when the receive side just switched to encryption: bytes that were waiting in
+    /// `read_buf` have been decrypted and must be parsed in another pass.
+    redrain: bool,
+}
+
+impl Connection {
+    /// Take bytes that came from the socket: decrypt them once the receive side is encrypted.
+    fn ingest(&mut self, raw: &[u8]) -> Result<(), String> {
+        if self.enc.recv_encrypted() {
+            let plain = self.enc.decrypt_incoming(raw)?;
+            self.read_buf.extend_from_slice(&plain);
+        } else {
+            self.read_buf.extend_from_slice(raw);
+        }
+        Ok(())
+    }
+
+    /// Queue a frame for sending (plain before our side has switched, encrypted after).
+    fn push_frame(&mut self, cmd: &str, payload: &[u8]) -> Result<(), String> {
+        let mut buf = Vec::new();
+        write_message(&mut buf, cmd, payload).map_err(|e| e.to_string())?;
+        let wire = self.enc.encrypt_outgoing(&buf)?;
+        if self.write_buf.len() + wire.len() > MAX_WRITE_BUFFER {
+            return Err("write buffer limit reached".to_string());
+        }
+        self.write_buf.extend_from_slice(&wire);
+        Ok(())
+    }
+
+    /// Switch our sending side to encryption and send the confirmation record right away.
+    fn start_encrypted_sending(&mut self) -> Result<(), String> {
+        self.enc.begin_send()?;
+        let confirm = self.enc.encrypt_outgoing(&[])?;
+        self.write_buf.extend_from_slice(&confirm);
+        Ok(())
+    }
+
+    /// Switch the receive side to encryption: what is already waiting in `read_buf` came after
+    /// the marker message, so it is ciphertext.
+    fn start_encrypted_receiving(&mut self) -> Result<(), String> {
+        let rest = std::mem::take(&mut self.read_buf);
+        let plain = self.enc.begin_recv(&rest)?;
+        self.read_buf.extend_from_slice(&plain);
+        self.redrain = true;
+        Ok(())
+    }
+
+    /// `encinit` (responder): answer with `encack`, then send encrypted.
+    fn on_encinit(&mut self, payload: &[u8]) -> Result<(), String> {
+        let public = self.enc.on_encinit(payload)?;
+        self.push_frame(upgrade::ENC_ACK, &public)?;
+        self.start_encrypted_sending()
+    }
+
+    /// `encack` (initiator): send `encgo`, then send encrypted and read encrypted.
+    fn on_encack(&mut self, payload: &[u8]) -> Result<(), String> {
+        self.enc.on_encack(payload)?;
+        self.push_frame(upgrade::ENC_GO, &[])?;
+        self.start_encrypted_sending()?;
+        self.start_encrypted_receiving()
+    }
+
+    /// `encgo` (responder): from the next byte on the initiator sends encrypted.
+    fn on_encgo(&mut self) -> Result<(), String> {
+        self.enc.expect_go()?;
+        self.start_encrypted_receiving()
+    }
 }
 
 pub struct Network {
@@ -315,6 +386,15 @@ impl Network {
         self.local_addr = Some(local);
         self.listener = Some(listener);
         println!("[p2p] listening on {}", local);
+
+        // Opt-in port forwarding through the router (XEPAY_NATPMP, see p2p/discovery/natpmp.rs).
+        match crate::p2p::natpmp::setting_from_env() {
+            Ok(crate::p2p::natpmp::Setting::Off) => {}
+            Ok(setting) => {
+                tokio::spawn(crate::p2p::natpmp::run(setting, local.port()));
+            }
+            Err(e) => eprintln!("[p2p] {}", e),
+        }
 
         for addr in &self.config.bootstrap {
             self.addr_book.add(*addr);
@@ -997,6 +1077,8 @@ impl Network {
                         addr_sent: false,
                         last_reset: Instant::now(),
                         last_write_progress: Instant::now(),
+                        enc: EncState::new(true),
+                        redrain: false,
                     },
                 );
 
@@ -1054,6 +1136,8 @@ impl Network {
                 addr_sent: false,
                 last_reset: Instant::now(),
                 last_write_progress: Instant::now(),
+                enc: EncState::new(false),
+                redrain: false,
             },
         );
         println!("[p2p] inbound connection from {} (AS{})", addr, asn);
@@ -1089,21 +1173,16 @@ impl Network {
     fn queue_message(&mut self, id: u64, msg: &Message) -> bool {
         let payload = msg.serialize();
         let cmd = msg.command();
-        let mut buf = Vec::new();
-        if write_message(&mut buf, cmd, &payload).is_err() {
-            return false;
-        }
         if let Some(conn) = self.connections.get_mut(&id) {
-            if conn.write_buf.len() + buf.len() > MAX_WRITE_BUFFER {
+            if conn.push_frame(cmd, &payload).is_err() {
                 eprintln!(
-                    "[p2p] write buffer limit reached for peer {}, dropping connection",
-                    id
+                    "[p2p] cannot queue '{}' for peer {} (buffer limit or transport error), dropping connection",
+                    cmd, id
                 );
                 conn.write_buf.clear();
                 conn.read_buf.clear();
                 return false;
             }
-            conn.write_buf.extend_from_slice(&buf);
             return true;
         }
         false
@@ -1131,24 +1210,27 @@ impl Network {
             match read_result {
                 Ok(Ok(0)) => (Err("peer closed the connection".to_string()), false),
                 Ok(Ok(n)) => {
-                    conn.read_buf.extend_from_slice(&buf[..n]);
+                    let mut transport_error: Option<String> = conn.ingest(&buf[..n]).err();
                     // FIX (sync stall): keep reading whatever is already
                     // waiting in the socket without sleeping, so a large
                     // message is received in one pass of the main loop.
                     let mut total = n;
-                    while total < MAX_READ_PER_PASS {
+                    while transport_error.is_none() && total < MAX_READ_PER_PASS {
                         match conn.stream.try_read(&mut buf) {
                             // Closed: the next blocking read reports it.
                             Ok(0) => break,
                             Ok(m) => {
-                                conn.read_buf.extend_from_slice(&buf[..m]);
+                                transport_error = conn.ingest(&buf[..m]).err();
                                 total += m;
                             }
                             // WouldBlock (nothing more to read) or any other error.
                             Err(_) => break,
                         }
                     }
-                    (Ok(total), !conn.write_buf.is_empty())
+                    match transport_error {
+                        Some(e) => (Err(format!("encrypted transport: {}", e)), false),
+                        None => (Ok(total), !conn.write_buf.is_empty()),
+                    }
                 }
                 Ok(Err(e)) => (Err(format!("read error: {}", e)), false),
                 Err(_) => (Ok(0), !conn.write_buf.is_empty()),
@@ -1178,6 +1260,19 @@ impl Network {
                     }
                 }
                 self.drain_read_buffer(id).await;
+                // The receive side may just have switched to encryption: the bytes that were
+                // waiting are decrypted now and must be parsed too.
+                let mut rounds = 0;
+                while rounds < 4
+                    && self
+                        .connections
+                        .get_mut(&id)
+                        .map(|c| std::mem::take(&mut c.redrain))
+                        .unwrap_or(false)
+                {
+                    self.drain_read_buffer(id).await;
+                    rounds += 1;
+                }
             }
             Ok(_) => {}
             Err(reason) => {
@@ -1288,7 +1383,13 @@ impl Network {
                 match read_message(&mut cursor) {
                     Ok((cmd, payload)) => {
                         offset += cursor.position() as usize;
+                        // After `encack` and `encgo` the rest of the buffer is ciphertext: it is
+                        // not parsed as frames here, the handler decrypts it first.
+                        let marker = cmd == upgrade::ENC_ACK || cmd == upgrade::ENC_GO;
                         frames.push((cmd, payload));
+                        if marker {
+                            break;
+                        }
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
                     Err(e) => {
@@ -1316,7 +1417,41 @@ impl Network {
         }
     }
 
+    /// The three messages of the upgrade to the encrypted transport. They are handled before the
+    /// handshake gate below and are never decoded as protocol messages.
+    async fn handle_upgrade_message(&mut self, id: u64, cmd: &str, payload: &[u8]) {
+        let result = match self.connections.get_mut(&id) {
+            Some(conn) => match cmd {
+                upgrade::ENC_INIT => conn.on_encinit(payload),
+                upgrade::ENC_ACK => conn.on_encack(payload),
+                _ => conn.on_encgo(),
+            },
+            None => return,
+        };
+        match result {
+            Ok(()) => {
+                let active = self
+                    .connections
+                    .get(&id)
+                    .map(|c| c.enc.is_active())
+                    .unwrap_or(false);
+                if active {
+                    Metrics::inc(&metrics().peers_encrypted);
+                    log::info("p2p", "transport encrypted", &[("peer", id.to_string())]);
+                }
+            }
+            Err(e) => {
+                self.disconnect(id, &format!("encrypted transport: {}", e))
+                    .await;
+            }
+        }
+    }
+
     async fn handle_message(&mut self, id: u64, cmd: &str, payload: &[u8]) {
+        if upgrade::is_upgrade_command(cmd) {
+            self.handle_upgrade_message(id, cmd, payload).await;
+            return;
+        }
         // Before the handshake is complete only `version` and `verack` are
         // answered. Everything else is dropped BEFORE it is decoded: the
         // decoder parses up to 32 MiB of JSON, and a connection that has not
@@ -1359,6 +1494,25 @@ impl Network {
                 match result {
                     Ok(_) => {
                         self.queue_message(id, &Message::Verack);
+                        // The peer can encrypt: the side that dialed starts the upgrade.
+                        let start = match self.connections.get_mut(&id) {
+                            Some(conn) => {
+                                conn.enc.peer_supports = v.services & upgrade::NODE_ENCRYPTED != 0;
+                                if conn.enc.should_start() {
+                                    conn.enc.start().ok()
+                                } else {
+                                    None
+                                }
+                            }
+                            None => None,
+                        };
+                        if let Some(public) = start {
+                            if let Some(conn) = self.connections.get_mut(&id) {
+                                if conn.push_frame(upgrade::ENC_INIT, &public).is_err() {
+                                    conn.write_buf.clear();
+                                }
+                            }
+                        }
                     }
                     Err(e) => {
                         self.disconnect(id, &format!("version rejected: {}", e))
@@ -1646,9 +1800,27 @@ impl Network {
                 }
 
                 let mut chain = self.chain.write().await;
-                if chain.add_transaction(tx.clone()) {
+                // A transaction with a later nonce waits in the queue (see `chain/txpool.rs`)
+                // and is not relayed; every other case is the normal mempool rule.
+                let placed = chain.add_transaction_or_queue(tx.clone());
+                if matches!(placed, Ok(Placement::Queued)) {
+                    log::debug(
+                        "mempool",
+                        "transaction queued, waiting for an earlier nonce",
+                        &[("txid", tx.txid.clone()), ("peer", id.to_string())],
+                    );
+                    return;
+                }
+                let promoted = match placed {
+                    Ok(Placement::Pending { promoted }) => Some(promoted),
+                    _ => None,
+                };
+                if let Some(promoted) = promoted {
                     Metrics::inc(&metrics().txs_accepted);
                     self.inv.add_tx(&tx.txid);
+                    for id_promoted in &promoted {
+                        self.inv.add_tx(id_promoted);
+                    }
 
                     let now = now_millis();
                     println!(
@@ -1660,10 +1832,17 @@ impl Network {
                     );
 
                     drop(chain);
-                    self.broadcast_inv_to_full_relay(&[Inventory {
+                    let mut items = vec![Inventory {
                         inv_type: InvType::Transaction,
                         hash: tx.txid.clone(),
-                    }]);
+                    }];
+                    for id_promoted in promoted {
+                        items.push(Inventory {
+                            inv_type: InvType::Transaction,
+                            hash: id_promoted,
+                        });
+                    }
+                    self.broadcast_inv_to_full_relay(&items);
                 } else {
                     Metrics::inc(&metrics().txs_rejected);
                 }

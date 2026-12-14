@@ -1,0 +1,40 @@
+# State snapshots
+
+Code: `storage/accounts/snapshot.rs`, `storage/accounts/state.rs` (`export_all`, `import_all`,
+`root_of_entries`), `storage/mod.rs` (`load_chain`). Tests: `tests/integration/snapshot_test.rs`.
+
+A snapshot is a text file with the whole account state (every account and the public-key registry)
+at one block, plus a header: network, height, block hash and the state root.
+
+```
+XEPAY-SNAPSHOT 1
+network: ...
+height: ...
+hash: ...
+state_root: ...
+accounts: N
+pubkeys: M
+A <address> <hex of RLP(account)>
+P <address> <hex of public key>
+```
+
+## Commands
+
+* `xepay dumpsnapshot <name>` writes `<datadir>/snapshots/<name>`. The name is a plain file
+  name (no path), and an existing file is never overwritten.
+* `xepay verifysnapshot <name>` rebuilds the trie from the file and compares the root with the header
+  and, when the node has that block and the state root is active at that height, with the block's own
+  state root. It changes nothing.
+* `xepayd -loadsnapshot=<name>` (environment `XEPAY_LOADSNAPSHOT`) loads a verified snapshot into the
+  state database at start. The normal recovery then replays only the blocks **above** the snapshot
+  height. It cannot be combined with `-reindex`. If the snapshot does not verify, the node prints a
+  FATAL line and exits before it touches the state.
+
+## What it does not do
+
+* It is **not** pruning and **not** snap sync. The block files are still needed: the node still reads and validates the whole block
+  chain, and the snapshot only saves the replay of the account state. See `docs/DESIGN_PRUNING.md` for why.
+* The snapshot is checked against the state root. Before `STATE_ROOT_ACTIVATION_MAIN` (50,000 on main) no block commits to a root, so a snapshot of
+  an older height can only be checked against itself (its own header). Use snapshots from at or after the activation height for real
+  verification.
+* Consensus, genesis and block hashes are untouched.

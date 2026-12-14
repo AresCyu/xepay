@@ -38,7 +38,7 @@ zero when the node starts and are not saved.
 |---|---|
 | `blocks_connected`, `blocks_side_chain`, `blocks_reorganized`, `blocks_orphan`, `blocks_duplicate`, `blocks_deferred`, `blocks_rejected` | the result of every `process_block` call |
 | `txs_accepted`, `txs_rejected` | transactions that came from the network |
-| `peers_connected`, `peers_disconnected`, `peers_banned` | peer connections |
+| `peers_connected`, `peers_disconnected`, `peers_banned`, `peers_encrypted` | peer connections (the last: upgraded to the encrypted transport) |
 | `rpc_calls`, `rpc_errors` | answered RPC calls |
 
 `getmetrics` also returns the height, the number of peers, the mempool size and the uptime, read at

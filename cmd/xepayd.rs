@@ -20,11 +20,23 @@ use xepay::storage;
 
 static SHUTDOWN_REQUESTED: AtomicBool = AtomicBool::new(false);
 
+/// `-loadsnapshot=<name>` or `--loadsnapshot=<name>`: the snapshot file name.
+fn snapshot_option(arg: &str) -> Option<String> {
+    let rest = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-'))?;
+    let name = rest.strip_prefix("loadsnapshot=")?;
+    if name.is_empty() {
+        None
+    } else {
+        Some(name.to_string())
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mut selected_network = Network::Main;
     let mut is_daemon_child = false;
     let mut reindex = false;
+    let mut load_snapshot: Option<String> = None;
     let mut daemon = false;
     let mut print_to_console = false;
 
@@ -61,6 +73,7 @@ fn main() {
                 println!("  -bootstrap=<host:port>   bootstrap node instead of the DNS seeds (repeatable)");
                 println!("  -miningaddress=<addr> default mining address");
                 println!("  -reindex              rebuild the state database from the block files");
+                println!("  -loadsnapshot=<name>  start from a verified snapshot in <datadir>/snapshots (see dumpsnapshot)");
                 println!("  -version, -help       show the version or this help");
                 println!("Every option also works with a double dash (--daemon).");
                 return;
@@ -69,6 +82,7 @@ fn main() {
                 println!("xepayd {}", xepay::version::VERSION);
                 return;
             }
+            other if snapshot_option(other).is_some() => load_snapshot = snapshot_option(other),
             other if xepay::datadir::apply_path_option(other) => {}
             other
                 if xepay::config::apply_cli_option(other).unwrap_or_else(|e| {
@@ -95,6 +109,9 @@ fn main() {
 
     if reindex {
         std::env::set_var("XEPAY_REINDEX", "1");
+    }
+    if let Some(name) = load_snapshot {
+        std::env::set_var("XEPAY_LOADSNAPSHOT", name);
     }
 
     // `xepayd -daemon`: start the node in the background right away and

@@ -8,15 +8,15 @@ SHA3-256 hashing, Ed25519 signatures with auto key-rotation and Xephash proof of
 The repository root has one folder per domain:
 
 ```
-chain/        blockchain (chain state), validation, pow (proof of work check)
+chain/        blockchain (chain state), validation, pow (proof of work check), txpool (queue for nonce gaps)
   types/      block, transaction
 consensus/    spec (network constants), rules (rule schedule), genesis, pow
 keys/         addresses of the running network (ed25519.rs, address.rs); the primitives are in crypto/
 node/         config (config file), datadir, log (leveled logging), metrics (counters), utils
 version/      the software version (the one place, see docs/VERSIONING.md)
 p2p/          peer-to-peer network (network.rs ties it together)
-  discovery/  address book, DNS seeds, anchors, addnode, peers
-  session/    handshake, peer, peer manager, ban manager
+  discovery/  address book, DNS seeds, anchors, addnode, peers, natpmp (opt-in port forwarding)
+  session/    handshake, peer, peer manager, ban manager, upgrade (encrypted transport)
   wire/       framing, messages
   relay/      headers-first sync, header tree, inventory
 rpc/          JSON-RPC server (rpc.rs) and its login (auth.rs)
@@ -29,7 +29,7 @@ lib.rs        module list; re-exports the flat paths (xepay::block, xepay::rpc_a
               each folder's mod.rs re-exports its subfolders' modules, so xepay::p2p::sync and
               xepay::storage::state still work
 tests/        integration/ (Rust tests, one binary) and repo/ (Python checks of the repository)
-crypto/       the crate xepay-crypto: SHA3, Xephash, AES-GCM, PBKDF2, ed25519/, base58, bech32
+crypto/       the crate xepay-crypto: SHA3, Xephash, AES-GCM, PBKDF2, ed25519/, base58, bech32, transport (X25519 + HKDF session keys)
 core/         the crate xepay-core
 docs/ man/ scripts/ packaging/ docker/ clients/ contrib/ test-vectors/ fuzz/ benches/ assets/
 ```
@@ -55,12 +55,13 @@ arguments. `keys/` is the thin node side that fills in the prefixes of the netwo
 3. **Storage (`storage/mod.rs`, `storage/`)**
    - `state.rs`: the account state in LevelDB with an in-memory block batch, one atomic synced commit per block, undo data for reorgs (last 1,000 blocks) and the state root. The public key registry code is present but disabled.
    - `trie.rs`: the Merkle Patricia Trie with cached subtree hashes.
+   - `snapshot.rs`: verifiable state snapshots, loaded with `-loadsnapshot` (`docs/SNAPSHOTS.md`).
    - `block_store.rs`, `block_index.rs`: block files (Bincode, 128 MiB each) and the block index.
    - `reorg_journal.rs`: the journal of a reorganization (`chainstate/reorg.journal`), written before the chain is changed and used at the next start to finish or undo an interrupted reorganization.
    - `storage.rs`: loading the chain, crash recovery (`recover_state`), reindex, checkpoint verification.
 
 4. **P2P (`p2p/`)**
-   TCP, custom framing, handshake, headers-first sync, side-chain pool and reorganization (`sync.rs`), peer management, anchors, ban manager. One task serves all connections with non-blocking reads and writes (`network.rs`).
+   TCP, custom framing, handshake, headers-first sync, side-chain pool and reorganization (`sync.rs`), peer management, anchors, ban manager. One task serves all connections with non-blocking reads and writes (`network.rs`). Connections between upgraded nodes are encrypted (`docs/P2P_ENCRYPTION.md`); the queue of early transactions is in `docs/TXPOOL.md`.
 
 5. **RPC and CLI (`rpc/rpc.rs`, `rpc/auth.rs`, `cmd/xepay.rs`)**
    JSON over HTTP (`POST /` with `{"method", "params"}`) with cookie or Basic authentication on the loopback interface only, and the `xepay` command line client.

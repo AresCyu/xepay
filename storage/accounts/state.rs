@@ -165,6 +165,22 @@ fn leaf_value(account: &Account) -> Hash32 {
     sha3_256(&rlp::encode(account))
 }
 
+/// The state root (hex) of a set of accounts and registered keys, computed in the same way as the
+/// state database does. Used to verify a snapshot without opening a database.
+pub fn root_of_entries(
+    accounts: &BTreeMap<String, Account>,
+    pubkeys: &BTreeMap<String, Vec<u8>>,
+) -> String {
+    let mut trie = StateTrie::new();
+    for (address, account) in accounts {
+        trie.set(leaf_key(address), leaf_value(account));
+    }
+    for (address, key) in pubkeys {
+        trie.set(pk_leaf_key(address), sha3_256(key));
+    }
+    hex::encode(trie.root())
+}
+
 /// Last block whose state was committed atomically.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct StateTip {
@@ -217,6 +233,54 @@ impl StateDB {
             overlay: None,
             pk_overlay: BTreeMap::new(),
         })
+    }
+
+    /// Every account and every registered public key, for a snapshot
+    /// (`storage/accounts/snapshot.rs`). Not allowed while a block is open.
+    #[allow(clippy::type_complexity)]
+    pub fn export_all(
+        &self,
+    ) -> Result<(BTreeMap<String, Account>, BTreeMap<String, Vec<u8>>), String> {
+        if self.overlay.is_some() {
+            return Err("a block is open: the state cannot be exported now".to_string());
+        }
+        let mut db = self.db.lock().map_err(|_| "state database lock poisoned".to_string())?;
+        let mut iter = db.new_iter().map_err(|e| format!("{:?}", e))?;
+        iter.seek_to_first();
+        let mut accounts = BTreeMap::new();
+        let mut pubkeys = BTreeMap::new();
+        while let Some((key, value)) = iter.next() {
+            if key.starts_with(META_PK_PREFIX) {
+                let addr = String::from_utf8_lossy(&key[META_PK_PREFIX.len()..]).to_string();
+                pubkeys.insert(addr, value);
+                continue;
+            }
+            if is_meta_key(&key) {
+                continue;
+            }
+            let account: Account =
+                rlp::decode(&value).map_err(|e| format!("corrupt account record: {}", e))?;
+            accounts.insert(String::from_utf8_lossy(&key).to_string(), account);
+        }
+        Ok((accounts, pubkeys))
+    }
+
+    /// Replace the whole state with the given accounts and keys. The tip marker is left at the
+    /// "rebuilding" value that `reset` writes; the caller sets the real tip afterwards. Used only
+    /// by the snapshot loader, after the snapshot has been verified.
+    pub fn import_all(
+        &mut self,
+        accounts: &BTreeMap<String, Account>,
+        pubkeys: &BTreeMap<String, Vec<u8>>,
+    ) -> Result<(), String> {
+        self.reset()?;
+        for (address, account) in accounts {
+            self.update_account(address, account)?;
+        }
+        for (address, key) in pubkeys {
+            self.register_pubkey(address, key)?;
+        }
+        self.flush()
     }
 
     /// Committed state root (hex). Valid only when no block is open.

@@ -27,7 +27,8 @@ pub fn build_version_with_relay(
 
     Message::Version(VersionMessage {
         protocol_version: PROTOCOL_VERSION,
-        services: 0,
+        // NODE_ENCRYPTED when this node can upgrade the connection (p2p/session/upgrade.rs)
+        services: crate::p2p::upgrade::local_services(),
         timestamp: now,
         addr_recv: NetAddr::from_socket(peer.addr),
         addr_from: NetAddr::from_socket(local_addr),

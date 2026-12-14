@@ -242,6 +242,22 @@ fn main() {
             rpc::call_and_print("testmempoolaccept", vec![json!(args[2])]);
         }
         "getmempoolinfo" => rpc::call_and_print("getmempoolinfo", vec![]),
+        "dumpsnapshot" | "verifysnapshot" => {
+            if args.len() < 3 {
+                eprintln!("Usage: xepay {} <file name>", args[1]);
+                std::process::exit(1);
+            }
+            rpc::call_and_print(&args[1], vec![json!(args[2])]);
+        }
+        "txpoolstatus" => rpc::call_and_print("txpoolstatus", vec![]),
+        "txpoolcontent" => {
+            let params = if args.len() >= 3 {
+                vec![json!(args[2])]
+            } else {
+                vec![]
+            };
+            rpc::call_and_print("txpoolcontent", params);
+        }
         "getmetrics" => {
             let params = if args.len() >= 3 {
                 vec![json!(args[2])]
@@ -394,6 +410,10 @@ fn print_help() {
     println!("  decoderawtransaction \"<txid>\"       decode a transaction in a readable format");
     println!("  testmempoolaccept \"<txid>\"          test whether a transaction would be accepted into the mempool");
     println!("  getmempoolinfo                      mempool summary");
+    println!("  dumpsnapshot <name>                 save all accounts to <datadir>/snapshots/<name>");
+    println!("  verifysnapshot <name>               check a snapshot file against its root and this chain");
+    println!("  txpoolstatus                        pending and queued transaction counts");
+    println!("  txpoolcontent [address]             pending and queued transactions by sender and nonce");
     println!("  getmetrics [json|prometheus]        node counters since start (blocks, peers, RPC)");
     println!("  getnonce [address]                  next expected nonce for an address");
     println!("  getlistwallet                       list all addresses in the wallet");

@@ -14,6 +14,7 @@ use crate::consensus::spec::Network;
 use crate::datadir;
 use crate::ed25519::{address, keypair::KeyPair};
 use crate::node::metrics::{self, Metrics};
+use crate::storage::snapshot::{self, Snapshot};
 use crate::p2p::addnode::{self, AddedNodeList};
 use crate::p2p::network::{lock_registry, NetworkCommand, PeerInfo, PeerRegistry};
 use crate::pow;
@@ -815,6 +816,10 @@ impl RpcHandler {
             "testmempoolaccept" => self.m_testmempoolaccept(req),
             "getmempoolinfo" => self.m_getmempoolinfo(),
             "getmetrics" => self.m_getmetrics(req),
+            "dumpsnapshot" => self.m_dumpsnapshot(req),
+            "verifysnapshot" => self.m_verifysnapshot(req),
+            "txpoolstatus" => self.m_txpoolstatus(),
+            "txpoolcontent" => self.m_txpoolcontent(req),
             "estimatefee" => self.m_estimatefee(),
             "validatemempool" => self.m_validatemempool(),
             "getnonce" => self.m_getnonce(req),
@@ -1862,6 +1867,112 @@ impl RpcHandler {
         }))
     }
 
+    /// `dumpsnapshot <name>`: write every account of the current state to
+    /// `<datadir>/snapshots/<name>` (`storage/accounts/snapshot.rs`). Read-only for the node.
+    fn m_dumpsnapshot(&self, req: &RpcRequest) -> RpcResponse {
+        let name = match req.params.first().and_then(|v| v.as_str()) {
+            Some(n) => n.to_string(),
+            None => return RpcResponse::err("dumpsnapshot requires a file name"),
+        };
+        let chain = self.state.chain.blocking_read();
+        let tip = match chain.chain.last() {
+            Some(t) => t,
+            None => return RpcResponse::err("the chain is empty"),
+        };
+        match chain.state.tip() {
+            Some(st) if st.height == tip.index && st.hash == tip.hash => {}
+            _ => return RpcResponse::err("the state is not at the chain tip right now; try again"),
+        }
+        let network = crate::consensus::spec::current_network().name();
+        let snapshot = match Snapshot::capture(&chain.state, network, tip.index, &tip.hash) {
+            Ok(s) => s,
+            Err(e) => return RpcResponse::err(&e),
+        };
+        match snapshot::write_file(&name, &snapshot) {
+            Ok(path) => RpcResponse::ok(json!({
+                "path": path.display().to_string(),
+                "height": snapshot.height,
+                "hash": snapshot.hash,
+                "state_root": snapshot.state_root,
+                "accounts": snapshot.accounts.len(),
+                "pubkeys": snapshot.pubkeys.len(),
+                "committed_in_header": crate::consensus::rules::state_root_active(snapshot.height),
+            })),
+            Err(e) => RpcResponse::err(&e),
+        }
+    }
+
+    /// `verifysnapshot <name>`: check a snapshot file. The root is computed again from the
+    /// entries; if this node has the block at the snapshot height, the block header is compared too.
+    fn m_verifysnapshot(&self, req: &RpcRequest) -> RpcResponse {
+        let name = match req.params.first().and_then(|v| v.as_str()) {
+            Some(n) => n.to_string(),
+            None => return RpcResponse::err("verifysnapshot requires a file name"),
+        };
+        let snapshot = match snapshot::read_file(&name) {
+            Ok(s) => s,
+            Err(e) => return RpcResponse::err(&e),
+        };
+        if let Err(e) = snapshot.check_root() {
+            return RpcResponse::err(&e);
+        }
+        let chain = self.state.chain.blocking_read();
+        let network = crate::consensus::spec::current_network().name();
+        let against_chain = match chain.chain.get(snapshot.height as usize) {
+            Some(block) => match snapshot.check_against_block(block, network) {
+                Ok(()) => json!("match"),
+                Err(e) => return RpcResponse::err(&e),
+            },
+            None => json!("this node does not have that block yet"),
+        };
+        RpcResponse::ok(json!({
+            "valid": true,
+            "height": snapshot.height,
+            "hash": snapshot.hash,
+            "state_root": snapshot.state_root,
+            "accounts": snapshot.accounts.len(),
+            "pubkeys": snapshot.pubkeys.len(),
+            "block_header": against_chain,
+        }))
+    }
+
+    /// `txpoolstatus`: how many transactions are pending (in the mempool) and queued (waiting for
+    /// an earlier nonce, see `chain/txpool.rs`).
+    fn m_txpoolstatus(&self) -> RpcResponse {
+        let chain = self.state.chain.blocking_read();
+        let (pending, queued) = chain.txpool_counts();
+        RpcResponse::ok(json!({
+            "pending": pending,
+            "queued": queued,
+            "max_queued": crate::txpool::MAX_QUEUED_TXS,
+            "max_queued_per_sender": crate::txpool::MAX_QUEUED_TXS_PER_SENDER,
+            "max_nonce_gap": crate::txpool::MAX_NONCE_GAP,
+        }))
+    }
+
+    /// `txpoolcontent [address]`: the pending and the queued transactions, grouped by sender and
+    /// nonce. With an address only that sender is listed. At most `TXPOOL_CONTENT_LIMIT`
+    /// transactions per section are returned (`truncated` says so).
+    fn m_txpoolcontent(&self, req: &RpcRequest) -> RpcResponse {
+        const TXPOOL_CONTENT_LIMIT: usize = 5_000;
+        let only = match req.params.first() {
+            None => None,
+            Some(v) => match v.as_str() {
+                Some(a) if !a.is_empty() => Some(a.to_string()),
+                _ => return RpcResponse::err("txpoolcontent: the address must be a string"),
+            },
+        };
+        let chain = self.state.chain.blocking_read();
+        let wanted = |from: &str| only.as_deref().map(|a| a == from).unwrap_or(true);
+        let (pending, pending_truncated) = txpool_group(chain.mempool.iter(), &wanted, TXPOOL_CONTENT_LIMIT);
+        let (queued, queued_truncated) = txpool_group(chain.queued.iter().map(|q| &q.tx), &wanted, TXPOOL_CONTENT_LIMIT);
+        RpcResponse::ok(json!({
+            "pending": pending,
+            "queued": queued,
+            "truncated": pending_truncated || queued_truncated,
+        }))
+    }
+
     fn m_getmempoolinfo(&self) -> RpcResponse {
         let chain = self.state.chain.blocking_read();
         let txs = &chain.mempool;
@@ -2871,6 +2982,48 @@ fn m_getlistwallet(chain_arc: Arc<RwLock<Blockchain>>) -> RpcResponse {
         "wallet_total_balance_ald": to_aldian(total_balance),
         "blockchain_height": current_height,
     }))
+}
+
+/// Group transactions by sender and nonce for `txpoolcontent`. Returns the JSON object and whether
+/// the `limit` cut the list short.
+fn txpool_group<'a>(
+    txs: impl Iterator<Item = &'a Transaction>,
+    wanted: &dyn Fn(&str) -> bool,
+    limit: usize,
+) -> (Value, bool) {
+    let mut by_sender: std::collections::BTreeMap<String, std::collections::BTreeMap<u64, Value>> =
+        std::collections::BTreeMap::new();
+    let mut count = 0usize;
+    let mut truncated = false;
+    for tx in txs {
+        if !wanted(&tx.from) {
+            continue;
+        }
+        if count >= limit {
+            truncated = true;
+            break;
+        }
+        count += 1;
+        by_sender.entry(tx.from.clone()).or_default().insert(
+            tx.nonce,
+            json!({
+                "txid": tx.txid,
+                "to": tx.to,
+                "amount_ald": tx.amount,
+                "fee_ald": tx.fee,
+                "nonce": tx.nonce,
+            }),
+        );
+    }
+    let mut senders = serde_json::Map::new();
+    for (from, by_nonce) in by_sender {
+        let mut nonces = serde_json::Map::new();
+        for (nonce, value) in by_nonce {
+            nonces.insert(nonce.to_string(), value);
+        }
+        senders.insert(from, Value::Object(nonces));
+    }
+    (Value::Object(senders), truncated)
 }
 
 fn m_importprivkey(req: &RpcRequest) -> RpcResponse {

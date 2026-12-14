@@ -19,7 +19,9 @@ pub const COMMAND_LEN: usize = 12;
 pub fn max_payload_for(command: &str) -> usize {
     use crate::p2p::message::{MAX_ADDR_ITEMS, MAX_HEADERS_ITEMS, MAX_INV_ITEMS};
     match command {
-        "verack" | "getaddr" | "sendheaders" => 0,
+        "verack" | "getaddr" | "sendheaders" | "encgo" => 0,
+        // one 32 byte X25519 public key (see `p2p/session/upgrade.rs`)
+        "encinit" | "encack" => 32,
         "ping" | "pong" => 8,
         // 4 + 8 + 8 + 2 * 26 + 8 + (9 + 1024) + 8 + 1, rounded up.
         "version" | "reject" => 4 * 1024,

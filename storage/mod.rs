@@ -11,7 +11,7 @@ pub mod accounts;
 pub mod blocks;
 
 // The module paths that existed before the files were sorted into folders.
-pub use accounts::{account, state, trie};
+pub use accounts::{account, snapshot, state, trie};
 pub use blocks::{block_index, block_store, reorg_journal, undo};
 
 pub use account::Account;
@@ -312,6 +312,7 @@ pub fn load_chain() -> std::io::Result<Blockchain> {
         balances: std::collections::HashMap::new(),
         nonces: std::collections::HashMap::new(),
         mempool_timestamps: std::collections::HashMap::new(),
+        queued: Vec::new(),
         addresses: Vec::new(),
         state,
         fault: None,
@@ -387,6 +388,26 @@ pub fn load_chain() -> std::io::Result<Blockchain> {
     // An explicit reindex always replays every block (and verifies each
     // declared state root); otherwise the state is recovered from its
     // atomic tip marker.
+    // `-loadsnapshot=<name>`: start from a verified snapshot instead of replaying the old blocks.
+    // The snapshot is checked against the block header of this node's own chain; the blocks above
+    // its height are replayed by the normal recovery below. It replaces the state database, so it
+    // cannot be combined with a reindex (which would replay everything anyway).
+    if let Ok(name) = std::env::var("XEPAY_LOADSNAPSHOT") {
+        if reindex_requested {
+            eprintln!("[node] FATAL: -loadsnapshot and -reindex cannot be used together");
+            std::process::exit(1);
+        }
+        let loaded = crate::storage::snapshot::read_file(&name)
+            .and_then(|s| crate::storage::snapshot::load_into(&mut chain, &s).map(|_| s.height));
+        match loaded {
+            Ok(height) => println!("[node] state loaded from snapshot {} (height {})", name, height),
+            Err(e) => {
+                eprintln!("[node] FATAL: cannot load snapshot {}: {}", name, e);
+                eprintln!("[node] Remove -loadsnapshot to continue (the state is rebuilt from the blocks if it was left incomplete).");
+                std::process::exit(1);
+            }
+        }
+    }
     let recovered = if reindex_requested {
         rebuild_state_from_blocks(&mut chain).map_err(|e| e.to_string())
     } else if interrupted_reorg == Some(reorg_journal::Phase::Applying) {

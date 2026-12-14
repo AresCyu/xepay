@@ -5,5 +5,6 @@
 //! The account state: accounts, the state database and the state trie.
 
 pub mod account;
+pub mod snapshot;
 pub mod state;
 pub mod trie;

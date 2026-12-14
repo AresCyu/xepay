@@ -8,4 +8,5 @@ pub mod addr_book;
 pub mod addnode;
 pub mod anchors;
 pub mod dns_seed;
+pub mod natpmp;
 pub mod peers;

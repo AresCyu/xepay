@@ -7,6 +7,7 @@
 
 pub mod blockchain;
 pub mod pow;
+pub mod txpool;
 pub mod types;
 pub mod validation;
 

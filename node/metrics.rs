@@ -55,6 +55,7 @@ counters! {
     peers_connected => "Peer connections opened since start",
     peers_disconnected => "Peer connections closed since start",
     peers_banned => "Peers banned since start",
+    peers_encrypted => "Peer connections upgraded to the encrypted transport",
     rpc_calls => "RPC calls answered",
     rpc_errors => "RPC calls answered with an error",
 }
