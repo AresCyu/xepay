@@ -33,14 +33,14 @@ class StackSizeTests(unittest.TestCase):
         self.assertIn("pub mod threads;", read("node/mod.rs"))
 
     def test_no_other_thread_in_the_node_does_mining_or_saving(self):
-        # Plain std::thread::spawn is only allowed for tiny jobs (the wallet lock timer).
+        # Plain std::thread::spawn is only allowed for tiny jobs (the wallet lock timer in rpc/handlers/wallet.rs).
         for path in ROOT.rglob("*.rs"):
             rel = path.relative_to(ROOT).as_posix()
             if rel.startswith(("target/", "fuzz/", "benches/", "tests/")) or "/tests/" in rel:
                 continue
             for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 if "std::thread::spawn(" in line:
-                    self.assertEqual((rel, n), ("rpc/rpc.rs", n), "new plain thread at %s:%d" % (rel, n))
+                    self.assertIn(rel, ("rpc/handlers/wallet.rs",), "new plain thread at %s:%d" % (rel, n))
 
 
 if __name__ == "__main__":

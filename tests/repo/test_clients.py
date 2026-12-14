@@ -22,7 +22,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
-from tests.repo.common import ROOT, read
+from tests.repo.common import ROOT, read, read_rpc
 from tests.repo.fake_node import FakeNode
 
 CLIENT_DIR = ROOT / "clients" / "python"
@@ -668,7 +668,7 @@ class ExampleTests(unittest.TestCase):
 class NodeSourceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        text = read("rpc/rpc.rs")
+        text = read_rpc()
         block = text[text.index("match req.method.as_str() {"):text.index('_ => RpcResponse::err("unknown method")')]
         cls.dispatch = set()
         for arm in re.findall(r'^\s*((?:"[a-z0-9]+"\s*\|?\s*)+)=>', block, re.M):
@@ -686,7 +686,7 @@ class NodeSourceTests(unittest.TestCase):
         self.assertEqual(used - set(x.METHODS), set())
 
     def test_the_protocol_has_not_changed(self):
-        rpc = read("rpc/rpc.rs")
+        rpc = read_rpc()
         self.assertIn("pub struct RpcResponse", rpc)
         for field in ("pub ok: bool", "pub result: Value", "pub error: String"):
             self.assertIn(field, rpc)
@@ -698,16 +698,16 @@ class NodeSourceTests(unittest.TestCase):
 
     def test_the_cookie_is_sent_as_it_is_and_not_as_basic(self):
         """The node compares the Authorization header with the cookie text itself."""
-        rpc = read("rpc/rpc.rs")
+        rpc = read_rpc()
         self.assertIn("ct_eq(auth_header.as_bytes(), self.state.cookie.as_bytes())", rpc)
         self.assertIn('format!("__cookie__:{}", random)', rpc)
 
     def test_the_node_is_only_reachable_on_loopback(self):
-        self.assertIn("starts_with(\"127.0.0.1\") || cfg.rpc_addr.starts_with(\"localhost\")", read("rpc/rpc.rs"))
+        self.assertIn("starts_with(\"127.0.0.1\") || cfg.rpc_addr.starts_with(\"localhost\")", read_rpc())
 
     def test_whole_number_parameters_are_read_by_the_helper_that_accepts_text(self):
         """The client sends fees and heights as numbers, the CLI as text: the node reads both."""
-        rpc = read("rpc/rpc.rs")
+        rpc = read_rpc()
         self.assertEqual(rpc.count("optional_u64_param(req.params.get("), 4)
         self.assertNotIn("req.params.get(3).and_then(|v| v.as_u64())", rpc)
         self.assertNotIn("req.params.get(2).and_then(|v| v.as_u64())", rpc)

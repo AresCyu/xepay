@@ -78,3 +78,7 @@ Tests that share global state use `serial_test`. Under `cargo nextest` they run 
 ## Delivery
 
 When you finish a task, say briefly what changed, which files were touched, what was not tested, and suggest the commit title and description. Do not paste long diffs into the reply.
+
+## Where a new RPC command goes
+
+A new command is a method `m_<name>` in the file of its topic under `rpc/handlers/` (or a new file there, declared in `rpc/handlers/mod.rs`), plus one line in `dispatch()` in `rpc/rpc.rs`. Do not add commands to `rpc/rpc.rs`; `tests/repo/test_rpc_layout.py` keeps the files small.

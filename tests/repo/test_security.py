@@ -7,7 +7,7 @@
 import re
 import unittest
 
-from tests.repo.common import exists, read, rel, tomllib, walk
+from tests.repo.common import exists, read, rel, tomllib, walk, read_rpc
 
 # Names of other coins must not appear in the project documents and packaging text.
 FORBIDDEN_WORDS = re.compile(
@@ -43,7 +43,7 @@ class WalletRegressionTests(unittest.TestCase):
             self.assertIn("fn %s" % name, tests)
 
     def test_wallet_rpc_commands_are_wired(self):
-        rpc = read("rpc/rpc.rs")
+        rpc = read_rpc()
         for command in ("walletpassphrase", "walletlock", "encryptwallet"):
             self.assertIn('"%s" =>' % command, rpc)
         self.assertIn("MAX_UNLOCK_SECS", rpc)
@@ -138,9 +138,9 @@ class SourceGuardTests(unittest.TestCase):
     """Static guards for bugs that were found by reading (nothing is compiled here)."""
 
     def test_backupwallet_never_truncates_or_overwrites(self):
-        rpc = read("rpc/rpc.rs")
+        rpc = read_rpc()
         body = rpc[rpc.index("fn m_backupwallet"):]
-        body = body[: body.index("\nfn ")]
+        body = body[: body.index("\npub(in crate::rpc) fn ", 1)]
         self.assertIn("create_new(true)", body)
         self.assertNotIn("fs::copy", body, "fs::copy truncates the destination (it could be wallet.dat)")
 
@@ -167,7 +167,7 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn("process::exit(1)", block)
 
     def test_the_node_never_expects_on_rpc_or_network_data(self):
-        rpc = read("rpc/rpc.rs")
+        rpc = read_rpc()
         i = rpc.index("try_add_new_address")
         self.assertNotIn(".expect(", rpc[i - 600:i + 1200], "key generation can fail: answer with an error")
         self.assertNotIn("KeyPair::generate().expect", rpc)
@@ -314,7 +314,7 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn("rule_message_format_at(tx, height)?", src)
 
     def test_supply_info_follows_the_reward_schedule(self):
-        src = read("rpc/rpc.rs")
+        src = read_rpc()
         body = src[src.index("fn m_getsupplyinfo("):]
         body = body[:body.index("fn m_getblockchaininfo(")]
         self.assertIn("rewarded_blocks_after_in", body)
@@ -337,7 +337,7 @@ class SourceGuardTests(unittest.TestCase):
         mine = read("chain/blockchain.rs")
         mine = mine[mine.index("pub fn mine_pending("):]
         self.assertIn(".with_min_timestamp(prev.timestamp)", mine[:mine.index("pow::mine(")])
-        rpc = read("rpc/rpc.rs")
+        rpc = read_rpc()
         self.assertIn(".with_min_timestamp(previous_timestamp)", rpc)
         self.assertIn('"previous_timestamp"', rpc)
         miner = read("cmd/xepay-miner.rs")

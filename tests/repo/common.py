@@ -45,6 +45,13 @@ def read(rel):
     return (ROOT / rel).read_text(encoding="utf-8")
 
 
+def read_rpc():
+    """The RPC source: the server (`rpc/rpc.rs`) and the command files (`rpc/handlers/*.rs`)."""
+    parts = [read("rpc/rpc.rs")]
+    parts += [p.read_text(encoding="utf-8") for p in sorted((ROOT / "rpc" / "handlers").glob("*.rs"))]
+    return "\n".join(parts)
+
+
 def exists(rel):
     return (ROOT / rel).exists()
 

@@ -13,7 +13,7 @@
 //! - `node/`      configuration file, data directory, logging, metrics, small helpers
 //! - `version/`   the software version (one file, see `docs/VERSIONING.md`)
 //! - `p2p/`       peer-to-peer network; `discovery/`, `session/`, `wire/`, `relay/`
-//! - `rpc/`       JSON-RPC server and its login
+//! - `rpc/`       JSON-RPC server, its login, and the commands (`rpc/handlers/`, one file per topic)
 //! - `storage/`   `blocks/` (block files, index, undo data, journal), `accounts/` (state database, trie)
 //! - `wallet/`    the wallet: keys, addresses, wallet file, encryption
 //! - `cmd/`       the executables (`xepay`, `xepayd`, `xepay-miner`, `xepay-genesis`)

@@ -19,7 +19,7 @@ p2p/          peer-to-peer network (network.rs ties it together)
   session/    handshake, peer, peer manager, ban manager, upgrade (encrypted transport)
   wire/       framing, messages
   relay/      headers-first sync, header tree, inventory
-rpc/          JSON-RPC server (rpc.rs) and its login (auth.rs)
+rpc/          JSON-RPC server (rpc.rs), its login (auth.rs) and the commands, one file per topic (handlers/: network, node, mining, chain, transactions, mempool, snapshot, wallet, checkpoints)
 storage/      (mod.rs: save and load the chain)
   blocks/     block store, block index, undo data, reorganization journal
   accounts/   account, state database, state trie
@@ -63,7 +63,7 @@ arguments. `keys/` is the thin node side that fills in the prefixes of the netwo
 4. **P2P (`p2p/`)**
    TCP, custom framing, handshake, headers-first sync, side-chain pool and reorganization (`sync.rs`), peer management, anchors, ban manager. One task serves all connections with non-blocking reads and writes (`network.rs`). Connections between upgraded nodes are encrypted (`docs/P2P_ENCRYPTION.md`); the queue of early transactions is in `docs/TXPOOL.md`.
 
-5. **RPC and CLI (`rpc/rpc.rs`, `rpc/auth.rs`, `cmd/xepay.rs`)**
+5. **RPC and CLI (`rpc/rpc.rs`, `rpc/handlers/`, `rpc/auth.rs`, `cmd/xepay.rs`)**
    JSON over HTTP (`POST /` with `{"method", "params"}`) with cookie or Basic authentication on the loopback interface only, and the `xepay` command line client.
 
 6. **Core crate (`core/`)**: `xepay-core`, a stand-alone Ed25519 account and consensus core prepared for a Falcon-512 upgrade. The node does not depend on it yet (see `core/README.md`).
