@@ -32,3 +32,5 @@ A version bump to 0.2.0 on the maintainer's request. It contains everything that
 - If you used wallet encryption in 0.1.0, the warning in `release-v0.1.1.md` and `docs/BACKUP_AND_RECOVERY.md` (section 6) still applies: treat that wallet file and its backups as exposed and move the funds to a new wallet with a new passphrase.
 - `getinfo` reports `"version": "0.2.0"`.
 - Packaging manifests contain placeholders for the SHA-256 values. After the `v0.2.0` release archives exist, run `packaging/update-checksums.sh 0.2.0`.
+- Fix: the node aborted with "thread 'rpc-conn' has overflowed its stack" during long mining runs and at `stop`. Cause: the block index (LevelDB) was opened and dropped for every saved block, and dropping an open handle recurses deeply. The index is now opened once per folder and never dropped (`storage/blocks/block_store.rs`); RPC threads and the async runtime also have large stacks (`node/threads.rs`).
+- Crash safety (`docs/CRASH_RECOVERY.md`): panic records in `debug.log`, detection of an unclean shutdown with a check of the last blocks, and `scripts/xepayd-keepalive.sh` to restart the node after a crash.

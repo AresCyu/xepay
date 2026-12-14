@@ -652,15 +652,19 @@ impl RpcServer {
                         }
                     };
                     let state = self.state.clone();
-                    let spawned = std::thread::Builder::new()
-                        .name("rpc-conn".to_string())
-                        .spawn(move || {
+                    // A large stack: mining, `stop` and the save of the chain run on this
+                    // thread, and a stack overflow aborts the whole node (see node/threads.rs).
+                    let spawned = crate::node::threads::spawn_heavy(
+                        "rpc-conn",
+                        crate::node::threads::RPC_THREAD_STACK,
+                        move || {
                             let _slot = slot; // freed when the thread ends
                             let mut handler = RpcHandler { state };
                             if let Err(e) = handler.handle(stream) {
                                 eprintln!("[rpc] connection error: {}", e);
                             }
-                        });
+                        },
+                    );
                     // If no thread can be started the closure is dropped, which
                     // closes the connection and frees the slot.
                     if let Err(e) = spawned {

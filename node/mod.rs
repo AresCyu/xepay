@@ -5,7 +5,9 @@
 //! Node plumbing: configuration file, data directory, logging, metrics and small helpers.
 
 pub mod config;
+pub mod crash;
 pub mod datadir;
 pub mod log;
 pub mod metrics;
+pub mod threads;
 pub mod utils;

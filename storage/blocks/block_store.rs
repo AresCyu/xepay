@@ -11,9 +11,11 @@
 //! active chain is a path through the index; side branches are kept in
 //! the same files and distinguished only by the index status.
 
+use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use crate::block::Block;
@@ -24,32 +26,63 @@ use crate::storage::block_index::{is_lock_error, BlockIndex, BlockIndexEntry, Bl
 /// Mirrors the 128 MiB used by reference node implementations.
 pub const MAX_BLOCKFILE_SIZE: u64 = 128 * 1024 * 1024;
 
+/// A handle to the block files and the block index. Cloning is cheap: every clone shares the
+/// one open index of its folder.
+#[derive(Clone)]
 pub struct BlockStore {
     blocks_dir: PathBuf,
-    index: BlockIndex,
+    index: Arc<BlockIndex>,
+}
+
+/// The block index of every folder that was opened, for the whole life of the process.
+///
+/// The index is a LevelDB. Dropping an open LevelDB handle that holds many entries ended in a
+/// recursion that overflowed the stack and aborted the node (see the note in `cmd/xepayd.rs`).
+/// The store used to be opened and dropped for every saved block, so a long mining run
+/// ("thread 'rpc-conn' has overflowed its stack") hit it sooner or later. The index is now opened
+/// once per folder and is never dropped. That is also much faster, and it is how the reference
+/// node works: one database handle for the life of the process.
+static OPEN_INDEXES: OnceLock<Mutex<HashMap<PathBuf, Arc<BlockIndex>>>> = OnceLock::new();
+
+fn shared_index(index_path: &Path) -> Result<Arc<BlockIndex>, String> {
+    let cache = OPEN_INDEXES.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut open = cache.lock().unwrap_or_else(|e| e.into_inner());
+
+    if let Some(existing) = open.get(index_path) {
+        if index_path.is_dir() {
+            return Ok(Arc::clone(existing));
+        }
+        // The folder was removed or replaced under us: the handle is useless. It is
+        // forgotten, never dropped (see above), and the folder is opened again below.
+        if let Some(old) = open.remove(index_path) {
+            std::mem::forget(old);
+        }
+    }
+
+    // The index is a LevelDB that only one opener can hold at a time. Another process (or a
+    // handle that was forgotten above) may hold it for a moment; wait for it instead of
+    // failing, because callers such as `save_block_only` treat a failure here as "the block
+    // could not be persisted". Real errors are returned immediately.
+    let mut attempts = 0u32;
+    let index = loop {
+        match BlockIndex::open(index_path) {
+            Ok(i) => break i,
+            Err(e) if is_lock_error(&e) && attempts < 200 => {
+                attempts += 1;
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(e) => return Err(e),
+        }
+    };
+    let index = Arc::new(index);
+    open.insert(index_path.to_path_buf(), Arc::clone(&index));
+    Ok(index)
 }
 
 impl BlockStore {
     pub fn open(blocks_dir: &Path) -> Result<Self, String> {
         std::fs::create_dir_all(blocks_dir).map_err(|e| e.to_string())?;
-        let index_path = blocks_dir.join("index");
-
-        // The index is a LevelDB that only one opener can hold at a time.
-        // Another thread (RPC, P2P) may have it open for a few milliseconds;
-        // wait for it instead of failing, because callers such as
-        // `save_block_only` treat a failure here as "the block could not be
-        // persisted". Real errors are returned immediately.
-        let mut attempts = 0u32;
-        let index = loop {
-            match BlockIndex::open(&index_path) {
-                Ok(i) => break i,
-                Err(e) if is_lock_error(&e) && attempts < 200 => {
-                    attempts += 1;
-                    std::thread::sleep(Duration::from_millis(25));
-                }
-                Err(e) => return Err(e),
-            }
-        };
+        let index = shared_index(&blocks_dir.join("index"))?;
         Ok(BlockStore {
             blocks_dir: blocks_dir.to_path_buf(),
             index,

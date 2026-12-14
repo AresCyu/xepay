@@ -125,6 +125,8 @@ fn main() {
         "XEPAY server starting (network: {})",
         selected_network.name()
     );
+    // Every panic is written to the screen and to debug.log, with its place and thread.
+    xepay::node::crash::install_panic_hook();
     for problem in xepay::node::log::init_from_env() {
         eprintln!("warning: {}", problem);
     }
@@ -146,6 +148,8 @@ fn main() {
 
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
+        // The default stack of 2 MiB is too small for saving the chain and for big blocks.
+        .thread_stack_size(xepay::node::threads::RUNTIME_THREAD_STACK)
         .build()
         .unwrap_or_else(|e| {
             eprintln!("error: cannot start the async runtime: {}", e);
@@ -183,6 +187,11 @@ async fn async_main(selected_network: Network, is_daemon_child: bool) {
             std::process::exit(1);
         }
     };
+
+    // A PID file that is left behind means the last run did not end cleanly (killed, power
+    // loss, crash). The state was already repaired while the chain was loaded; the last blocks
+    // are checked once more here, like the reference node does at every start.
+    check_after_unclean_shutdown(&chain).await;
 
     // Only now, with the chain loaded (the database lock is ours), the PID file
     // is written: a second start that fails on the lock never touches it.
@@ -476,6 +485,30 @@ fn detach_to_background() {
         Err(e) => {
             eprintln!("[daemon] failed to spawn background process: {}", e);
             eprintln!("[daemon] continuing in the foreground.");
+        }
+    }
+}
+
+/// After an unclean shutdown: say so, and check the blocks at the tip.
+async fn check_after_unclean_shutdown(chain: &Arc<RwLock<xepay::blockchain::Blockchain>>) {
+    use xepay::node::crash::{previous_run, tail_check, PreviousRun, TAIL_CHECK_BLOCKS};
+    let pid = match previous_run(&xepay::datadir::pid_path()) {
+        PreviousRun::Clean | PreviousRun::Unknown => return,
+        PreviousRun::Unclean(pid) => pid,
+    };
+    let note = format!("the previous run (pid {}) did not end cleanly; checking the last blocks", pid);
+    eprintln!("[node] warning: {}", note);
+    xepay::datadir::append_debug_log(&format!("RECOVERY {}", note));
+    let guard = chain.read().await;
+    match tail_check(&guard, TAIL_CHECK_BLOCKS) {
+        Ok(n) => {
+            println!("[node] the last {} block(s) are consistent", n);
+            xepay::datadir::append_debug_log(&format!("RECOVERY tail check ok ({} blocks)", n));
+        }
+        Err(e) => {
+            eprintln!("[node] WARNING: the last blocks are not consistent: {}", e);
+            eprintln!("[node] Stop the node and start it once with -reindex (see docs/BACKUP_AND_RECOVERY.md).");
+            xepay::datadir::append_debug_log(&format!("RECOVERY tail check FAILED: {}", e));
         }
     }
 }
