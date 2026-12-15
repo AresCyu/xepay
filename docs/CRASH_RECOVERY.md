@@ -79,3 +79,12 @@ Topics: `save`, `mine`, or `all`. Off by default (`node/trace.rs`).
 * The unclean-shutdown check needs `/proc` (Linux). On other systems the node cannot tell whether
   the old process is gone, and does not run the extra check. The repair at load time does not depend on it.
 * Mining work in progress (the block being searched) is lost at a crash. Everything that was mined and connected is kept.
+
+## Provoking a crash on purpose
+
+Waiting for a crash is slow. `scripts/xepay-stress-stop.sh <rounds> <mining address>` starts the node with
+`XEPAY_TRACE=all`, mines a few blocks (odd rounds) or stops the node in the middle of a long mining run
+(even rounds), and repeats. It stops at the first round that exits with a code other than 0, prints a
+crash message or does not stop within 60 seconds, and shows the last lines of the node output and of
+`trace.log`. A `save_chain start` without a following `save_chain done` in `trace.log` marks a run that
+died while saving.
