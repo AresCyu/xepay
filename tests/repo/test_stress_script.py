@@ -27,7 +27,9 @@ exit "${FAKE_NODE_EXIT:-0}"
 FAKE_CLI = """#!/bin/bash
 d="$(cd "$(dirname "$0")" && pwd)"
 case "$1" in
-  getinfo) [ -f "$d/ready" ] || exit 1 ;;
+  # like the real client: the answer goes to stdout, an error to stderr, and the exit code is 0
+  getinfo)
+    if [ -f "$d/ready" ]; then echo '{ "height": 9966 }'; else echo "error: failed to reach the node: Connection refused (os error 111)" >&2; fi ;;
   stop) touch "$d/stop" ;;
   generatetoaddress)
     if [ "$2" -gt 100 ]; then while [ ! -f "$d/stop" ]; do sleep 0.1; done; fi ;;

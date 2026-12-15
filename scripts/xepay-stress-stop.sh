@@ -51,7 +51,13 @@ done
 logs="${XEPAY_STRESS_LOGS:-$(mktemp -d /tmp/xepay-stress.XXXXXX)}"
 mkdir -p "$logs"
 
-if "$cli" getinfo >/dev/null 2>&1; then
+# The client always exits with 0, also when the node cannot be reached (see man xepay, EXIT STATUS),
+# so a running node is recognised by its answer: getinfo prints its JSON, with "height", to stdout.
+node_is_up() {
+    "$cli" getinfo 2>/dev/null | grep -q '"height"'
+}
+
+if node_is_up; then
     echo "stress: a node is already running; stop it first (xepay stop)" >&2
     exit 2
 fi
@@ -81,7 +87,7 @@ while [ "$i" -le "$rounds" ]; do
             wait "$pid"
             fail "$i" "the node ended while starting (exit code $?)"
         fi
-        if "$cli" getinfo >/dev/null 2>&1; then
+        if node_is_up; then
             ready=1
             break
         fi
