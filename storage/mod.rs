@@ -688,10 +688,17 @@ pub fn save_state_snapshot(chain: &Blockchain) -> std::io::Result<()> {
         &format!("snapshot: reading {} accounts", chain.addresses.len()),
     );
     for (i, addr) in chain.addresses.iter().enumerate() {
-        if i % 250 == 0 {
-            step("save", &format!("snapshot: account {} ({})", i, addr));
+        // The first accounts are traced one by one (before and after the read) so that an
+        // abort names the exact account; after that, every 250th.
+        let traced = i < 300 || i % 250 == 0;
+        if traced {
+            step("save", &format!("snapshot: account {} ({}) read start", i, addr));
         }
-        if let Ok(Some(acc)) = chain.state.get_account(addr) {
+        let read = chain.state.get_account(addr);
+        if traced {
+            step("save", &format!("snapshot: account {} read done", i));
+        }
+        if let Ok(Some(acc)) = read {
             let storage_hex: Vec<(String, String)> = acc
                 .storage
                 .iter()
