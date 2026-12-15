@@ -105,8 +105,9 @@ fn nothing_to_measure_gives_zero_and_not_an_error() {
 #[serial]
 fn a_chainwork_that_goes_down_is_an_error() {
     synthetic_chain(5, |chain| {
+        // the window of 3 blocks starts at block 1 (work 1000); the tip now claims less
         chain.chain[4].chainwork = 1;
-        let err = network_hashrate(chain, 4, None).expect_err("work cannot go down");
+        let err = network_hashrate(chain, 3, None).expect_err("work cannot go down");
         assert!(err.contains("chainwork"), "{}", err);
     });
 }

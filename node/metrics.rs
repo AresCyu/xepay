@@ -87,7 +87,16 @@ impl Metrics {
 
     /// Add `n` to a counter. A counter stops at `u64::MAX` instead of wrapping around.
     pub fn add(counter: &AtomicU64, n: u64) {
-        let _ = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| Some(v.saturating_add(n)));
+        // A compare-exchange loop (`fetch_update` is deprecated in new toolchains and its
+        // replacement does not exist in the minimum supported one).
+        let mut current = counter.load(Ordering::Relaxed);
+        loop {
+            let next = current.saturating_add(n);
+            match counter.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => break,
+                Err(seen) => current = seen,
+            }
+        }
     }
 }
 

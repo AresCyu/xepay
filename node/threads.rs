@@ -81,11 +81,9 @@ mod tests {
         recurse(depth - 1).wrapping_add(std::hint::black_box(pad)[7] as usize)
     }
 
-    #[test]
-    fn the_limits_are_far_above_the_default_stack() {
-        assert!(RPC_THREAD_STACK >= 16 * 1024 * 1024);
-        assert!(RUNTIME_THREAD_STACK >= 16 * 1024 * 1024);
-    }
+    // Checked when the code is compiled: the limits stay far above the default stack.
+    const _: () = assert!(RPC_THREAD_STACK >= 16 * 1024 * 1024);
+    const _: () = assert!(RUNTIME_THREAD_STACK >= 16 * 1024 * 1024);
 
     #[test]
     fn a_heavy_thread_survives_a_call_chain_that_a_default_thread_could_not() {
