@@ -56,6 +56,27 @@ class HooksTests(unittest.TestCase):
         self.assertIn("mod crash_safety_test;", read("tests/integration/mod.rs"))
 
 
+class TraceAndMiningTests(unittest.TestCase):
+    def test_the_trace_is_off_by_default_and_documented(self):
+        src = read("node/trace.rs")
+        self.assertIn("XEPAY_TRACE", src)
+        self.assertIn("if !enabled(topic)", src)
+        self.assertIn("XEPAY_TRACE", read("docs/CRASH_RECOVERY.md"))
+        self.assertIn("pub mod trace;", read("node/mod.rs"))
+
+    def test_save_chain_and_the_mining_loop_are_traced(self):
+        self.assertIn('step("save"', read("storage/mod.rs"))
+        self.assertIn('step("mine"', read("rpc/handlers/mining.rs"))
+
+    def test_mining_does_not_save_the_whole_chain_after_every_block(self):
+        src = read("rpc/handlers/mining.rs")
+        body = src[src.index("fn m_generatetoaddress"):]
+        loop_part = body[: body.index("One full save when the run ends")]
+        self.assertNotIn("save_chain", loop_part)
+        self.assertIn("save_block_only", loop_part)
+        self.assertIn("storage::save_chain(&mut chain)", body[body.index("One full save when the run ends"):])
+
+
 class KeepaliveScriptTests(unittest.TestCase):
     def run_script(self, fake_body, extra_env=None, args=()):
         tmp = tempfile.TemporaryDirectory()

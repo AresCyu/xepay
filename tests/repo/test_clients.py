@@ -708,7 +708,8 @@ class NodeSourceTests(unittest.TestCase):
     def test_whole_number_parameters_are_read_by_the_helper_that_accepts_text(self):
         """The client sends fees and heights as numbers, the CLI as text: the node reads both."""
         rpc = read_rpc()
-        self.assertEqual(rpc.count("optional_u64_param(req.params.get("), 4)
+        # four fee/height/start parameters, plus `height` of getnetworkhashrate
+        self.assertEqual(rpc.count("optional_u64_param(req.params.get("), 5)
         self.assertNotIn("req.params.get(3).and_then(|v| v.as_u64())", rpc)
         self.assertNotIn("req.params.get(2).and_then(|v| v.as_u64())", rpc)
 

@@ -17,18 +17,54 @@ use std::thread::{Builder, JoinHandle};
 
 /// Stack of an RPC connection thread. Mining (`generatetoaddress`), `stop` and the save of the
 /// chain run on it.
-pub const RPC_THREAD_STACK: usize = 32 * 1024 * 1024;
+pub const RPC_THREAD_STACK: usize = 256 * 1024 * 1024;
 
 /// Stack of the threads of the async runtime (P2P task, block validation, saving, blocking pool).
 pub const RUNTIME_THREAD_STACK: usize = 16 * 1024 * 1024;
 
-/// Start a named thread with the stack that is meant for heavy work.
+/// The smallest stack that `spawn_heavy` falls back to.
+pub const MIN_HEAVY_STACK: usize = 8 * 1024 * 1024;
+
+/// The stack sizes that are tried, largest first: `stack`, half of it, a quarter, ... down to
+/// `MIN_HEAVY_STACK`.
+pub fn stack_ladder(stack: usize) -> Vec<usize> {
+    let mut sizes = Vec::new();
+    let mut size = stack.max(MIN_HEAVY_STACK);
+    loop {
+        sizes.push(size);
+        if size / 2 < MIN_HEAVY_STACK {
+            break;
+        }
+        size /= 2;
+    }
+    sizes
+}
+
+/// The largest stack of the ladder that the system gives, found with a thread that does nothing.
+/// The system can refuse a very large stack (strict memory limits); the real thread must not
+/// fail because of it.
+fn usable_stack(stack: usize) -> usize {
+    for size in stack_ladder(stack) {
+        let probe = Builder::new().stack_size(size).spawn(|| ());
+        if let Ok(handle) = probe {
+            let _ = handle.join();
+            return size;
+        }
+    }
+    MIN_HEAVY_STACK
+}
+
+/// Start a named thread with the stack that is meant for heavy work. If the system refuses such
+/// a large stack, a smaller one is used, down to `MIN_HEAVY_STACK`.
 pub fn spawn_heavy<F, T>(name: &str, stack: usize, f: F) -> io::Result<JoinHandle<T>>
 where
     F: FnOnce() -> T + Send + 'static,
     T: Send + 'static,
 {
-    Builder::new().name(name.to_string()).stack_size(stack).spawn(f)
+    Builder::new()
+        .name(name.to_string())
+        .stack_size(usable_stack(stack))
+        .spawn(f)
 }
 
 #[cfg(test)]
@@ -56,6 +92,15 @@ mod tests {
         // 8,000 frames of about 1 KiB are about 8 MiB: more than the 2 MiB default.
         let handle = spawn_heavy("test-heavy", RPC_THREAD_STACK, || recurse(8_000)).expect("spawn");
         assert!(handle.join().is_ok());
+    }
+
+    #[test]
+    fn the_ladder_goes_down_in_halves_and_stops_at_the_minimum() {
+        let ladder = stack_ladder(256 * 1024 * 1024);
+        assert_eq!(ladder.first(), Some(&(256 * 1024 * 1024)));
+        assert_eq!(ladder.last(), Some(&MIN_HEAVY_STACK));
+        assert!(ladder.windows(2).all(|w| w[1] * 2 == w[0]));
+        assert_eq!(stack_ladder(1024), vec![MIN_HEAVY_STACK], "a request below the minimum is raised");
     }
 
     #[test]

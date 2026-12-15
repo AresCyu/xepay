@@ -24,6 +24,7 @@ mod genesis_immutability_test;
 mod genesis_test;
 mod halving_test;
 mod hash_test;
+mod hashrate_test;
 mod header_competition_test;
 mod header_tree_test;
 mod key_rotation_test;

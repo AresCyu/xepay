@@ -36,6 +36,7 @@ commands=(
   'getgenesishash:genesis block hash'
   'getgenesis:genesis block details'
   'getdifficulty:current proof of work difficulty'
+  'getnetworkhashrate:estimated network hash rate'
   'getchaintips:information about the chain tips'
   'getlistwallet:list the addresses in the wallet'
   'getcreatewallet:create a new legacy address'

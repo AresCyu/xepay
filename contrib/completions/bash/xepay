@@ -15,7 +15,7 @@ _xepay_commands="help stop getinfo getsupplyinfo getblockchaininfo getnetworkinf
 getpeerinfo addnode getaddnode getaddednodeinfo disconnectnode getconnectioncount \
 getcheckpoints getcheckpoint estimatefee generatecheckpoints getblocktemplate \
 getblockcount getbestblockhash verifychain validatemempool getgenesishash getgenesis \
-getdifficulty getchaintips getlistwallet getcreatewallet getcreatewalletbech32 \
+getdifficulty getnetworkhashrate getchaintips getlistwallet getcreatewallet getcreatewalletbech32 \
 getaddressinfo setlabel backupwallet dumpprivkey dumpwallet importprivkey \
 encryptwallet walletpassphrase walletlock getaddtowallet getaddtoaddress getblockhash \
 getblockheader getblock getrawtransaction decoderawtransaction testmempoolaccept \

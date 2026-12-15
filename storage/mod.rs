@@ -106,6 +106,8 @@ pub const BLOCKS_PER_FILE: usize = 1000;
 /// chain and appends any missing block to the block store. `write_block` is
 /// idempotent, so calling it on every save is safe.
 pub fn save_chain(chain: &mut Blockchain) -> std::io::Result<()> {
+    use crate::node::trace::step;
+    step("save", &format!("save_chain start, {} blocks", chain.chain.len()));
     datadir::ensure_dirs()?;
 
     // Step 1: flush the state database so that every pending write
@@ -114,10 +116,13 @@ pub fn save_chain(chain: &mut Blockchain) -> std::io::Result<()> {
         .state
         .flush()
         .map_err(|e| Error::other(format!("failed to flush state: {}", e)))?;
+    step("save", "state flushed");
 
     // Step 2: persist mempool and the state snapshot.
     save_mempool(&chain.mempool)?;
+    step("save", "mempool saved");
     save_state_snapshot(chain)?;
+    step("save", "state snapshot saved");
 
     // Step 3: persist every block to the append-only block store.
     // `write_block` is idempotent, so re-writing already-stored blocks
@@ -126,11 +131,17 @@ pub fn save_chain(chain: &mut Blockchain) -> std::io::Result<()> {
     // was saved when a block (or the block index) could not be written.
     let store = BlockStore::open_default()
         .map_err(|e| Error::other(format!("failed to open the block store: {}", e)))?;
-    for block in &chain.chain {
+    step("save", "block store opened");
+    let total = chain.chain.len();
+    for (i, block) in chain.chain.iter().enumerate() {
+        if i % 5000 == 0 || i + 3 >= total {
+            step("save", &format!("writing block {} of {}", block.index, total));
+        }
         store
             .write_block(block, BlockStatus::Active)
             .map_err(|e| Error::other(format!("failed to persist block {}: {}", block.index, e)))?;
     }
+    step("save", "save_chain done");
 
     Ok(())
 }

@@ -6,6 +6,7 @@
 //! the proof of work check. (The consensus parameters are in `consensus`.)
 
 pub mod blockchain;
+pub mod hashrate;
 pub mod pow;
 pub mod txpool;
 pub mod types;

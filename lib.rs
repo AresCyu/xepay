@@ -38,7 +38,7 @@ pub mod version;
 pub mod wallet;
 
 // Flat paths, as before the files were sorted into folders.
-pub use chain::{block, blockchain, pow, transaction, txpool, validation};
+pub use chain::{block, blockchain, hashrate, pow, transaction, txpool, validation};
 pub use keys::ed25519;
 pub use xepay_crypto::{base58, bech32};
 pub use node::{config, datadir, utils};

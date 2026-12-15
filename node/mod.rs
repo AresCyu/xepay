@@ -10,4 +10,5 @@ pub mod datadir;
 pub mod log;
 pub mod metrics;
 pub mod threads;
+pub mod trace;
 pub mod utils;

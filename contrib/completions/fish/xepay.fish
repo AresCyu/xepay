@@ -87,6 +87,7 @@ complete -c xepay -n __xepay_needs_command -a validatemempool -d 'validate every
 complete -c xepay -n __xepay_needs_command -a getgenesishash -d 'genesis block hash'
 complete -c xepay -n __xepay_needs_command -a getgenesis -d 'genesis block details'
 complete -c xepay -n __xepay_needs_command -a getdifficulty -d 'current proof of work difficulty'
+complete -c xepay -n __xepay_needs_command -a getnetworkhashrate -d 'estimated network hash rate'
 complete -c xepay -n __xepay_needs_command -a getchaintips -d 'information about the chain tips'
 complete -c xepay -n __xepay_needs_command -a getlistwallet -d 'list the addresses in the wallet'
 complete -c xepay -n __xepay_needs_command -a getcreatewallet -d 'create a new legacy address'

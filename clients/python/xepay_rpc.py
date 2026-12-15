@@ -68,7 +68,7 @@ METHODS = (
     "addnode", "getaddnode", "getaddednodeinfo", "disconnectnode", "getconnectioncount",
     "getcheckpoints", "getcheckpoint", "generatecheckpoints", "getblocktemplate", "submitblock",
     "getbalance", "getblockhash", "getblock", "getblockheader", "getblockcount", "getbestblockhash",
-    "getdifficulty", "getchaintips", "verifychain", "getgenesishash", "getgenesis",
+    "getdifficulty", "getnetworkhashrate", "getchaintips", "verifychain", "getgenesishash", "getgenesis",
     "getlistwallet", "dumpprivkey", "dumpwallet", "importprivkey", "getcreatewallet",
     "getcreatewalletbech32", "encryptwallet", "walletpassphrase", "walletlock", "getaddressinfo",
     "setlabel", "backupwallet", "getaddtowallet", "getaddtoaddress", "generatetoaddress",

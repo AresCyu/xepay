@@ -7,15 +7,43 @@
 use crate::blockchain::Blockchain;
 use crate::blockchain;
 use crate::consensus;
+use crate::node::trace::step;
 use crate::p2p::network::NetworkCommand;
 use crate::pow;
 use crate::storage;
 use crate::validation;
 use serde_json::json;
 use std::sync::atomic::Ordering;
-use crate::rpc::{RpcHandler, RpcRequest, RpcResponse, to_aldian, to_coin};
+use crate::rpc::{RpcHandler, RpcRequest, RpcResponse, optional_u64_param, to_aldian, to_coin};
 
 impl RpcHandler {
+    /// `getnetworkhashrate [nblocks] [height]`: estimated hash rate of the network.
+    /// `nblocks` defaults to 120; `0` means "since the last difficulty change".
+    /// `height` is the last block of the window (default: the tip).
+    pub(in crate::rpc) fn m_getnetworkhashrate(&self, req: &RpcRequest) -> RpcResponse {
+        let window = match optional_u64_param(req.params.first(), "nblocks") {
+            Ok(v) => v.unwrap_or(crate::hashrate::DEFAULT_WINDOW),
+            Err(e) => return RpcResponse::err(&e),
+        };
+        let at_height = match optional_u64_param(req.params.get(1), "height") {
+            Ok(v) => v,
+            Err(e) => return RpcResponse::err(&e),
+        };
+        let chain = self.state.chain.blocking_read();
+        match crate::hashrate::network_hashrate(&chain, window, at_height) {
+            Ok(h) => RpcResponse::ok(json!({
+                "hashrate": h.hashes_per_second,
+                "hashrate_text": crate::hashrate::format_hashrate(h.hashes_per_second),
+                "blocks": h.blocks,
+                "seconds": h.seconds,
+                "work": h.work.to_string(),
+                "from_height": h.from_height,
+                "to_height": h.to_height,
+            })),
+            Err(e) => RpcResponse::err(&e),
+        }
+    }
+
     pub(in crate::rpc) fn m_getblocktemplate(&self, req: &RpcRequest) -> RpcResponse {
         let mining_address = match req.params.first().and_then(|v| v.as_str()) {
             Some(a) => a.to_string(),
@@ -240,7 +268,9 @@ impl RpcHandler {
                 // crash cannot leave a half-applied block behind.
                 let candidates = chain.mempool.clone();
                 // Include stale blocks as uncles when the rules allow it.
+                step("mine", &format!("looking for uncles for block {}", next_index));
                 let forks = crate::storage::load_uncle_candidates(chain.height());
+                step("mine", "uncle candidates loaded");
                 let uncles = chain.select_uncles(&forks, next_index);
                 let (valid_txs, total_fees, root) = match chain.build_block_candidate_with_uncles(
                     candidates, &addr, next_index, subsidy, &uncles,
@@ -282,6 +312,7 @@ impl RpcHandler {
                 }
             };
 
+            step("mine", &format!("proof of work starts for block {}", next_index));
             if !pow::mine_interruptible(&mut block, nbits, Some(&self.state.interrupt)) {
                 println!("[rpc] mining interrupted at height {}", next_index);
                 break;
@@ -301,16 +332,34 @@ impl RpcHandler {
                 chain.adjust_difficulty();
                 chain.prune_mempool_after_block(); // drops mined entries and entries the sender can no longer afford
                 block.log_add_to_wallet();
-                if let Err(e) = storage::save_chain(&mut chain) {
-                    return RpcResponse::err(&format!("failed to save chain: {}", e));
+                // Like the P2P path: the block and the state are made durable at once; the
+                // whole-chain save (mempool, snapshot, every block) runs once after the loop and
+                // at shutdown. Saving the whole chain after every block is O(n) per block.
+                step("mine", &format!("block {} connected", block.index));
+                if let Err(e) = chain.state.flush() {
+                    return RpcResponse::err(&format!("failed to flush state: {}", e));
                 }
+                step("mine", "state flushed");
+                if let Err(e) = storage::save_block_only(&block) {
+                    return RpcResponse::err(&format!("failed to save block: {}", e));
+                }
+                step("mine", "block stored");
             }
 
+            step("mine", "broadcasting");
             let tx = self.state.network_cmd_tx.clone();
             let hash = block.hash.clone();
             let _ = tx.blocking_send(NetworkCommand::BroadcastBlock(hash));
 
             hashes.push(block.hash.clone());
+        }
+
+        // One full save when the run ends (normally, by an interrupt, or after `n` blocks).
+        if !hashes.is_empty() {
+            let mut chain = self.state.chain.blocking_write();
+            if let Err(e) = storage::save_chain(&mut chain) {
+                return RpcResponse::err(&format!("failed to save chain: {}", e));
+            }
         }
 
         RpcResponse::ok(json!(hashes))

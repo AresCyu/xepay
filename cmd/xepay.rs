@@ -113,6 +113,23 @@ fn main() {
         "getgenesis" => rpc::call_and_print("getgenesis", vec![]),
         "getdifficulty" => rpc::call_and_print("getdifficulty", vec![]),
         "getchaintips" => rpc::call_and_print("getchaintips", vec![]),
+        "getnetworkhashrate" => {
+            // xepay getnetworkhashrate [nblocks] [height]
+            let mut params = Vec::new();
+            for (i, name) in [(2usize, "nblocks"), (3, "height")] {
+                if let Some(text) = args.get(i) {
+                    match text.parse::<u64>() {
+                        Ok(v) => params.push(json!(v)),
+                        Err(_) => {
+                            println!("invalid {}: a whole number is needed", name);
+                            println!("usage: xepay getnetworkhashrate [nblocks] [height]");
+                            return;
+                        }
+                    }
+                }
+            }
+            rpc::call_and_print("getnetworkhashrate", params);
+        }
         "getlistwallet" => rpc::call_and_print("getlistwallet", vec![]),
         "getcreatewallet" => rpc::call_and_print("getcreatewallet", vec![]),
         "getcreatewalletbech32" => rpc::call_and_print("getcreatewalletbech32", vec![]),
@@ -399,6 +416,7 @@ fn print_help() {
     println!("  getbestblockhash                    hash of the latest block");
     println!("  getdifficulty                       current proof-of-work difficulty");
     println!("  getchaintips                        information about chain tips");
+    println!("  getnetworkhashrate [n] [height]     estimated network hash rate (last n blocks, default 120; 0 = since the last retarget)");
     println!("  verifychain                         verify the integrity of the entire chain");
     println!("  validatemempool                     validate every transaction in the mempool");
     println!("  getgenesishash                      genesis block hash");

@@ -13,10 +13,37 @@ process aborted (`thread 'rpc-conn' has overflowed its stack`). Mining through R
 because it saves a block after every block, and so does `stop`. The code base had met the same recursion
 before at shutdown (see the note in `cmd/xepayd.rs`).
 
+**Status: not proven.** After the block index was shared (below) and the RPC stack was raised to 32 MiB,
+a node still aborted with the same message right after the first block that was mined after a restart. So the
+recursion is not (only) the drop of the block index, and it is not just a stack that is a little too small.
+The step trace (next section) is there to find the place. Until it is found, treat the fixes below as
+reducing the exposure, not as the cure.
+
 Fix (`storage/blocks/block_store.rs`): the index of a folder is opened **once** and kept for the life of
 the process; it is never dropped. `BlockStore` is a cheap handle to it. This also removes thousands
-of open/close cycles. As a second line of defence the RPC threads have a 32 MiB stack and the async
-runtime 16 MiB (`node/threads.rs`).
+of open/close cycles. As a second line of defence the RPC threads have a 256 MiB stack (the system
+may give less: the thread falls back to 128, 64, ... 8 MiB) and the async runtime 16 MiB
+(`node/threads.rs`). `generatetoaddress` no longer saves the whole chain after every block (that was
+O(n) per block: every block checked against the index, the snapshot rewritten). Like the P2P path it flushes the state and stores the new block;
+the whole-chain save runs once when the run ends and at shutdown.
+
+## Finding the place of an abort
+
+Start the node with the step trace on:
+
+```
+XEPAY_TRACE=all ./xepayd
+```
+
+The steps of the mining loop (`mine`) and of `save_chain` (`save`) are appended to `<datadir>/trace.log`
+(`~/.xepay/trace.log`), each line is on disk before the next step starts. After an abort, the last
+lines say where the process was:
+
+```
+tail -n 20 ~/.xepay/trace.log
+```
+
+Topics: `save`, `mine`, or `all`. Off by default (`node/trace.rs`).
 
 ## What survives a crash
 

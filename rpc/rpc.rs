@@ -804,6 +804,7 @@ impl RpcHandler {
             "getblockcount" => self.m_getblockcount(),
             "getbestblockhash" => self.m_getbestblockhash(),
             "getdifficulty" => self.m_getdifficulty(),
+            "getnetworkhashrate" => self.m_getnetworkhashrate(req),
             "getchaintips" => self.m_getchaintips(),
             "verifychain" => self.m_verifychain(),
             "getgenesishash" => self.m_getgenesishash(),

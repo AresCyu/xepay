@@ -121,6 +121,11 @@ Hash of the latest block.
 .B getdifficulty
 Current proof of work difficulty.
 .TP
+\fBgetnetworkhashrate\fR [\fInblocks\fR] [\fIheight\fR]
+Estimated hash rate of the network, from the work and the time of the last
+\fInblocks\fR blocks (default 120; 0 means since the last difficulty change),
+ending at \fIheight\fR (default: the tip).
+.TP
 .B getchaintips
 Information about the chain tips.
 .TP
