@@ -109,7 +109,7 @@ class AmountTests(unittest.TestCase):
         checked = 0
         for path in (ROOT / "tests" / "integration").glob("*.rs"):
             text = path.read_text(encoding="utf-8")
-            for literal in re.findall(r'assert!\(parse_xepc\("([^"]*)"\)\.is_err\(\)\)', text):
+            for literal in re.findall(r'parse_xepc\("([^"]*)"\)(?:\.is_err\(\)\)|\.expect_err\()', text):
                 with self.assertRaises(ValueError, msg=literal):
                     x.parse_xepc(literal)
                 checked += 1

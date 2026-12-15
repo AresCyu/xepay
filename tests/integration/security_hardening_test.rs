@@ -304,9 +304,14 @@ fn wallet_file_of_an_older_version_is_cleaned_on_save() {
 fn key_derivation_rejects_a_broken_salt() {
     use xepay_crypto::encryption::try_derive_key;
 
-    assert!(try_derive_key("pw", "not hex").is_err());
-    assert!(try_derive_key("pw", "").is_err());
-    assert!(try_derive_key("pw", "00112233").is_err()); // 4 bytes: too short
+    let err = try_derive_key("pw", "not hex").expect_err("not hex");
+    assert!(err.contains("not valid hex"), "{}", err);
+    // an empty salt is valid hex but has no bytes
+    let err = try_derive_key("pw", "").expect_err("empty salt");
+    assert!(err.contains("too short (0 bytes"), "{}", err);
+    // 4 bytes: too short
+    let err = try_derive_key("pw", "00112233").expect_err("short salt");
+    assert!(err.contains("too short (4 bytes"), "{}", err);
     let good = "00112233445566778899aabbccddeeff"; // 16 bytes
     let a = try_derive_key("pw", good).expect("good salt");
     let b = try_derive_key("pw", good).expect("good salt");

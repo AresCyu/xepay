@@ -18,6 +18,7 @@ mod coin_creation_test;
 mod crash_safety_test;
 mod difficulty_scenarios_test;
 mod difficulty_test;
+mod dynamic_fee_test;
 mod ed25519_test;
 mod fee_market_test;
 mod genesis_immutability_test;

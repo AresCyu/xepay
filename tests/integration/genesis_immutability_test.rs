@@ -287,22 +287,24 @@ fn bad_rule_schedules_are_rejected() {
         activation_height: h,
         rules: rules::BASE_RULES,
     };
-    assert!(rules::validate_schedule_in(&[]).is_ok());
-    assert!(
-        rules::validate_schedule_in(&[era(0)]).is_err(),
-        "height 0 is the genesis block"
-    );
-    assert!(rules::validate_schedule_in(&[era(10), era(10)]).is_err());
-    assert!(rules::validate_schedule_in(&[era(10), era(5)]).is_err());
+    assert_eq!(rules::validate_schedule_in(&[]), Ok(()));
+    let err = rules::validate_schedule_in(&[era(0)]).expect_err("height 0 is the genesis block");
+    assert!(err.contains("height 0"), "{}", err);
+    let err = rules::validate_schedule_in(&[era(10), era(10)]).expect_err("same height twice");
+    assert!(err.contains("not above the previous era"), "{}", err);
+    let err = rules::validate_schedule_in(&[era(10), era(5)]).expect_err("heights go down");
+    assert!(err.contains("not above the previous era"), "{}", err);
     let mut zero = rules::BASE_RULES;
     zero.max_tx_per_block = 0;
-    assert!(rules::validate_schedule_in(&[RuleEra {
+    let err = rules::validate_schedule_in(&[RuleEra {
         activation_height: 5,
-        rules: zero
+        rules: zero,
     }])
-    .is_err());
-    assert!(
-        rules::validate_schedule().is_ok(),
+    .expect_err("a zero transaction limit is unusable");
+    assert!(err.contains("unusable value"), "{}", err);
+    assert_eq!(
+        rules::validate_schedule(),
+        Ok(()),
         "the shipped schedules must be valid"
     );
 }
@@ -350,8 +352,9 @@ fn a_different_genesis_isolates_the_node() {
     );
 
     // ... and the modified chain does not pass the genesis check either (no panic).
-    assert!(checkpoint::verify_chain_in(&[], &a.hash, &[b.clone()]).is_err());
-    assert!(checkpoint::verify_chain_in(&[], &a.hash, &[a.clone()]).is_ok());
+    let err = checkpoint::verify_chain_in(&[], &a.hash, &[b.clone()]).expect_err("other genesis");
+    assert!(err.contains("does not match the network genesis"), "{}", err);
+    assert_eq!(checkpoint::verify_chain_in(&[], &a.hash, &[a.clone()]), Ok(()));
 }
 
 /// A header-only block for the checkpoint tests.
@@ -384,16 +387,18 @@ fn checkpoints_never_panic_on_missing_or_wrong_hashes() {
 
     let g = "00";
     // An empty chain and a chain shorter than every checkpoint are fine.
-    assert!(checkpoint::verify_chain_in(LIST, g, &[]).is_ok());
-    assert!(checkpoint::verify_chain_in(LIST, g, &[fake_block(0, g)]).is_ok());
+    assert_eq!(checkpoint::verify_chain_in(LIST, g, &[]), Ok(()));
+    assert_eq!(checkpoint::verify_chain_in(LIST, g, &[fake_block(0, g)]), Ok(()));
     // A matching checkpoint passes, a different hash is an error (not a crash).
     let ok = [fake_block(0, g), fake_block(1, "aa"), fake_block(2, "bb")];
-    assert!(checkpoint::verify_chain_in(LIST, g, &ok).is_ok());
+    assert_eq!(checkpoint::verify_chain_in(LIST, g, &ok), Ok(()));
     let bad = [fake_block(0, g), fake_block(1, "aa"), fake_block(2, "ff")];
-    assert!(checkpoint::verify_chain_in(LIST, g, &bad).is_err());
+    let err = checkpoint::verify_chain_in(LIST, g, &bad).expect_err("wrong hash at a checkpoint");
+    assert!(err.contains("height 2") && err.contains("requires bb"), "{}", err);
     // A block stored at the wrong index is reported as well.
     let wrong_index = [fake_block(0, g), fake_block(1, "aa"), fake_block(7, "bb")];
-    assert!(checkpoint::verify_chain_in(LIST, g, &wrong_index).is_err());
+    let err = checkpoint::verify_chain_in(LIST, g, &wrong_index).expect_err("wrong index");
+    assert!(err.contains("height 2") && err.contains("requires bb"), "{}", err);
 }
 
 #[test]
@@ -784,23 +789,31 @@ fn genesis_validation_checks_the_header_roots() {
         let mut b = Block::genesis_unmined_for(net);
         b.nonce = genesis::expected_genesis_nonce_for(net);
         b.hash = b.calculate_hash();
-        assert!(
-            validation::rule_genesis_fingerprint_for(&b, net).is_ok(),
+        assert_eq!(
+            validation::rule_genesis_fingerprint_for(&b, net),
+            Ok(()),
             "{:?}",
             net
         );
         // The genesis roots are never judged by the activation based format rule.
-        assert!(validation::rule_block_state_root_format(&b).is_ok());
+        assert_eq!(validation::rule_block_state_root_format(&b), Ok(()));
 
         let mut bad_state = b.clone();
         bad_state.state_root = String::new();
-        assert!(validation::rule_genesis_fingerprint_for(&bad_state, net).is_err());
+        let err = validation::rule_genesis_fingerprint_for(&bad_state, net).expect_err("state root");
+        assert_eq!(err.code, "E042", "{}", err);
+        assert!(err.message.contains("genesis state root"), "{}", err);
         let mut bad_tx = b.clone();
         bad_tx.transaction_root = "0".repeat(64);
-        assert!(validation::rule_genesis_fingerprint_for(&bad_tx, net).is_err());
+        let err = validation::rule_genesis_fingerprint_for(&bad_tx, net).expect_err("tx root");
+        assert_eq!(err.code, "E042", "{}", err);
+        assert!(err.message.contains("genesis transaction root"), "{}", err);
         let mut bad_receipt = b.clone();
         bad_receipt.receipt_root = "0".repeat(64);
-        assert!(validation::rule_genesis_fingerprint_for(&bad_receipt, net).is_err());
+        let err =
+            validation::rule_genesis_fingerprint_for(&bad_receipt, net).expect_err("receipt root");
+        assert_eq!(err.code, "E042", "{}", err);
+        assert!(err.message.contains("genesis receipt root"), "{}", err);
     }
 }
 
@@ -829,10 +842,11 @@ fn later_blocks_carry_the_roots_only_from_the_activation_height() {
         )
         .expect("legacy block");
         assert!(legacy.transaction_root.is_empty() && legacy.receipt_root.is_empty());
-        assert!(validation::rule_block_state_root_format(&legacy).is_ok());
+        assert_eq!(validation::rule_block_state_root_format(&legacy), Ok(()));
         let mut stuffed = legacy.clone();
         stuffed.transaction_root = "0".repeat(64);
-        assert!(validation::rule_block_state_root_format(&stuffed).is_err());
+        let err = validation::rule_block_state_root_format(&stuffed).expect_err("early roots");
+        assert_eq!(err.code, "E061", "{}", err);
     }
 
     // From the activation: roots present, hashed and checked against the transactions.
@@ -934,19 +948,29 @@ fn a_changed_genesis_leaves_old_checkpoints_pointing_nowhere_without_a_panic() {
     );
 
     // 2. rule_block_checkpoint rejects the block with an error, it does not panic.
-    assert!(validation::rule_block_checkpoint_in(table, &chain_a[1]).is_ok());
+    assert_eq!(validation::rule_block_checkpoint_in(table, &chain_a[1]), Ok(()));
     let err = validation::rule_block_checkpoint_in(table, &chain_b[1]).unwrap_err();
     assert_eq!(err.code, "E038");
-    assert!(validation::rule_block_checkpoint_in(table, &chain_b[0]).is_ok());
-    assert!(
-        validation::rule_block_checkpoint(&chain_b[1]).is_ok(),
+    assert_eq!(validation::rule_block_checkpoint_in(table, &chain_b[0]), Ok(()));
+    assert_eq!(
+        validation::rule_block_checkpoint(&chain_b[1]),
+        Ok(()),
         "the shipped tables are empty"
     );
 
     // 3. A stored chain with the wrong genesis or a wrong checkpoint block is an Err, not a panic.
-    assert!(checkpoint::verify_chain_in(table, &chain_a[0].hash, &chain_a).is_ok());
-    assert!(checkpoint::verify_chain_in(table, &chain_a[0].hash, &chain_b).is_err());
-    assert!(checkpoint::verify_chain_in(table, &chain_b[0].hash, &chain_b).is_err());
+    assert_eq!(
+        checkpoint::verify_chain_in(table, &chain_a[0].hash, &chain_a),
+        Ok(())
+    );
+    // chain B has another genesis block ...
+    let err = checkpoint::verify_chain_in(table, &chain_a[0].hash, &chain_b)
+        .expect_err("a foreign genesis");
+    assert!(err.contains("does not match the network genesis"), "{}", err);
+    // ... and even when its own genesis is accepted, its block 1 is not the checkpoint block.
+    let err = checkpoint::verify_chain_in(table, &chain_b[0].hash, &chain_b)
+        .expect_err("a foreign checkpoint block");
+    assert!(err.contains("height 1") && err.contains("checkpoint requires"), "{}", err);
 
     // 4. locked_height / reorg_allowed are plain arithmetic for every input.
     for tip in [0u64, 1, 2, 1_000_000, u64::MAX] {

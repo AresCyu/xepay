@@ -32,10 +32,16 @@ fn units_work_in_any_letter_case() {
 
 #[test]
 fn bad_amounts_are_refused() {
-    assert!(parse_amount("1.5 ald").is_err()); // smallest unit is whole numbers only
-    assert!(parse_amount("ald").is_err());
-    assert!(parse_amount("5 btc").is_err());
-    assert!(parse_amount("-1 ald").is_err());
-    assert!(parse_amount("99999999999999999999 ald").is_err()); // overflows u64
-    assert!(parse_amount("").is_err());
+    // the smallest unit is whole numbers only
+    for s in ["1.5 ald", "ald", "-1 ald"] {
+        let err = parse_amount(s).expect_err(s);
+        assert!(err.contains("must be a whole number"), "{}: {}", s, err);
+    }
+    let err = parse_amount("5 btc").expect_err("unknown unit");
+    assert!(err.contains("unknown unit 'btc'"), "{}", err);
+    // overflows u64
+    let err = parse_amount("99999999999999999999 ald").expect_err("too large");
+    assert!(err.contains("invalid amount"), "{}", err);
+    let err = parse_amount("").expect_err("empty");
+    assert_eq!(err, "empty amount");
 }

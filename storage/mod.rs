@@ -87,6 +87,7 @@ use crate::blockchain::Blockchain;
 use crate::consensus::genesis;
 use crate::consensus::spec;
 use crate::datadir;
+use crate::node::trace::step;
 use crate::validation;
 
 pub const BLOCKS_PER_FILE: usize = 1000;
@@ -106,7 +107,6 @@ pub const BLOCKS_PER_FILE: usize = 1000;
 /// chain and appends any missing block to the block store. `write_block` is
 /// idempotent, so calling it on every save is safe.
 pub fn save_chain(chain: &mut Blockchain) -> std::io::Result<()> {
-    use crate::node::trace::step;
     step("save", &format!("save_chain start, {} blocks", chain.chain.len()));
     datadir::ensure_dirs()?;
 
@@ -683,7 +683,14 @@ pub fn save_state_snapshot(chain: &Blockchain) -> std::io::Result<()> {
     let mut accounts: std::collections::HashMap<String, AccountSnapshot> =
         std::collections::HashMap::new();
 
-    for addr in &chain.addresses {
+    step(
+        "save",
+        &format!("snapshot: reading {} accounts", chain.addresses.len()),
+    );
+    for (i, addr) in chain.addresses.iter().enumerate() {
+        if i % 250 == 0 {
+            step("save", &format!("snapshot: account {} ({})", i, addr));
+        }
         if let Ok(Some(acc)) = chain.state.get_account(addr) {
             let storage_hex: Vec<(String, String)> = acc
                 .storage
@@ -703,7 +710,9 @@ pub fn save_state_snapshot(chain: &Blockchain) -> std::io::Result<()> {
         }
     }
 
+    step("save", "snapshot: accounts read, building the json");
     let json = serde_json::to_string_pretty(&accounts).map_err(Error::other)?;
+    step("save", &format!("snapshot: json built, {} bytes", json.len()));
     datadir::write_atomic(
         &datadir::chainstate_dir().join("state_snapshot.json"),
         json.as_bytes(),

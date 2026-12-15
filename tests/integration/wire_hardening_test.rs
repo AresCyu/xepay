@@ -92,7 +92,7 @@ fn counts_above_the_limit_are_refused_before_anything_is_allocated() {
     // The count must be written in its canonical (shortest) form, or it is refused
     // for that reason instead: MAX_INV_ITEMS + 1 fits two bytes, so it is a 0xfd
     // count; a count that needs four bytes (0xfe) is a separate case.
-    assert!(MAX_INV_ITEMS < u16::MAX as usize);
+    const _: () = assert!(MAX_INV_ITEMS < u16::MAX as usize);
     let mut over = vec![0xfd];
     over.extend_from_slice(&((MAX_INV_ITEMS + 1) as u16).to_le_bytes());
     assert!(Message::deserialize("inv", &over)

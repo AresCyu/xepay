@@ -123,31 +123,37 @@ fn the_total_emission_is_exact_and_stays_below_the_cap() {
 fn a_block_with_no_subsidy_can_still_be_paid_by_its_fees() {
     let height = 185 * spec::SUBSIDY_HALVING_INTERVAL; // first era without subsidy
     let b = block_with(height, 0, 5_000, 5_000);
-    assert!(validation::rule_block_subsidy(&b).is_ok());
-    assert!(validation::rule_block_reward(&b).is_ok());
+    assert_eq!(validation::rule_block_subsidy(&b), Ok(()));
+    assert_eq!(validation::rule_block_reward(&b), Ok(()));
     // Fees are not new money: the reward may not exceed the fees.
     let greedy = block_with(height, 0, 5_000, 5_001);
-    assert!(validation::rule_block_reward(&greedy).is_err());
+    let err = validation::rule_block_reward(&greedy).expect_err("greedy reward");
+    assert_eq!(err.code, "E046", "{}", err);
     // A subsidy where the schedule says zero is refused.
     let wrong = block_with(height, 1, 0, 1);
-    assert!(validation::rule_block_subsidy(&wrong).is_err());
+    let err = validation::rule_block_subsidy(&wrong).expect_err("subsidy above the schedule");
+    assert_eq!(err.code, "E031", "{}", err);
 }
 
 #[test]
 fn a_block_that_claims_more_than_the_schedule_is_rejected() {
     let ok = block_with(10, spec::INITIAL_REWARD, 100, spec::INITIAL_REWARD + 100);
-    assert!(validation::rule_block_subsidy(&ok).is_ok());
-    assert!(validation::rule_block_reward(&ok).is_ok());
+    assert_eq!(validation::rule_block_subsidy(&ok), Ok(()));
+    assert_eq!(validation::rule_block_reward(&ok), Ok(()));
 
     let more_subsidy = block_with(10, spec::INITIAL_REWARD + 1, 0, spec::INITIAL_REWARD + 1);
-    assert!(validation::rule_block_subsidy(&more_subsidy).is_err());
+    let err = validation::rule_block_subsidy(&more_subsidy).expect_err("subsidy one too high");
+    assert_eq!(err.code, "E031", "{}", err);
 
     let more_reward = block_with(10, spec::INITIAL_REWARD, 100, spec::INITIAL_REWARD + 101);
-    assert!(validation::rule_block_reward(&more_reward).is_err());
+    let err = validation::rule_block_reward(&more_reward).expect_err("reward one too high");
+    assert_eq!(err.code, "E046", "{}", err);
 
     // A claimed reward of u64::MAX with fees: the sum overflows and is refused.
     let overflow = block_with(10, spec::INITIAL_REWARD, u64::MAX, u64::MAX);
-    assert!(validation::rule_block_reward(&overflow).is_err());
+    let err = validation::rule_block_reward(&overflow).expect_err("overflowing reward");
+    assert_eq!(err.code, "E046", "{}", err);
+    assert!(err.message.contains("overflow"), "{}", err);
 }
 
 #[test]
@@ -170,7 +176,9 @@ fn uncle_rewards_are_paid_out_of_the_subsidy_and_create_no_extra_coins() {
     // More uncles than the divisor would pay out more than the subsidy: refused.
     let mut too_many = block_with(10, subsidy, 0, 0);
     too_many.uncles = vec![Block::genesis(); spec::UNCLE_REWARD_DIVISOR as usize + 1];
-    assert!(validation::expected_block_reward(&too_many).is_err());
+    let err = validation::expected_block_reward(&too_many).expect_err("too many uncles");
+    assert_eq!(err.code, "E046", "{}", err);
+    assert!(err.message.contains("uncle"), "{}", err);
     // And the multiplication itself cannot overflow silently.
     assert_eq!(Block::uncles_total_for(u64::MAX, 33), None);
 }
@@ -184,9 +192,10 @@ fn the_cumulative_supply_cap_is_enforced_without_wrapping() {
         let mut chain = Blockchain::new();
         // Exactly the cap is fine, one ALD more is not.
         chain.chain[0].subsidy = max_supply();
-        assert!(validation::rule_total_supply(&chain).is_ok());
+        assert_eq!(validation::rule_total_supply(&chain), Ok(()));
         chain.chain[0].subsidy = max_supply() + 1;
-        assert!(validation::rule_total_supply(&chain).is_err());
+        let err = validation::rule_total_supply(&chain).expect_err("one ALD over the cap");
+        assert_eq!(err.code, "E041", "{}", err);
 
         // Two subsidies of u64::MAX would wrap to a tiny number with a plain
         // addition. The sum is capped upwards instead, so it is refused.
@@ -195,7 +204,8 @@ fn the_cumulative_supply_cap_is_enforced_without_wrapping() {
         second.index = 1;
         chain.chain.push(second);
         assert_eq!(chain.circulating_supply(), u64::MAX);
-        assert!(validation::rule_total_supply(&chain).is_err());
+        let err = validation::rule_total_supply(&chain).expect_err("a wrapped sum");
+        assert_eq!(err.code, "E041", "{}", err);
     });
 }
 
@@ -237,9 +247,11 @@ fn cumulative_chainwork_that_overflows_is_an_error() {
     cur.index = prev.index + 1;
     cur.nbits = START;
     cur.chainwork = u128::MAX;
-    assert!(validation::rule_block_chainwork(&prev, &cur).is_ok());
+    assert_eq!(validation::rule_block_chainwork(&prev, &cur), Ok(()));
     prev.chainwork = u128::MAX - work + 1;
-    assert!(validation::rule_block_chainwork(&prev, &cur).is_err());
+    let err = validation::rule_block_chainwork(&prev, &cur).expect_err("chainwork overflow");
+    assert_eq!(err.code, "E051", "{}", err);
+    assert!(err.message.contains("overflows"), "{}", err);
 }
 
 #[test]

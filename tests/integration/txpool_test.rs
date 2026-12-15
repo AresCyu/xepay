@@ -253,13 +253,14 @@ fn a_used_nonce_removes_the_queued_transaction() {
 #[test]
 #[serial]
 fn a_transaction_does_not_wait_forever() {
+    // Checked when the test is compiled: a lifetime of zero would drop every queued transaction.
+    const _: () = assert!(QUEUED_TX_LIFETIME_SECS > 0);
     with_temp_datadir(|| {
         let mut chain = Blockchain::new();
         let (kp, from, to) = funded_pair(&mut chain, RICH);
         chain
             .add_transaction_or_queue(signed_tx(&kp, &from, &to, 1_000, FEE, 2))
             .expect("queued");
-        assert!(QUEUED_TX_LIFETIME_SECS > 0);
         chain.queued[0].since = 1; // queued long ago
         chain.refresh_queue();
         assert!(chain.queued.is_empty());

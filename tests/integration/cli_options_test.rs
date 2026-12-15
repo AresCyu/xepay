@@ -46,8 +46,12 @@ fn bad_options_are_reported_and_other_arguments_are_left_alone() {
     assert_eq!(apply_cli_option("-datadir=/tmp/x"), Ok(false));
     assert_eq!(apply_cli_option("-unknown=1"), Ok(false));
     // Bad values.
-    assert!(apply_cli_option("-rpcport=0").is_err());
-    assert!(apply_cli_option("-rpcport=abc").is_err());
-    assert!(apply_cli_option("-port=70000").is_err());
-    assert!(apply_cli_option("--port=").is_err());
+    for arg in ["-rpcport=0", "-rpcport=abc", "-port=70000"] {
+        let err = apply_cli_option(arg).expect_err(arg);
+        assert!(err.contains("is not a valid port"), "{}: {}", arg, err);
+    }
+    assert_eq!(
+        apply_cli_option("--port="),
+        Err("option -port needs a value".to_string())
+    );
 }

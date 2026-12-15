@@ -129,10 +129,15 @@ fn reserved_prefix_address_rejected() {
 #[test]
 fn amount_parser_rejects_garbage_and_overflow() {
     use xepay::utils::parse_xepc;
-    assert!(parse_xepc("+1").is_err());
-    assert!(parse_xepc("1.+5").is_err());
-    assert!(parse_xepc("-1").is_err());
-    assert!(parse_xepc("184467440737.09551616").is_err());
+    let err = parse_xepc("+1").expect_err("plus sign");
+    assert!(err.contains("only digits"), "{}", err);
+    let err = parse_xepc("1.+5").expect_err("plus sign in the fraction");
+    assert!(err.contains("only digits"), "{}", err);
+    let err = parse_xepc("-1").expect_err("negative");
+    assert!(err.contains("must not be negative"), "{}", err);
+    // one ALD above u64::MAX
+    let err = parse_xepc("184467440737.09551616").expect_err("overflow");
+    assert!(err.contains("overflows u64"), "{}", err);
     assert_eq!(parse_xepc("1.5").unwrap(), 150_000_000);
 }
 

@@ -38,12 +38,22 @@ fn constant_time_compare_is_correct() {
 
 #[test]
 fn login_settings_are_validated() {
-    assert!(validate("", "").is_ok()); // cookie only
-    assert!(validate("alice", "s3cret").is_ok());
-    assert!(validate("alice", "").is_err());
-    assert!(validate("", "s3cret").is_err());
-    assert!(validate("al:ice", "s3cret").is_err());
-    assert!(validate("alice", "se\ncret").is_err());
+    assert_eq!(validate("", ""), Ok(())); // cookie only
+    assert_eq!(validate("alice", "s3cret"), Ok(()));
+    assert_eq!(
+        validate("alice", ""),
+        Err("rpcuser is set without rpcpassword".to_string())
+    );
+    assert_eq!(
+        validate("", "s3cret"),
+        Err("rpcpassword is set without rpcuser".to_string())
+    );
+    assert_eq!(
+        validate("al:ice", "s3cret"),
+        Err("rpcuser must not contain ':'".to_string())
+    );
+    let err = validate("alice", "se\ncret").expect_err("control character");
+    assert!(err.contains("control characters"), "{}", err);
     // A password may contain ':' (only the user name may not).
-    assert!(validate("alice", "a:b").is_ok());
+    assert_eq!(validate("alice", "a:b"), Ok(()));
 }
