@@ -29,6 +29,7 @@ mod hashrate_test;
 mod header_competition_test;
 mod header_tree_test;
 mod key_rotation_test;
+mod kv_test;
 mod mempool_cleanup_test;
 mod mempool_eviction_test;
 mod mempool_overdraft_test;

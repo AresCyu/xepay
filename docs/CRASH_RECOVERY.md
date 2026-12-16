@@ -88,3 +88,16 @@ Waiting for a crash is slow. `scripts/xepay-stress-stop.sh <rounds> <mining addr
 crash message or does not stop within 60 seconds, and shows the last lines of the node output and of
 `trace.log`. A `save_chain start` without a following `save_chain done` in `trace.log` marks a run that
 died while saving.
+
+## A fatal memory fault names its code
+
+On Linux, `xepayd` installs a handler for SIGSEGV and SIGBUS (`node/segv_trace.rs`). A stack
+overflow or another fatal memory fault then writes one `FAULT` line (the first 48 frames of the
+faulting stack as raw addresses) and the `FAULT-MAP` lines of the executable to the screen and
+to `debug.log`, and the process dies as before. To read the frames as function names:
+
+```
+scripts/symbolize-crash.py ./xepayd ~/.xepay/debug.log
+```
+
+The binary must be the same build that crashed, and must not be stripped.

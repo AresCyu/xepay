@@ -127,6 +127,9 @@ fn main() {
     );
     // Every panic is written to the screen and to debug.log, with its place and thread.
     xepay::node::crash::install_panic_hook();
+    // On a stack overflow or another fatal memory fault, name the code that was running.
+    #[cfg(target_os = "linux")]
+    xepay::node::segv_trace::install();
     for problem in xepay::node::log::init_from_env() {
         eprintln!("warning: {}", problem);
     }

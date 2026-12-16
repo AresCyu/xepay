@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Mutex;
 
-use rusty_leveldb::{LdbIterator, Options, WriteBatch, DB as LevelDB};
+use crate::storage::kv::{KvBatch as WriteBatch, KvDb as LevelDB};
 
 use super::account::Account;
 use super::trie::{Hash32, StateTrie};
@@ -200,18 +200,12 @@ pub struct StateDB {
 
 impl StateDB {
     pub fn open(path: &Path) -> Result<Self, String> {
-        let opt = Options {
-            create_if_missing: true,
-            ..Options::default()
-        };
-        let mut db = LevelDB::open(path, opt).map_err(|e| format!("{:?}", e))?;
+        let mut db = LevelDB::open(path)?;
 
         // Rebuild the in-memory trie from the flat store.
         let mut trie = StateTrie::new();
         {
-            let mut iter = db.new_iter().map_err(|e| format!("{:?}", e))?;
-            iter.seek_to_first();
-            while let Some((key, value)) = iter.next() {
+            for (key, value) in db.entries()? {
                 if key.starts_with(META_PK_PREFIX) {
                     // Registry entry: goes into the trie under its own key.
                     let addr = String::from_utf8_lossy(&key[META_PK_PREFIX.len()..]).to_string();
@@ -245,11 +239,9 @@ impl StateDB {
             return Err("a block is open: the state cannot be exported now".to_string());
         }
         let mut db = self.db.lock().map_err(|_| "state database lock poisoned".to_string())?;
-        let mut iter = db.new_iter().map_err(|e| format!("{:?}", e))?;
-        iter.seek_to_first();
         let mut accounts = BTreeMap::new();
         let mut pubkeys = BTreeMap::new();
-        while let Some((key, value)) = iter.next() {
+        for (key, value) in db.entries()? {
             if key.starts_with(META_PK_PREFIX) {
                 let addr = String::from_utf8_lossy(&key[META_PK_PREFIX.len()..]).to_string();
                 pubkeys.insert(addr, value);
@@ -292,6 +284,8 @@ impl StateDB {
     pub fn tip(&self) -> Option<StateTip> {
         let mut db = self.db.lock().unwrap();
         db.get(META_TIP)
+            .ok()
+            .flatten()
             .and_then(|v| bincode::deserialize::<StateTip>(&v).ok())
     }
 
@@ -299,8 +293,8 @@ impl StateDB {
     pub fn set_tip(&mut self, tip: &StateTip) -> Result<(), String> {
         let mut db = self.db.lock().unwrap();
         let bytes = bincode::serialize(tip).map_err(|e| e.to_string())?;
-        db.put(META_TIP, &bytes).map_err(|e| format!("{:?}", e))?;
-        db.flush().map_err(|e| format!("{:?}", e))
+        db.put(META_TIP, &bytes)?;
+        db.flush()
     }
 
     /// Net change of the total money (balance + immature rewards) over all
@@ -324,7 +318,7 @@ impl StateDB {
         let mut db = self.db.lock().unwrap();
         let mut delta: i128 = 0;
         for (addr, acc) in ov.iter() {
-            let old = match db.get(&Self::address_key(addr)) {
+            let old = match db.get(&Self::address_key(addr))? {
                 Some(v) => total(
                     &rlp::decode::<Account>(&v).map_err(|e| format!("RLP decode error: {}", e))?,
                 )?,
@@ -362,7 +356,7 @@ impl StateDB {
             return Some(pk.clone());
         }
         let mut db = self.db.lock().unwrap();
-        db.get(&pk_key(address))
+        db.get(&pk_key(address)).ok().flatten()
     }
 
     /// Remember the public key of `address` (no-op if already registered).
@@ -377,7 +371,7 @@ impl StateDB {
         }
         let mut db = self.db.lock().unwrap();
         db.put(&pk_key(address), pk)
-            .map_err(|e| format!("{:?}", e))?;
+            ?;
         drop(db);
         self.trie
             .lock()
@@ -454,7 +448,7 @@ impl StateDB {
         let mut batch = WriteBatch::new();
         for (addr, acc) in overlay.iter() {
             let key = Self::address_key(addr);
-            let old = match db.get(&key) {
+            let old = match db.get(&key)? {
                 Some(v) => Some(
                     rlp::decode::<Account>(&v).map_err(|e| format!("RLP decode error: {}", e))?,
                 ),
@@ -481,7 +475,7 @@ impl StateDB {
             META_TIP,
             &bincode::serialize(&tip).map_err(|e| e.to_string())?,
         );
-        db.write(batch, true).map_err(|e| format!("{:?}", e))?;
+        db.write(batch, true)?;
         drop(db);
 
         let mut trie = self.trie.lock().unwrap();
@@ -503,7 +497,7 @@ impl StateDB {
             return Err("cannot roll back while a block batch is open".to_string());
         }
         let mut db = self.db.lock().unwrap();
-        let undo: UndoData = match db.get(&undo_key(height)) {
+        let undo: UndoData = match db.get(&undo_key(height))? {
             Some(v) => bincode::deserialize(&v).map_err(|e| e.to_string())?,
             None => return Ok(false),
         };
@@ -528,7 +522,7 @@ impl StateDB {
             META_TIP,
             &bincode::serialize(new_tip).map_err(|e| e.to_string())?,
         );
-        db.write(batch, true).map_err(|e| format!("{:?}", e))?;
+        db.write(batch, true)?;
         drop(db);
 
         let mut trie = self.trie.lock().unwrap();
@@ -585,7 +579,7 @@ impl StateDB {
         let key = Self::address_key(address);
         let value = rlp::encode(account).to_vec();
         let mut db = self.db.lock().unwrap();
-        db.put(&key, &value).map_err(|e| format!("{:?}", e))?;
+        db.put(&key, &value)?;
         drop(db);
         self.trie
             .lock()
@@ -602,7 +596,7 @@ impl StateDB {
         }
         let key = Self::address_key(address);
         let mut db = self.db.lock().unwrap();
-        match db.get(&key) {
+        match db.get(&key)? {
             Some(value) => {
                 let account: Account =
                     rlp::decode(&value).map_err(|e| format!("RLP decode error: {}", e))?;
@@ -629,16 +623,16 @@ impl StateDB {
         };
         let marker_bytes = bincode::serialize(&marker).map_err(|e| e.to_string())?;
         db.put(META_TIP, &marker_bytes)
-            .map_err(|e| format!("{:?}", e))?;
-        db.flush().map_err(|e| format!("{:?}", e))?;
+            ?;
+        db.flush()?;
         let keys = collect_keys(&mut db)?;
         for key in keys {
             if key.as_slice() == META_TIP {
                 continue; // keeps the marker until the rebuild writes the real tip
             }
-            db.delete(&key).map_err(|e| format!("{:?}", e))?;
+            db.delete(&key)?;
         }
-        db.flush().map_err(|e| format!("{:?}", e))?;
+        db.flush()?;
         drop(db);
         self.overlay = None;
         self.pk_overlay.clear();
@@ -852,7 +846,7 @@ impl StateDB {
 
     pub fn flush(&mut self) -> Result<(), String> {
         let mut db = self.db.lock().unwrap();
-        db.flush().map_err(|e| format!("{:?}", e))
+        db.flush()
     }
 }
 
@@ -875,19 +869,12 @@ fn empty_account() -> Account {
 
 /// Collect every key currently stored in the database.
 ///
-/// The iterator returned by `rusty-leveldb` does not seek to the first
-/// entry automatically. Without an explicit `seek_to_first`, the loop
-/// below would either return nothing or start from an arbitrary point,
-/// which is why the previous version of `reset` left stale accounts in
-/// the database. The explicit seek fixes that.
+/// `KvDb::keys` always starts at the first entry (the iterator of the
+/// engine under it does not do that by itself, the store takes care of it),
+/// which the previous version of `reset` got wrong and so left stale
+/// accounts in the database.
 fn collect_keys(db: &mut LevelDB) -> Result<Vec<Vec<u8>>, String> {
-    let mut iter = db.new_iter().map_err(|e| format!("{:?}", e))?;
-    iter.seek_to_first();
-    let mut keys = Vec::new();
-    while let Some((key, _)) = iter.next() {
-        keys.push(key);
-    }
-    Ok(keys)
+    db.keys()
 }
 
 // Arithmetic safety of the account transition: every failure is an `Err` (never

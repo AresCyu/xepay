@@ -9,6 +9,7 @@
 
 pub mod accounts;
 pub mod blocks;
+pub mod kv;
 
 // The module paths that existed before the files were sorted into folders.
 pub use accounts::{account, snapshot, state, trie};

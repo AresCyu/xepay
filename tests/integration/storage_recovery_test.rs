@@ -180,16 +180,14 @@ fn tamper_with_the_state_and_remove_the_tip_marker(address: &str) {
         db.update_account(address, &account).expect("write");
         db.flush().expect("flush");
     }
-    let mut raw = rusty_leveldb::DB::open(&path, rusty_leveldb::Options::default())
-        .expect("open the state database directly");
+    let mut raw = xepay::storage::kv::KvDb::open(&path).expect("open the state database directly");
     raw.delete(b"\x00tip").expect("delete the tip marker");
     raw.flush().expect("flush");
 }
 
 fn remove_the_tip_marker() {
     let path = datadir::state_db_path();
-    let mut raw = rusty_leveldb::DB::open(&path, rusty_leveldb::Options::default())
-        .expect("open the state database directly");
+    let mut raw = xepay::storage::kv::KvDb::open(&path).expect("open the state database directly");
     raw.delete(b"\x00tip").expect("delete the tip marker");
     raw.flush().expect("flush");
 }

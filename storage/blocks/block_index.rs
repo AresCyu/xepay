@@ -29,7 +29,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use rusty_leveldb::{LdbIterator, Options, WriteBatch, DB as LevelDB};
+use crate::storage::kv::{KvBatch as WriteBatch, KvDb as LevelDB};
 
 /// Validation status of a block in the block tree.
 ///
@@ -87,11 +87,7 @@ pub struct BlockIndex {
 
 impl BlockIndex {
     pub fn open(path: &Path) -> Result<Self, String> {
-        let opt = Options {
-            create_if_missing: true,
-            ..Options::default()
-        };
-        let db = LevelDB::open(path, opt).map_err(|e| format!("{:?}", e))?;
+        let db = LevelDB::open(path)?;
         Ok(BlockIndex {
             db: Mutex::new(db),
             path: path.to_path_buf(),
@@ -105,7 +101,7 @@ impl BlockIndex {
     /// Read a single entry. Returns `None` if the hash is not present.
     pub fn get(&self, hash: &str) -> Result<Option<BlockIndexEntry>, String> {
         let mut db = self.db.lock().unwrap();
-        match db.get(hash.as_bytes()) {
+        match db.get(hash.as_bytes())? {
             Some(value) => {
                 let entry = decode_entry(hash, &value)?;
                 Ok(Some(entry))
@@ -129,7 +125,7 @@ impl BlockIndex {
         status: BlockStatus,
     ) -> Result<(), String> {
         let mut db = self.db.lock().unwrap();
-        if db.get(hash.as_bytes()).is_some() {
+        if db.get(hash.as_bytes())?.is_some() {
             return Ok(());
         }
         let value = encode_entry(
@@ -145,7 +141,7 @@ impl BlockIndex {
         // been synced by the block store before this point).
         let mut batch = WriteBatch::new();
         batch.put(hash.as_bytes(), &value);
-        db.write(batch, true).map_err(|e| format!("{:?}", e))?;
+        db.write(batch, true)?;
         drop(db);
         crate::datadir::sync_leveldb_dir(&self.path);
         Ok(())
@@ -154,7 +150,7 @@ impl BlockIndex {
     /// Update the status of an existing entry.
     pub fn update_status(&self, hash: &str, status: BlockStatus) -> Result<(), String> {
         let mut db = self.db.lock().unwrap();
-        let value = match db.get(hash.as_bytes()) {
+        let value = match db.get(hash.as_bytes())? {
             Some(v) => v,
             None => return Err(format!("block index entry not found: {}", hash)),
         };
@@ -173,7 +169,7 @@ impl BlockIndex {
         )?;
         let mut batch = WriteBatch::new();
         batch.put(hash.as_bytes(), &new_value);
-        db.write(batch, true).map_err(|e| format!("{:?}", e))?;
+        db.write(batch, true)?;
         drop(db);
         crate::datadir::sync_leveldb_dir(&self.path);
         Ok(())
@@ -183,9 +179,8 @@ impl BlockIndex {
     pub fn all_entries(&self) -> Result<Vec<BlockIndexEntry>, String> {
         let mut db = self.db.lock().unwrap();
         let mut entries: Vec<BlockIndexEntry> = Vec::new();
-        let mut iter = db.new_iter().map_err(|e| format!("{:?}", e))?;
 
-        while let Some((key, value)) = iter.next() {
+        for (key, value) in db.entries()? {
             let hash = String::from_utf8_lossy(&key).to_string();
             let entry = decode_entry(&hash, &value)?;
             entries.push(entry);

@@ -9,6 +9,8 @@ pub mod crash;
 pub mod datadir;
 pub mod log;
 pub mod metrics;
+#[cfg(target_os = "linux")]
+pub mod segv_trace;
 pub mod threads;
 pub mod trace;
 pub mod utils;

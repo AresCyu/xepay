@@ -90,3 +90,5 @@ serial_test = "3"
 [features]
 # Test-only switch used by `#[cfg(feature = "skip-pow")]`; never enabled by default.
 skip-pow = []
+# Use Google's LevelDB (C++, system library `libleveldb`) instead of rusty-leveldb. See docs/NATIVE_LEVELDB.md.
+native-leveldb = []
