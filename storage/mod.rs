@@ -694,26 +694,21 @@ pub fn save_state_snapshot(chain: &Blockchain) -> std::io::Result<()> {
         "save",
         &format!("snapshot: reading {} accounts", chain.addresses.len()),
     );
-    for (i, addr) in chain.addresses.iter().enumerate() {
-        // The first accounts are traced one by one (before and after the read) so that an
-        // abort names the exact account; after that, every 250th.
-        let traced = i < 300 || i % 250 == 0;
-        if traced {
-            step(
-                "save",
-                &format!(
-                    "snapshot: account {} ({}) read start, {}",
-                    i,
-                    addr,
-                    crate::node::threads::stack_report()
-                ),
-            );
-        }
-        let read = chain.state.get_account(addr);
-        if traced {
-            step("save", &format!("snapshot: account {} read done", i));
-        }
-        if let Ok(Some(acc)) = read {
+    // One pass of a single iterator instead of one `get` per account. In the field the process
+    // overflowed its stack INSIDE a LevelDB `get` (4 KiB of 256 MiB in use when the call began),
+    // always about 200 reads into the save, only after a long mining run; a pass of one
+    // iterator does not make those reads.
+    let (mut stored, _keys) = chain
+        .state
+        .export_all()
+        .map_err(|e| Error::other(format!("cannot read the state for the snapshot: {}", e)))?;
+    step(
+        "save",
+        &format!("snapshot: {} accounts exported in one pass", stored.len()),
+    );
+    for addr in chain.addresses.iter() {
+        let read = stored.remove(addr);
+        if let Some(acc) = read {
             let storage_hex: Vec<(String, String)> = acc
                 .storage
                 .iter()
