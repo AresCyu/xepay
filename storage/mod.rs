@@ -107,7 +107,14 @@ pub const BLOCKS_PER_FILE: usize = 1000;
 /// chain and appends any missing block to the block store. `write_block` is
 /// idempotent, so calling it on every save is safe.
 pub fn save_chain(chain: &mut Blockchain) -> std::io::Result<()> {
-    step("save", &format!("save_chain start, {} blocks", chain.chain.len()));
+    step(
+        "save",
+        &format!(
+            "save_chain start, {} blocks, {}",
+            chain.chain.len(),
+            crate::node::threads::stack_report()
+        ),
+    );
     datadir::ensure_dirs()?;
 
     // Step 1: flush the state database so that every pending write
@@ -692,7 +699,15 @@ pub fn save_state_snapshot(chain: &Blockchain) -> std::io::Result<()> {
         // abort names the exact account; after that, every 250th.
         let traced = i < 300 || i % 250 == 0;
         if traced {
-            step("save", &format!("snapshot: account {} ({}) read start", i, addr));
+            step(
+                "save",
+                &format!(
+                    "snapshot: account {} ({}) read start, {}",
+                    i,
+                    addr,
+                    crate::node::threads::stack_report()
+                ),
+            );
         }
         let read = chain.state.get_account(addr);
         if traced {
