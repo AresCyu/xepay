@@ -46,7 +46,8 @@ class LayoutTests(unittest.TestCase):
     def test_there_is_no_src_folder_and_lib_rs_is_at_the_root(self):
         self.assertFalse((ROOT / "src").exists())
         self.assertTrue((ROOT / "lib.rs").is_file())
-        self.assertEqual(sorted(p.name for p in ROOT.glob("*.rs")), ["lib.rs"])
+        # build.rs is the build script of the optional native LevelDB engine.
+        self.assertEqual(sorted(p.name for p in ROOT.glob("*.rs")), ["build.rs", "lib.rs"])
 
     def test_the_domain_folders_exist_and_are_all_declared_in_lib_rs(self):
         lib = (ROOT / "lib.rs").read_text(encoding="utf-8")

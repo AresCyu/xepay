@@ -27,7 +27,7 @@ except ImportError:  # PyYAML is optional
 ROOT = Path(__file__).resolve().parents[2]
 
 # Folders that hold build output or third-party data.
-SKIP_DIRS = {"target", ".git", "node_modules", "corpus", "artifacts", "coverage"}
+SKIP_DIRS = {"target", ".git", "node_modules", "corpus", "artifacts", "coverage", "leveldb"}
 
 BIN_NAMES = ["xepay", "xepayd", "xepay-miner", "xepay-genesis"]
 

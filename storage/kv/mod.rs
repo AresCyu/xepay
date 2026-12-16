@@ -9,8 +9,8 @@
 //! be chosen at build time:
 //!
 //! - default: `rusty-leveldb` (pure Rust), see `rusty.rs`;
-//! - `--features native-leveldb`: Google's LevelDB (C++), linked from the system library
-//!   (`libleveldb`, for example `apt install libleveldb-dev`), see `native.rs`.
+//! - `--features native-leveldb`: Google's LevelDB (C++), the copy in `leveldb/`, compiled by
+//!   `build.rs` and linked statically, see `native.rs`.
 //!
 //! Both read and write the LevelDB file format. Nothing above this module knows which one runs.
 //! Back up a datadir before opening it with the other engine, see `docs/NATIVE_LEVELDB.md`.

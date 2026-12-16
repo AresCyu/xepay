@@ -14,3 +14,9 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
+
+Third-party software
+
+The directory leveldb/ holds an unmodified copy of LevelDB, Copyright (c) 2011 The LevelDB
+Authors, licensed under the BSD 3-clause license (see leveldb/LICENSE and leveldb/AUTHORS). It is
+compiled only when the node is built with the native-leveldb feature.

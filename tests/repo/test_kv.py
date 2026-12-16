@@ -43,12 +43,39 @@ class KvLayerTests(unittest.TestCase):
             "leveldb_writeoptions_destroy", "leveldb_writeoptions_set_sync", "leveldb_free",
         }
         self.assertEqual(declared - known, set())
-        self.assertIn('#[link(name = "leveldb")]', text)
+        self.assertNotIn("#[link", text)  # build.rs links the library
         self.assertIn("BSD 3-clause", text)
+
+    def test_build_rs_compiles_exactly_the_library_sources_of_the_cmake_file(self):
+        build = (ROOT / "build.rs").read_text(encoding="utf-8")
+        listed = set(re.findall(r'"([\w/]+\.cc)"', build[build.index("const SOURCES"):build.index("];")]))
+        cmake = (ROOT / "leveldb/CMakeLists.txt").read_text(encoding="utf-8")
+        block = cmake[cmake.index("add_library(leveldb"):cmake.index("target_include_directories(leveldb")]
+        wanted = set(re.findall(r'"([\w/]+\.cc)"', block))
+        # CMake lists the Windows environment and the in-memory one as options; the node uses the
+        # POSIX environment, which CMake adds in a separate block.
+        wanted -= {"util/env_windows.cc", "helpers/memenv/memenv.cc"}
+        wanted.add("util/env_posix.cc")
+        self.assertEqual(listed, wanted)
+        for f in listed:
+            self.assertTrue((ROOT / "leveldb" / f).is_file(), f)
+
+    def test_build_rs_builds_only_with_the_feature_and_links_statically(self):
+        build = (ROOT / "build.rs").read_text(encoding="utf-8")
+        self.assertIn('CARGO_FEATURE_NATIVE_LEVELDB', build)
+        self.assertIn("cargo:rustc-link-lib=static=leveldb", build)
+        cargo = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+        self.assertRegex(cargo, r'(?m)^build = "build.rs"$')
+
+    def test_the_copy_keeps_its_license_and_the_notice_names_it(self):
+        self.assertIn("The LevelDB Authors", (ROOT / "leveldb/LICENSE").read_text(encoding="utf-8"))
+        self.assertTrue((ROOT / "leveldb/AUTHORS").is_file())
+        self.assertIn("leveldb/", (ROOT / "NOTICE").read_text(encoding="utf-8"))
 
     def test_the_document_names_the_license_and_the_backup_step(self):
         doc = (ROOT / "docs/NATIVE_LEVELDB.md").read_text(encoding="utf-8")
         self.assertIn("BSD 3-clause", doc)
+        self.assertIn("scripts/check-leveldb-build.sh", doc)
         self.assertIn("cp -a ~/.xepay ~/.xepay.bak", doc)
 
 

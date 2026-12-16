@@ -2,10 +2,11 @@
 // Distributed under the Apache License, see the accompanying
 // file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
 
-//! Google's LevelDB (C++) through its C API (`leveldb/c.h`), linked from the system library.
-//! Built only with `--features native-leveldb`. Needs `libleveldb` at build and run time
-//! (`apt install libleveldb-dev`). LevelDB is licensed under the BSD 3-clause license
-//! (Copyright (c) 2011 The LevelDB Authors); this file only declares and calls its C API.
+//! Google's LevelDB (C++) through its C API (`leveldb/include/leveldb/c.h`).
+//! Built only with `--features native-leveldb`: `build.rs` compiles the copy in `leveldb/` and
+//! links it statically, so a C++ compiler is needed at build time and nothing at run time.
+//! LevelDB is licensed under the BSD 3-clause license (Copyright (c) 2011 The LevelDB Authors,
+//! `leveldb/LICENSE`); this file only declares and calls its C API.
 
 use std::ffi::{c_char, c_uchar, c_void, CStr, CString};
 use std::path::Path;
@@ -38,7 +39,7 @@ struct Iterator {
     _private: [u8; 0],
 }
 
-#[link(name = "leveldb")]
+// The library itself is built and linked by `build.rs` (static, from `leveldb/`).
 extern "C" {
     fn leveldb_open(options: *const Options, name: *const c_char, errptr: *mut *mut c_char) -> *mut LevelDb;
     fn leveldb_close(db: *mut LevelDb);

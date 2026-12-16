@@ -17,6 +17,7 @@ name = "xepay"
 version = "0.2.0"
 edition = "2021"
 rust-version = "1.75"
+build = "build.rs"
 description = "XEPAY (XEPC) node, CLI, and miner with Ed25519 signatures and auto key-rotation"
 license = "Apache-2.0"
 repository = "https://github.com/xepay-project/xepay"
@@ -90,5 +91,5 @@ serial_test = "3"
 [features]
 # Test-only switch used by `#[cfg(feature = "skip-pow")]`; never enabled by default.
 skip-pow = []
-# Use Google's LevelDB (C++, system library `libleveldb`) instead of rusty-leveldb. See docs/NATIVE_LEVELDB.md.
+# Use Google's LevelDB (C++, the copy in leveldb/, built by build.rs) instead of rusty-leveldb. See docs/NATIVE_LEVELDB.md.
 native-leveldb = []

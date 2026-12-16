@@ -7,23 +7,32 @@ node is built:
 | Build | Engine |
 |---|---|
 | `cargo build --release` (default) | `rusty-leveldb`, pure Rust |
-| `cargo build --release --features native-leveldb` | Google's LevelDB (C++), from the system library |
+| `cargo build --release --features native-leveldb` | Google's LevelDB (C++), the copy in `leveldb/` |
 
 Nothing above `storage/kv/` knows which engine runs. The consensus rules, the block format and the
 state root do not depend on it.
 
 ## Building with the native engine
 
-The native engine links the system library `libleveldb` (no crate is added):
+`build.rs` compiles `leveldb/` with the system C++ compiler (C++17: g++ 8+ or clang++ 7+) and links
+it statically. No crate is added and no library has to be installed:
 
 ```
-sudo apt install libleveldb-dev        # Debian, Ubuntu, Termux's Ubuntu
 cargo build --release --features native-leveldb
-cargo test --features skip-pow --release --test integration kv_test
+cargo test --features skip-pow,native-leveldb --release --test integration kv_test
 ```
 
-LevelDB is licensed under the BSD 3-clause license (Copyright (c) 2011 The LevelDB Authors, see
-https://github.com/google/leveldb). `storage/kv/native.rs` only declares and calls its C API.
+`CXX` and `AR` select another compiler or archiver. `scripts/check-leveldb-build.sh` compiles the
+library and runs a C smoke test against the C API without cargo. The feature is not supported on
+Windows.
+
+## The copy in `leveldb/`
+
+An unmodified copy of Google's LevelDB (BSD 3-clause license, Copyright (c) 2011 The LevelDB
+Authors, see `leveldb/LICENSE` and `leveldb/AUTHORS`). Only the files of the library target of
+`leveldb/CMakeLists.txt` are compiled (no tests, no benchmarks); `tests/repo/test_kv.py` checks that
+the list in `build.rs` matches it. The test and benchmark sources were left in place so the copy
+stays a plain copy; replace the whole directory to update it.
 
 ## Switching an existing datadir
 
