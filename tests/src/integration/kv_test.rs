@@ -7,7 +7,9 @@
 //! both engines are held to the same contract.
 
 use tempfile::tempdir;
-use xepay::storage::kv::{KvBatch, KvDb, ENGINE, ENGINE_MARKER, ENGINE_MISMATCH};
+use xepay::storage::kv::{
+    marker_path, KvBatch, KvDb, ENGINE, ENGINE_MISMATCH, LEGACY_ENGINE_MARKER,
+};
 
 #[test]
 fn a_missing_key_is_none_and_a_written_key_is_read_back() {
@@ -144,7 +146,7 @@ fn a_new_database_records_the_engine_that_made_it() {
     let dir = tempdir().expect("tempdir");
     let path = dir.path().join("db");
     drop(KvDb::open(&path).expect("open"));
-    let marker = std::fs::read_to_string(path.join(ENGINE_MARKER)).expect("the marker exists");
+    let marker = std::fs::read_to_string(marker_path(&path)).expect("the marker exists");
     assert_eq!(marker.trim(), ENGINE);
 }
 
@@ -157,7 +159,7 @@ fn a_database_of_another_engine_is_refused_and_left_untouched() {
         db.put(b"k", b"v").expect("put");
         db.flush().expect("flush");
     }
-    std::fs::write(path.join(ENGINE_MARKER), "some-other-engine\n").expect("write the marker");
+    std::fs::write(marker_path(&path), "some-other-engine\n").expect("write the marker");
     let refused = KvDb::open(&path);
     assert!(
         matches!(&refused, Err(m) if m.starts_with(ENGINE_MISMATCH) && m.contains("some-other-engine")),
@@ -165,7 +167,7 @@ fn a_database_of_another_engine_is_refused_and_left_untouched() {
         refused.err()
     );
     // The refusal changed nothing: the marker is still the foreign one.
-    let marker = std::fs::read_to_string(path.join(ENGINE_MARKER)).expect("marker");
+    let marker = std::fs::read_to_string(marker_path(&path)).expect("marker");
     assert_eq!(marker.trim(), "some-other-engine");
 }
 
@@ -178,7 +180,7 @@ fn a_database_from_before_the_marker_is_taken_for_the_pure_rust_engine() {
         db.put(b"k", b"v").expect("put");
         db.flush().expect("flush");
     }
-    std::fs::remove_file(path.join(ENGINE_MARKER)).expect("remove the marker");
+    std::fs::remove_file(marker_path(&path)).expect("remove the marker");
     let reopened = KvDb::open(&path);
     if ENGINE == "rusty-leveldb" {
         let mut db = reopened.expect("the pure-Rust engine accepts a database without a marker");
@@ -207,5 +209,59 @@ fn a_synced_write_leaves_its_log_and_the_marker_on_disk() {
         .collect();
     assert!(names.iter().any(|n| n.ends_with(".log")), "{:?}", names);
     assert!(names.iter().any(|n| n == "CURRENT"), "{:?}", names);
-    assert!(names.iter().any(|n| n == ENGINE_MARKER), "{:?}", names);
+    // The marker is NOT inside the directory: rusty-leveldb refuses a directory that holds a file
+    // whose name it does not know ("While parsing \"XEPAY_ENGINE\": unknown file type").
+    assert!(!names.iter().any(|n| n.contains("XEPAY") || n.ends_with(".engine")), "{:?}", names);
+    assert!(marker_path(&path).is_file());
+}
+
+/// The bug that stopped a node on its second start: the marker used to be written inside the
+/// database directory. A directory with such a file opens, and the file is moved out.
+#[test]
+fn a_marker_that_an_earlier_build_wrote_inside_the_directory_is_moved_out() {
+    let dir = tempdir().expect("tempdir");
+    let path = dir.path().join("db");
+    {
+        let mut db = KvDb::open(&path).expect("open");
+        db.put(b"k", b"v").expect("put");
+        db.flush().expect("flush");
+    }
+    std::fs::remove_file(marker_path(&path)).expect("remove the new marker");
+    std::fs::write(path.join(LEGACY_ENGINE_MARKER), format!("{}\n", ENGINE)).expect("old marker");
+
+    let mut db = KvDb::open(&path).expect("a directory with the old marker opens");
+    assert_eq!(db.get(b"k"), Ok(Some(b"v".to_vec())));
+    assert!(!path.join(LEGACY_ENGINE_MARKER).exists(), "the old marker is gone from the directory");
+    let marker = std::fs::read_to_string(marker_path(&path)).expect("the new marker");
+    assert_eq!(marker.trim(), ENGINE);
+}
+
+/// A database can be opened again and again (the first version of the marker made the second open
+/// fail).
+#[test]
+fn a_database_opens_again_and_again() {
+    let dir = tempdir().expect("tempdir");
+    let path = dir.path().join("db");
+    for round in 0u8..4 {
+        let mut db = KvDb::open(&path).expect("open");
+        db.put(&[round], b"v").expect("put");
+        db.flush().expect("flush");
+    }
+    let mut db = KvDb::open(&path).expect("open");
+    for round in 0u8..4 {
+        assert_eq!(db.get(&[round]), Ok(Some(b"v".to_vec())));
+    }
+}
+
+/// A marker whose directory was wiped does not stop a new database there.
+#[test]
+fn a_marker_without_its_database_does_not_stop_a_new_one() {
+    let dir = tempdir().expect("tempdir");
+    let path = dir.path().join("db");
+    drop(KvDb::open(&path).expect("open"));
+    std::fs::remove_dir_all(&path).expect("wipe the directory");
+    std::fs::write(marker_path(&path), "some-other-engine\n").expect("stale marker");
+    drop(KvDb::open(&path).expect("a new database opens"));
+    let marker = std::fs::read_to_string(marker_path(&path)).expect("marker");
+    assert_eq!(marker.trim(), ENGINE);
 }

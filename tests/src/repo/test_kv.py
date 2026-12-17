@@ -162,7 +162,11 @@ class KvLayerTests(unittest.TestCase):
     def test_the_store_refuses_empty_values_marks_the_engine_and_syncs_the_directory(self):
         text = (ROOT / "storage/src/kv/mod.rs").read_text(encoding="utf-8")
         self.assertIn("an empty value is not supported", text)
-        self.assertIn("ENGINE_MARKER", text)
+        self.assertIn("marker_path", text)
+        self.assertIn("LEGACY_ENGINE_MARKER", text)
+        # the marker is not written inside the database directory (rusty-leveldb refuses it)
+        self.assertNotIn("path.join(ENGINE_MARKER)", text)
+        self.assertNotIn("dir.join(ENGINE_MARKER)", text)
         self.assertIn("sync_leveldb_dir", text)
         datadir = (ROOT / "node/src/datadir.rs").read_text(encoding="utf-8")
         body = datadir[datadir.index("pub fn sync_leveldb_dir"):]

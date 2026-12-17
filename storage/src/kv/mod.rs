@@ -20,8 +20,10 @@
 //! - a write with `sync`, and `flush`, return only when the data is on disk: the engine syncs its
 //!   log, and then this module syncs the log, the manifest and the directory itself, so that a
 //!   file created since the last sync cannot vanish in a power loss;
-//! - a database directory records the engine that created it (`XEPAY_ENGINE`), and another engine
-//!   refuses to open it (see `docs/NATIVE_ROCKSDB.md`).
+//! - a database directory records the engine that created it, in a file NEXT TO the directory
+//!   (`index` has `index.engine`), and another engine refuses to open it (see
+//!   `docs/NATIVE_ROCKSDB.md`). The record is not inside the directory because `rusty-leveldb`
+//!   refuses to open a directory that holds a file whose name it does not know.
 
 use std::path::{Path, PathBuf};
 
@@ -42,9 +44,13 @@ pub const ENGINE: &str = "rocksdb";
 #[cfg(not(feature = "rocksdb"))]
 pub const ENGINE: &str = "rusty-leveldb";
 
-/// The file inside a database directory that names the engine that created it. Both engines
-/// ignore files whose names they do not know.
-pub const ENGINE_MARKER: &str = "XEPAY_ENGINE";
+/// The name that the first builds that had a marker gave to a file INSIDE the database
+/// directory. `rusty-leveldb` fails with `While parsing "XEPAY_ENGINE": unknown file type` when it
+/// finds it, so it is moved out of the directory the next time the directory is opened.
+pub const LEGACY_ENGINE_MARKER: &str = "XEPAY_ENGINE";
+
+/// The suffix of the file next to a database directory that names the engine that created it.
+pub const ENGINE_MARKER_SUFFIX: &str = ".engine";
 
 /// Set to `1` to let this build open (and re-stamp) a directory that another engine created.
 /// Back the directory up first.
@@ -114,19 +120,46 @@ fn holds_a_database(dir: &Path) -> bool {
     dir.join("CURRENT").is_file()
 }
 
+/// Where the engine marker of the database directory `dir` is: a file next to it, named like the
+/// directory with `.engine` added (`blocks/index` has `blocks/index.engine`).
+pub fn marker_path(dir: &Path) -> PathBuf {
+    let name = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "db".to_string());
+    dir.with_file_name(format!("{}{}", name, ENGINE_MARKER_SUFFIX))
+}
+
+/// An earlier build wrote the marker inside the database directory, where `rusty-leveldb` cannot
+/// stand it. Move it out: its content becomes the marker next to the directory (unless that one
+/// already exists), and the file in the directory is removed.
+fn migrate_legacy_marker(dir: &Path) -> Result<(), String> {
+    let old = dir.join(LEGACY_ENGINE_MARKER);
+    let text = match std::fs::read_to_string(&old) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("cannot read {}: {}", old.display(), e)),
+    };
+    let new = marker_path(dir);
+    if !new.exists() {
+        std::fs::write(&new, text.trim().to_string() + "\n")
+            .map_err(|e| format!("cannot write {}: {}", new.display(), e))?;
+    }
+    std::fs::remove_file(&old).map_err(|e| format!("cannot remove {}: {}", old.display(), e))
+}
+
 /// Check the engine marker of `dir` before the engine touches it. A directory without a marker
-/// that holds a database was made before markers existed, by `rusty-leveldb`.
+/// that holds a database was made before markers existed, by `rusty-leveldb`. A marker of a
+/// directory that holds no database (it was wiped) says nothing: the database there is new.
 fn check_marker(dir: &Path) -> Result<(), String> {
-    let marker = dir.join(ENGINE_MARKER);
+    migrate_legacy_marker(dir)?;
+    let marker = marker_path(dir);
+    if !holds_a_database(dir) {
+        return Ok(()); // a new database
+    }
     let found = match std::fs::read_to_string(&marker) {
         Ok(text) => text.trim().to_string(),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            if holds_a_database(dir) {
-                "rusty-leveldb".to_string()
-            } else {
-                return Ok(()); // a new database
-            }
-        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "rusty-leveldb".to_string(),
         Err(e) => return Err(format!("cannot read {}: {}", marker.display(), e)),
     };
     if found == ENGINE {
@@ -156,7 +189,7 @@ impl KvDb {
             path: path.to_path_buf(),
         };
         // Stamped after the engine opened it, so a directory that did not open is left alone.
-        let marker = path.join(ENGINE_MARKER);
+        let marker = marker_path(path);
         let stamped = std::fs::read_to_string(&marker)
             .map(|t| t.trim() == ENGINE)
             .unwrap_or(false);

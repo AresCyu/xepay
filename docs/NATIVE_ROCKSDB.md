@@ -4,7 +4,7 @@ The state database (`chainstate/`) and the block index are key-value directories
 writes them through one small store, `storage/src/kv/`, so the engine under it is chosen when the node is
 built:
 
-| Build | Engine (`XEPAY_ENGINE`) |
+| Build | Engine (named in the marker file) |
 |---|---|
 | `cargo build --release` (default) | `rusty-leveldb`, pure Rust |
 | `cargo build --release --features rocksdb` | RocksDB (C++), the copy in `db/src/rocksdb/` (`rocksdb`) |
@@ -33,7 +33,7 @@ Both engines are held to the same contract (`storage/src/kv/mod.rs`, `tests/src/
   `CURRENT` and the directory itself. A failure of any of these is an error.
 - RocksDB opens with `paranoid_checks` and reads with `verify_checksums`, so a damaged table or log
   is an error. Nothing is compressed.
-- A database directory records its engine in `XEPAY_ENGINE`. Another engine refuses to open it.
+- A database directory records its engine in a file next to it (`blocks/index` has `blocks/index.engine`), not inside it: `rusty-leveldb` refuses a directory that holds a file whose name it does not know. Another engine refuses to open the directory. The first builds that had a marker wrote it inside the directory as `XEPAY_ENGINE`; it is moved out the next time the directory is opened.
 
 ## What happens to a database that does not open
 
