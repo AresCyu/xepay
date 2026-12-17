@@ -58,8 +58,9 @@ impl Engine {
 
     pub fn entries(&mut self) -> Result<Vec<(Vec<u8>, Vec<u8>)>, String> {
         let mut iter = self.db.new_iter().map_err(|e| format!("{:?}", e))?;
-        // The iterator does not start at the first entry by itself.
-        iter.seek_to_first();
+        // A new iterator stands *before* the first entry, and `next()` advances first and then
+        // reads. Calling `seek_to_first()` here would move onto the first entry and `next()` would
+        // step past it: the entry with the smallest key would silently be left out.
         let mut out = Vec::new();
         while let Some((key, value)) = iter.next() {
             out.push((key, value));

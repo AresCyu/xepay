@@ -63,6 +63,38 @@ fn entries_come_back_in_key_order_and_start_at_the_first() {
 }
 
 #[test]
+fn the_smallest_key_is_returned_from_memory_from_the_log_and_from_the_tables() {
+    let dir = tempdir().expect("tempdir");
+    let path = dir.path().join("db");
+    // Hash-like keys: the smallest one is at an arbitrary place in the order of writing.
+    let keys: Vec<Vec<u8>> = (0..300u32)
+        .map(|i| format!("{:08x}", i.wrapping_mul(2_654_435_761)).into_bytes())
+        .collect();
+    let mut sorted = keys.clone();
+    sorted.sort();
+    {
+        let mut db = KvDb::open(&path).expect("open");
+        for k in &keys {
+            db.put(k, b"v").expect("put");
+        }
+        // Still in the write buffer.
+        assert_eq!(db.keys().expect("keys"), sorted);
+        db.flush().expect("flush");
+    }
+    // Read back from the log (and tables) after a reopen.
+    let mut db = KvDb::open(&path).expect("reopen");
+    let entries = db.entries().expect("entries");
+    assert_eq!(entries.len(), keys.len());
+    assert_eq!(entries[0].0, sorted[0]);
+    assert_eq!(entries[entries.len() - 1].0, sorted[sorted.len() - 1]);
+    assert_eq!(db.keys().expect("keys"), sorted);
+    // The same keys, one by one.
+    for k in &keys {
+        assert_eq!(db.get(k), Ok(Some(b"v".to_vec())));
+    }
+}
+
+#[test]
 fn what_was_flushed_is_there_after_a_reopen() {
     let dir = tempdir().expect("tempdir");
     let path = dir.path().join("db");

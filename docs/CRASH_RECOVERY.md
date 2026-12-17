@@ -125,5 +125,14 @@ file (not only missing from the index), the chain ends below it: the blocks abov
 blocks and come back when the node syncs with peers (or are mined again). The state is rebuilt from
 the repaired chain at the same start.
 
+A gap that the repair does not remove (`0 added, 0 made active`, 13869 blocks in the files, and the same
+`position N holds a block with height N+1` afterwards) means the blocks are all in the index and the
+listing of the index leaves one out. That was a bug of the key-value facade: its listing called
+`seek_to_first()` and then `next()`, which steps past the first entry, so the block whose hash was the
+smallest was missing from every full pass (the block index, and in the same way the account state).
+Point reads (`get`) were never affected, and no data was damaged. The facade now lists from a fresh
+iterator without the extra seek (`storage/src/kv/rusty.rs`), and `kv_test.rs` checks that the smallest
+and the largest key come back from the write buffer, from the log and after a reopen.
+
 The repair does not validate the blocks again. The node's normal start does check the structure and
 recovers the state by replaying the active chain, and `-reindex` replays and verifies everything.
