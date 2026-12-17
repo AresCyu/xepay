@@ -7,4 +7,5 @@
 pub mod block_store;
 pub mod block_index;
 pub mod reorg_journal;
+pub mod repair;
 pub mod undo;

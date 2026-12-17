@@ -129,9 +129,12 @@ fn a_side_branch_block_that_cannot_be_stored_halts_the_chain() {
 
 // ------------------------------------------------------------ continuity
 
+/// An active block that claims height 5 right after block 3 (height 4 is missing) cannot be part
+/// of a chain. The index is repaired from the block files: the real chain (genesis to block 3) stays
+/// active, the impossible block becomes a side block, and the node starts.
 #[test]
 #[serial]
-fn a_block_store_with_a_gap_stops_the_start() {
+fn a_block_that_does_not_fit_the_chain_is_demoted_and_the_node_starts() {
     with_temp_datadir(|| {
         let miner = miner_address();
         let mut chain = Blockchain::new();
@@ -140,7 +143,6 @@ fn a_block_store_with_a_gap_stops_the_start() {
         }
         storage::save_chain(&mut chain).expect("save");
 
-        // An active block that claims height 5 right after block 3: height 4 is missing.
         let mut gap = chain.chain[3].clone();
         gap.index = 5;
         gap.previous_hash = chain.chain[3].hash.clone();
@@ -151,16 +153,106 @@ fn a_block_store_with_a_gap_stops_the_start() {
                 .write_block(&gap, BlockStatus::Active)
                 .expect("write the block");
         }
+        let tip = chain.chain[3].hash.clone();
         drop(chain);
 
-        match storage::load_chain() {
-            Ok(_) => panic!("a block store with a gap must not be loaded"),
-            Err(e) => assert!(
-                e.to_string().contains("not a continuous chain"),
-                "unexpected error: {}",
-                e
-            ),
+        let loaded = storage::load_chain().expect("the index is repaired and the node starts");
+        assert_eq!(loaded.chain.len(), 4);
+        assert_eq!(loaded.chain[3].hash, tip);
+
+        let store = BlockStore::open_default().expect("block store");
+        let entry = store.get_entry(&gap.hash).expect("read").expect("indexed");
+        assert_eq!(entry.status, BlockStatus::ValidFork);
+        assert!(
+            datadir::blocks_dir().join("index.before-repair").is_dir(),
+            "the old index is copied before it is changed"
+        );
+    });
+}
+
+/// The case of a real data folder: a block in the middle of the active chain is not marked active
+/// in the index (position 2 would hold height 3), while the blocks above it are. The block is in
+/// its file, so the repair makes it active again and the whole chain is kept.
+#[test]
+#[serial]
+fn a_missing_active_block_is_found_again_in_the_block_files() {
+    with_temp_datadir(|| {
+        let miner = miner_address();
+        let mut chain = Blockchain::new();
+        for _ in 0..4 {
+            mine_for(&mut chain, &miner);
         }
+        storage::save_chain(&mut chain).expect("save");
+        let hashes: Vec<String> = chain.chain.iter().map(|b| b.hash.clone()).collect();
+        storage::set_block_status(&hashes[2], BlockStatus::ValidFork).expect("demote block 2");
+        drop(chain);
+
+        let loaded = storage::load_chain().expect("the gap is repaired and the node starts");
+        assert_eq!(loaded.chain.len(), 5, "the whole chain is kept");
+        for (i, hash) in hashes.iter().enumerate() {
+            assert_eq!(&loaded.chain[i].hash, hash, "block {}", i);
+        }
+    });
+}
+
+/// The repair is a no-op on an index that is right, and a second run changes nothing.
+#[test]
+#[serial]
+fn repairing_the_index_twice_changes_nothing_the_second_time() {
+    with_temp_datadir(|| {
+        let miner = miner_address();
+        let mut chain = Blockchain::new();
+        for _ in 0..3 {
+            mine_for(&mut chain, &miner);
+        }
+        storage::save_chain(&mut chain).expect("save");
+        let genesis = chain.chain[0].hash.clone();
+        let tip = chain.chain[3].hash.clone();
+        storage::set_block_status(&chain.chain[1].hash, BlockStatus::ValidFork).expect("demote");
+        let store = BlockStore::open_default().expect("block store");
+
+        let first = storage::repair::repair_index(&store, &genesis).expect("first repair");
+        assert_eq!(first.promoted, 1);
+        assert_eq!(first.demoted, 0);
+        assert_eq!(first.added, 0);
+        assert_eq!(first.tip_height, 3);
+        assert_eq!(first.tip_hash, tip);
+
+        let second = storage::repair::repair_index(&store, &genesis).expect("second repair");
+        assert_eq!((second.promoted, second.demoted, second.added), (0, 0, 0));
+        assert_eq!(second.tip_hash, tip);
+    });
+}
+
+/// A block file that ends in a cut-off record is reported, and the blocks before it are used.
+#[test]
+#[serial]
+fn a_damaged_tail_of_a_block_file_is_reported_and_the_earlier_blocks_are_used() {
+    with_temp_datadir(|| {
+        let miner = miner_address();
+        let mut chain = Blockchain::new();
+        for _ in 0..2 {
+            mine_for(&mut chain, &miner);
+        }
+        storage::save_chain(&mut chain).expect("save");
+        let genesis = chain.chain[0].hash.clone();
+        let tip = chain.chain[2].hash.clone();
+
+        let file = datadir::blocks_dir().join("blk00000.dat");
+        {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&file)
+                .expect("open the block file");
+            f.write_all(b"\x01\x02\x03").expect("append a cut-off header");
+        }
+        let store = BlockStore::open_default().expect("block store");
+        let report = storage::repair::repair_index(&store, &genesis).expect("repair");
+        assert_eq!(report.damaged.len(), 1, "{:?}", report.damaged);
+        assert!(report.damaged[0].contains("blk00000.dat"));
+        assert_eq!(report.tip_height, 2);
+        assert_eq!(report.tip_hash, tip);
     });
 }
 

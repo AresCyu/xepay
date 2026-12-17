@@ -20,6 +20,7 @@ Rules of the store: a failed read is an error, never "not found"; a synced write
 | `blocks/block_store.rs` | Append-only block storage in flat files, modeled after established designs's `blk*.dat` files. |
 | `blocks/mod.rs` | Block files and what belongs to them |
 | `blocks/reorg_journal.rs` | Journal of a chain reorganization. |
+| `blocks/repair.rs` | Repair of the block index from the block files (`blk*.dat`) when the stored chain has a gap. |
 | `blocks/undo.rs` | Undo data for fast chain reorganization. |
 | `kv/mod.rs` | The key-value store under the state database and the block index. |
 | `kv/rocksdb.rs` | RocksDB (C++) through its C API (`db/src/rocksdb/include/rocksdb/c.h`). |

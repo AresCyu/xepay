@@ -108,6 +108,11 @@ impl BlockStore {
         &self.index
     }
 
+    /// The folder that holds the block files (`blk*.dat`) and the index.
+    pub fn directory(&self) -> &Path {
+        &self.blocks_dir
+    }
+
     /// Write a block to disk in append-only format.
     ///
     /// The block is written to the current file. If the file would exceed

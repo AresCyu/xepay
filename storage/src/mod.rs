@@ -13,7 +13,7 @@ pub mod kv;
 
 // The module paths that existed before the files were sorted into folders.
 pub use accounts::{account, snapshot, state, trie};
-pub use blocks::{block_index, block_store, reorg_journal, undo};
+pub use blocks::{block_index, block_store, reorg_journal, repair, undo};
 
 pub use account::Account;
 pub use block_index::{BlockIndex, BlockIndexEntry, BlockStatus};
@@ -155,6 +155,13 @@ pub fn save_chain(chain: &mut Blockchain) -> std::io::Result<()> {
 }
 
 pub fn load_chain() -> std::io::Result<Blockchain> {
+    load_chain_with(true)
+}
+
+/// `allow_repair`: when the stored chain has a gap, the block index is put right from the block
+/// files (`repair`) and the load is tried once more. The second try runs with `false`, so a repair
+/// that did not help ends in an error and never in a loop.
+fn load_chain_with(allow_repair: bool) -> std::io::Result<Blockchain> {
     let db_path = datadir::state_db_path();
 
     let store = BlockStore::open_default()
@@ -297,9 +304,40 @@ pub fn load_chain() -> std::io::Result<Blockchain> {
     // everything after this point (the state recovery indexes the chain by
     // height) assumes a continuous chain, so the start is refused.
     if let Some(problem) = chain_continuity_problem(&blocks) {
+        if allow_repair {
+            // The block files hold every block that was stored; only the index that says which
+            // of them is on the active chain is wrong. Put it right from the files instead of
+            // asking for the data to be thrown away (see `repair`).
+            eprintln!(
+                "[node] the block index is not a continuous chain ({}). Repairing it from the block files...",
+                problem
+            );
+            match repair::backup_index(store.directory()) {
+                Ok(dir) => eprintln!("[node] the old index was copied to {}", dir.display()),
+                Err(e) => eprintln!("[node] WARNING: the old index could not be copied first: {}", e),
+            }
+            let report = repair::repair_index(&store, &expected_genesis_hash)
+                .map_err(|e| Error::other(format!("repairing the block index failed: {}", e)))?;
+            eprintln!("[node] block index repaired: {}", report.summary());
+            for line in &report.damaged {
+                eprintln!("[node] WARNING: a block file is damaged: {}", line);
+            }
+            if let Some(before) = report.previous_tip_height {
+                if report.tip_height < before {
+                    eprintln!(
+                        "[node] the chain is shorter now (height {} instead of {}): the blocks above the \
+                         missing one are kept as side blocks and come back when the node syncs with peers",
+                        report.tip_height, before
+                    );
+                }
+            }
+            drop(blocks);
+            return load_chain_with(false);
+        }
         return Err(Error::other(format!(
             "consensus failure: the block store is not a continuous chain: {}. \
-             The block data is damaged or incomplete. BACK UP your wallet file first, \
+             The block index was repaired from the block files and it did not help: the block \
+             data is damaged or incomplete. BACK UP your wallet file first, \
              then remove the block data and restart so the node syncs the chain again: \
              {}",
             problem,

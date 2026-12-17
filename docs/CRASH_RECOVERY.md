@@ -101,3 +101,29 @@ scripts/src/symbolize-crash.py ./xepayd ~/.xepay/debug.log
 ```
 
 The binary must be the same build that crashed, and must not be stripped.
+
+## "The block store is not a continuous chain"
+
+The node stops with `position N holds a block with height M` when the blocks that the index
+marks as active do not form one chain from genesis (a block in the middle is not marked active). The
+block files (`blk*.dat`) hold every block that was stored, so since this change the node repairs the
+index itself instead of asking for the data to be thrown away (`storage/src/blocks/repair.rs`):
+
+1. The old index folder is copied to `blocks/index.before-repair` (once).
+2. Every record of every block file is read. A file that ends in a cut-off or damaged record is
+   reported (`WARNING: a block file is damaged`) and the blocks before that record are used.
+3. Blocks that the index does not know are added as side blocks.
+4. From the genesis block, the blocks that link to each other with heights that go up by one form a
+   tree. The tip with the most chainwork wins and the path to it becomes the active chain; every
+   other block that was active becomes a side block. Blocks that the index marks `Invalid` are not
+   used.
+5. The load is tried once more. If it fails again the error stays, and the data is not touched.
+
+Nothing is deleted. The log says what happened:
+`[node] block index repaired: ... tip was A and is now B`. If the missing block is really not in any
+file (not only missing from the index), the chain ends below it: the blocks above stay on disk as side
+blocks and come back when the node syncs with peers (or are mined again). The state is rebuilt from
+the repaired chain at the same start.
+
+The repair does not validate the blocks again. The node's normal start does check the structure and
+recovers the state by replaying the active chain, and `-reindex` replays and verifies everything.
