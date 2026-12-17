@@ -32,7 +32,7 @@ a soft fork: it is a new network and is out of scope here (see `docs/GENESIS_AND
 ## Checklist
 
 1. Publish the proposal, wait for feedback.
-2. Add a `RuleEra` with the new `RuleSet` to the schedule of the network in `consensus/rules.rs`. Never edit the
+2. Add a `RuleEra` with the new `RuleSet` to the schedule of the network in `consensus/src/rules.rs`. Never edit the
    base constants. Pick an activation height at least several weeks ahead.
 3. Run the tests. `genesis_immutability_test` proves that the genesis hash and the consensus fingerprint did not move.
 4. Release with notes and checksums; announce with the template above.

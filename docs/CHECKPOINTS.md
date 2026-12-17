@@ -32,7 +32,7 @@ xepay getcheckpoint 123456           # one line for one height
 ```
 
 Each line looks like `Checkpoint { height: 123456, hash: "..." },`. Paste the lines
-into `MAIN_CHECKPOINTS` (or `TEST_CHECKPOINTS`) in `chain/blockchain.rs`, in ascending
+into `MAIN_CHECKPOINTS` (or `TEST_CHECKPOINTS`) in `chain/src/blockchain.rs`, in ascending
 order, then build and release. Rules for maintainers:
 
 * use only blocks that are buried deep (hundreds of confirmations) and that you

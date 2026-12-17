@@ -3,7 +3,7 @@
 Two small modules in `node/` let an operator see what the node does. Both only observe: nothing in
 consensus, validation or storage reads a counter or depends on a log level.
 
-## Logging (`node/log.rs`)
+## Logging (`node/src/log.rs`)
 
 A line has a time (UTC), a level, a target (the part of the node), a message and `key=value` fields.
 
@@ -26,10 +26,10 @@ Safety: a newline or control character in a message or a field (for example from
 is replaced by a space in text lines and escaped in JSON, so a remote party cannot forge a log line.
 Never put a private key, an RPC password or a wallet passphrase in a field.
 
-The block and peer events in `p2p/network.rs` use this logger. The older `println!` lines that
+The block and peer events in `p2p/src/network.rs` use this logger. The older `println!` lines that
 remain are not removed; they move to it step by step.
 
-## Metrics (`node/metrics.rs`)
+## Metrics (`node/src/metrics.rs`)
 
 Atomic counters, read with the `getmetrics` RPC (`xepay getmetrics [json|prometheus]`). They start at
 zero when the node starts and are not saved.

@@ -11,7 +11,7 @@ block 0. The foundation must never move. XEPAY CHAIN therefore separates two kin
 | Effect of a change | different genesis hash: a different network (hard fork), nodes isolate each other for ever | same genesis hash, other validation: the node isolates itself until it runs the majority rules |
 | Enters the genesis hash | **yes** | **never** |
 | How to change | never after launch (a new genesis = a new network) | soft fork: a `RuleEra` with an activation height |
-| Where | `consensus/genesis.rs`, `spec.rs`, `pow.rs`, `ed25519/mod.rs`, `transaction.rs` | `consensus/rules.rs` (base values of the two reward rules stay in `spec.rs`) |
+| Where | `consensus/src/genesis.rs`, `spec.rs`, `pow.rs`, `ed25519/mod.rs`, `transaction.rs` | `consensus/src/rules.rs` (base values of the two reward rules stay in `spec.rs`) |
 
 ## 1. Fatal (genesis) parameters
 
@@ -118,12 +118,12 @@ changes, and the old checkpoints point to hashes that do not exist:
 * `xepay-genesis` mines the genesis of a network and prints the constants to pin (hash, merkle root, nonce and the
   derived roots). Only for a deliberate new network.
 * `contrib/genesis_check.py` re-implements the genesis in Python, independently of the node code, and mines the
-  current genesis: run `python3 contrib/genesis_check.py` and compare its output with `consensus/genesis.rs`.
+  current genesis: run `python3 contrib/genesis_check.py` and compare its output with `consensus/src/genesis.rs`.
 * `getblockchaininfo` shows both `consensus_fingerprint` (fatal parameters) and `rules_fingerprint` (rules).
 
 ## 7. Tests that guard this
 
-`tests/integration/genesis_immutability_test.rs`:
+`tests/src/integration/genesis_immutability_test.rs`:
 
 * the genesis constants (hash, merkle root, nonce, state, transaction and receipt root) reproduce without mining;
 * changing each fatal parameter changes the commitment and the genesis hash (nonce, roots, key sizes, signature
@@ -139,7 +139,7 @@ changes, and the old checkpoints point to hashes that do not exist:
 
 ## 8. Current pinned values
 
-Source: `consensus/genesis.rs`. All three networks share the message, the secret and the roots below; the
+Source: `consensus/src/genesis.rs`. All three networks share the message, the secret and the roots below; the
 timestamp, the nonce and the hash differ per network.
 
 | Item | Value |

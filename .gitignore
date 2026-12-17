@@ -55,6 +55,6 @@ Thumbs.db
 # Log files
 *.log
 
-# Python bytecode from tests/repo
+# Python bytecode from tests/src/repo
 __pycache__/
 *.pyc

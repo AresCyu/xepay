@@ -5,7 +5,7 @@ restore) exists: see `docs/SNAPSHOTS.md`. What is left needs a refactor that has
 
 ## What already exists
 
-* Undo data is pruned after `rules::UNDO_RETENTION` blocks (`storage/accounts/state.rs`).
+* Undo data is pruned after `rules::UNDO_RETENTION` blocks (`storage/src/accounts/state.rs`).
 * From `STATE_ROOT_ACTIVATION_MAIN` every block header commits to the account trie root.
 * Snapshots can be written, verified and loaded (`docs/SNAPSHOTS.md`).
 

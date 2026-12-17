@@ -2,9 +2,9 @@
 
 Scope: how the difficulty is computed, checked and recomputed, what happens when mining stops,
 and what the code does with timestamps. Everything below is derived from the code (file and
-function names are given) and is covered by `tests/integration/difficulty_scenarios_test.rs`
+function names are given) and is covered by `tests/src/integration/difficulty_scenarios_test.rs`
 (deterministic: no sleep, no real clock for a difficulty result). The numbers for a loss of
-hashrate come from `scripts/difficulty_sim.py`, a model of the same rule.
+hashrate come from `scripts/src/difficulty_sim.py`, a model of the same rule.
 
 The proposal for an emergency rule is NOT here and NOT implemented: see `docs/EDA_PROPOSAL.md`.
 
@@ -12,7 +12,7 @@ The proposal for an emergency rule is NOT here and NOT implemented: see `docs/ED
 
 | Parameter | Value | Where |
 | --- | --- | --- |
-| Block time | 15 s | `POW_TARGET_SPACING_SECS` (`consensus/spec.rs`) |
+| Block time | 15 s | `POW_TARGET_SPACING_SECS` (`consensus/src/spec.rs`) |
 | Window | 2,400 blocks | `DIFFICULTY_ADJUST_INTERVAL`, `RuleSet::retarget_interval` |
 | Target time of a window | 36,000 s (10 h) = window x block time | `nbits_after_view` |
 | Change per window | 0.25x .. 4x (fixed point 64/256 .. 1024/256) | `compute_retarget` |
@@ -33,7 +33,7 @@ The proposal for an emergency rule is NOT here and NOT implemented: see `docs/ED
   `target * ratio / 256` (`scale_target`, saturating at 2^256 - 1), never above the limit, then
   `target_to_nbits` (compact form, sign bit handled). No `unwrap`, no unchecked arithmetic.
 * The same function (`nbits_after_view`) serves the active chain (`adjust_difficulty`, O(1) from
-  the tip), a competing branch (`branch_nbits_after` in `p2p/relay/sync.rs`, a view that follows the
+  the tip), a competing branch (`branch_nbits_after` in `p2p/src/relay/sync.rs`, a view that follows the
   branch) and the historical check (`expected_nbits_at`, used by `validate_chain`). After a
   restart or a reorg the value is recomputed from the block timestamps alone.
 * Header rules (`rule_header_nbits_path`): inside a window `nbits` equals the parent's; right
@@ -58,7 +58,7 @@ Two consequences are properties of the rule, not defects of the code:
 2. If the hashrate falls permanently by a large factor, the chain slows until a window is
    completed, and each window eases by 4x at most (table below).
 
-Loss of hashrate right after a retarget (`python3 scripts/difficulty_sim.py`):
+Loss of hashrate right after a retarget (`python3 scripts/src/difficulty_sim.py`):
 
 | Hashrate left | Windows needed | First window | Until blocks are back on schedule |
 | --- | --- | --- | --- |
@@ -89,8 +89,8 @@ Only items that are real defects of the implementation are called bugs.
 
 | ID | Severity | Kind | Where | Cause | Impact | Fix | Test |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| D-1 | Medium | Implementation bug | `Block::new_for` (`chain/types/block.rs`), called by `Blockchain::mine_pending`, the `generatetoaddress` RPC and `cmd/xepay-miner.rs` | The timestamp of a mined block was the local clock alone. A block must not be earlier than its parent (E032) and the parent may be up to 600 s ahead of the local clock. | When the parent is stamped ahead of the miner's clock (a miner whose clock runs fast, a clock that was stepped back, a parent stamped at the allowed limit), the block of every honest miner was refused by every node until the clock caught up: up to 10 minutes without a new block, and a deliberate +600 s stamp could cause it on purpose. | `Block::with_min_timestamp(parent_timestamp)`: the timestamp, `mined_at`, `coinbase_txid` and the hash are refreshed when the clock is behind; all three builders call it. `getblocktemplate` returns `previous_timestamp` (ms) and the miner uses it. | `a_block_built_on_a_parent_stamped_ahead_of_our_clock_is_still_valid`, `the_timestamp_floor_leaves_a_later_timestamp_alone` |
-| D-2 | Low | Hardening, no consensus change | `rule_header_nbits_path` (`chain/validation.rs`) | At a boundary a header was accepted when its target lay in `[0.1875x, 4.0625x]` of the parent's, wider than the exact clamp of the block rule (`0.25x .. 4x`). | A header chain could use a target up to 1.6 % easier (or 25 % harder) than any valid block, so such a branch was refused only later, at the block. No valid block was ever refused or accepted wrongly. | The range is now exactly that of `compute_retarget` (`retarget_bounds`): its hardest and easiest result. Every valid block lies inside it because the rule is monotone in the measured time. | `a_header_after_a_boundary_may_use_the_whole_clamp_range_and_nothing_else` (`0x1d040000` and `0x1d003333` were accepted before, are refused now) |
+| D-1 | Medium | Implementation bug | `Block::new_for` (`chain/src/types/block.rs`), called by `Blockchain::mine_pending`, the `generatetoaddress` RPC and `cmd/src/xepay-miner.rs` | The timestamp of a mined block was the local clock alone. A block must not be earlier than its parent (E032) and the parent may be up to 600 s ahead of the local clock. | When the parent is stamped ahead of the miner's clock (a miner whose clock runs fast, a clock that was stepped back, a parent stamped at the allowed limit), the block of every honest miner was refused by every node until the clock caught up: up to 10 minutes without a new block, and a deliberate +600 s stamp could cause it on purpose. | `Block::with_min_timestamp(parent_timestamp)`: the timestamp, `mined_at`, `coinbase_txid` and the hash are refreshed when the clock is behind; all three builders call it. `getblocktemplate` returns `previous_timestamp` (ms) and the miner uses it. | `a_block_built_on_a_parent_stamped_ahead_of_our_clock_is_still_valid`, `the_timestamp_floor_leaves_a_later_timestamp_alone` |
+| D-2 | Low | Hardening, no consensus change | `rule_header_nbits_path` (`chain/src/validation.rs`) | At a boundary a header was accepted when its target lay in `[0.1875x, 4.0625x]` of the parent's, wider than the exact clamp of the block rule (`0.25x .. 4x`). | A header chain could use a target up to 1.6 % easier (or 25 % harder) than any valid block, so such a branch was refused only later, at the block. No valid block was ever refused or accepted wrongly. | The range is now exactly that of `compute_retarget` (`retarget_bounds`): its hardest and easiest result. Every valid block lies inside it because the rule is monotone in the measured time. | `a_header_after_a_boundary_may_use_the_whole_clamp_range_and_nothing_else` (`0x1d040000` and `0x1d003333` were accepted before, are refused now) |
 | I-1 | Info | Rounding | `compute_retarget` | The fixed point ratio is floored (`/256`), so the change is quantised: at most 1/256 = 0.39 % toward "harder" per window. | None that matters; the same rule on every node. | None (changing it is a consensus change). | covered by the exact ratio tests |
 | I-2 | Info | Design property | whole retarget | Height-based window; the difficulty cannot fall without blocks; at most 4x per window (section 3). | A large permanent loss of hashrate gives a slow chain for days to weeks. | None in the running rules. Options: `docs/EDA_PROPOSAL.md`. | `a_long_slow_stretch_eases_by_exactly_4x_per_window_and_never_more` |
 | I-3 | Info | Operational | `rule_block_timestamp_monotonic` | Depends on the local clock (E050). | A node with a wrong clock disagrees with the network about future blocks. | Keep the clocks of nodes and miners synchronised. | `a_timestamp_far_in_the_future_is_refused_and_a_near_one_is_accepted` |
@@ -100,7 +100,7 @@ median time past, the clamp at both ends, the proof-of-work limit, saturating ar
 extreme timestamps (`u128::MAX`, zero, going backwards), `scale_target` and `target_to_nbits`
 (including the sign bit), the branch view for a fork before, inside and at a boundary, the
 recomputation after a restart or reorg, and that the genesis block and every historical hash are
-untouched (nothing in `consensus/genesis.rs` or `consensus/spec.rs` changed).
+untouched (nothing in `consensus/src/genesis.rs` or `consensus/src/spec.rs` changed).
 
 ## 6. Compatibility
 

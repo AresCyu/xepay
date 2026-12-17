@@ -8,7 +8,7 @@
 //! node does not use this crate, and the reward rule below (halving by a
 //! binary shift, no supply cap) is not the Mainnet monetary policy (10% less
 //! every 5,200,000 blocks, 780,000,000 XEPC at most), which is defined in
-//! `consensus/spec.rs` of the node. There is deliberately no Mainnet parameter
+//! `consensus/src/spec.rs` of the node. There is deliberately no Mainnet parameter
 //! set here; see `core/README.md`, "Monetary policy".
 
 use crate::scheme::{ALGO_ED25519, ALGO_FALCON_512}; // algorithm ids

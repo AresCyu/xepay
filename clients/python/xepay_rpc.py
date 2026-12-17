@@ -61,7 +61,7 @@ NETWORKS = {
 COOKIE_FILE = ".cookie"
 CONFIG_FILE = "xepay.conf"
 
-# Every method that a node answers (rpc/rpc.rs, `dispatch`). tests/repo/test_clients.py compares this
+# Every method that a node answers (rpc/src/rpc.rs, `dispatch`). tests/src/repo/test_clients.py compares this
 # list with the Rust source, so a method that is added to the node is reported here.
 METHODS = (
     "getinfo", "getsupplyinfo", "getblockchaininfo", "getnetworkinfo", "getpeerinfo",
@@ -109,7 +109,7 @@ class RpcProtocolError(RpcError):
 
 
 # ---------------------------------------------------------------------------------------------
-# Amounts (node/utils.rs: parse_xepc, format_xepc)
+# Amounts (node/src/utils.rs: parse_xepc, format_xepc)
 # ---------------------------------------------------------------------------------------------
 
 _DIGITS = re.compile(r"[0-9]*")
@@ -156,7 +156,7 @@ def format_xepc(aldian):
 
 
 # ---------------------------------------------------------------------------------------------
-# Data directory, configuration and login (node/datadir.rs, node/config.rs)
+# Data directory, configuration and login (node/src/datadir.rs, node/src/config.rs)
 # ---------------------------------------------------------------------------------------------
 
 def _platform_dir_name(unix_name):
@@ -166,7 +166,7 @@ def _platform_dir_name(unix_name):
 
 
 def default_datadir(network="main", platform=None, environ=None, exists=os.path.exists):
-    """Default data directory of the node, without looking at -datadir (see node/datadir.rs).
+    """Default data directory of the node, without looking at -datadir (see node/src/datadir.rs).
 
     Linux and other Unix: ~/.xepay. macOS: ~/Library/Application Support/Xepay. Windows:
     %APPDATA%\\Xepay. Testnet and regtest add -testnet / -regtest. On macOS and Windows an older

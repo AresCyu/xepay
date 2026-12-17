@@ -18,7 +18,7 @@ a 7,200 s limit). Part 2 is a PROPOSAL: nothing in it is implemented or activate
 
 | ID | Severity | Kind | Where | Finding | Action |
 | --- | --- | --- | --- | --- | --- |
-| T-1 | Medium | Node policy defect | `process_block` (`p2p/relay/sync.rs`), `handle_block` and the header path (`p2p/network.rs`) | A block or header that is only a little ahead of the local clock (a miner whose clock runs fast, or this node's clock behind) was treated as misbehavior: the honest peer was disconnected and discouraged, and the block was lost. A clock difference between nodes is normal, not an attack. | Fixed (below). |
+| T-1 | Medium | Node policy defect | `process_block` (`p2p/src/relay/sync.rs`), `handle_block` and the header path (`p2p/src/network.rs`) | A block or header that is only a little ahead of the local clock (a miner whose clock runs fast, or this node's clock behind) was treated as misbehavior: the honest peer was disconnected and discouraged, and the block was lost. A clock difference between nodes is normal, not an attack. | Fixed (below). |
 | T-2 | Info | Rule analysis | E032 | "Not earlier than the parent" already implies "not below the median time past": on a valid chain the timestamps never go back, so the median of the last 11 is never above the parent's. They differ in ONE case only: a candidate equal to its parent while at least 6 of the last 11 blocks carry that same millisecond. A strict "greater than the median" would refuse it, the present rule accepts it. | Recorded in a test; no change. |
 | T-3 | Info | Code hygiene | `median_time_past(chain)` | It reads the active chain only. It must not be used to validate a side branch or during a reorg. A median rule needs a branch view like `nbits_after_view`. | Part 2. |
 | T-4 | Info | Operational | E050 | The future limit depends on the local clock; two nodes can disagree for a few minutes. This cannot be removed from a rule of this kind. | Keep the clocks synchronised. |
@@ -44,13 +44,13 @@ Compatibility: old and new nodes accept exactly the same blocks. A new node keep
 block and processes it later instead of dropping it. No activation height is needed. The
 genesis block, its hash and every historical hash are untouched (see the test
 `genesis_and_block_hashes_are_the_same_before_and_after_a_replay` and
-`tests/integration/genesis_immutability_test.rs`).
+`tests/src/integration/genesis_immutability_test.rs`).
 
 What is tested without moving the clock: the verdict at every boundary (to the millisecond), the
 pool (waiting, not due one millisecond early, due at the exact time, bounded, no duplicates),
 a deferred block is not stored anywhere else, junk is refused, far blocks stay E050, and clock
 differences of minutes and hours between nodes. What is NOT tested: the tick that feeds the
-returned blocks back into `process_block` (`process_due_future_blocks` in `p2p/network.rs`;
+returned blocks back into `process_block` (`process_due_future_blocks` in `p2p/src/network.rs`;
 there is no network harness), and a block that actually becomes valid because real time passed.
 
 ## 2. Proposal (needs your decision; nothing here is active)

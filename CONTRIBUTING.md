@@ -21,9 +21,9 @@ The `Makefile` and the aliases in `.cargo/config.toml` run the same commands as 
 | Type check | `make check` | `cargo check-all` |
 | Tests | `make test` | `cargo test-all` and `cargo test-doc` |
 | Release build | `make build` | `cargo build-release` |
-| Repository checks (versions, config, Docker, packaging, documents) | `make repo-check` | `python3 -m unittest discover -s tests/repo -t .` |
-| Test vectors are up to date | `make vectors-check` | `python3 test-vectors/generate.py --check` |
-| Change the version everywhere | `make bump VERSION=X.Y.Z` | `python3 scripts/bump-version.py X.Y.Z` |
+| Repository checks (versions, config, Docker, packaging, documents) | `make repo-check` | `python3 -m unittest discover -s tests/src/repo -t .` |
+| Test vectors are up to date | `make vectors-check` | `python3 test-vectors/src/generate.py --check` |
+| Change the version everywhere | `make bump VERSION=X.Y.Z` | `python3 scripts/src/bump-version.py X.Y.Z` |
 | Everything CI runs | `make ci` | |
 
 When you add an `xepay` command or a node option, also update the manual pages in `man/` and the completions in `contrib/completions/`. `make repo-check` fails if they do not match the source.

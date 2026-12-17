@@ -31,23 +31,23 @@ path = "lib.rs"
 
 [[bin]]
 name = "xepay"
-path = "cmd/xepay.rs"
+path = "cmd/src/xepay.rs"
 
 [[bin]]
 name = "xepayd"
-path = "cmd/xepayd.rs"
+path = "cmd/src/xepayd.rs"
 
 [[bin]]
 name = "xepay-miner"
-path = "cmd/xepay-miner.rs"
+path = "cmd/src/xepay-miner.rs"
 
 [[bin]]
 name = "xepay-genesis"
-path = "cmd/xepay-genesis.rs"
+path = "cmd/src/xepay-genesis.rs"
 
 [[test]]
 name = "integration"
-path = "tests/integration/mod.rs"
+path = "tests/src/integration/mod.rs"
 
 [dependencies]
 sha3 = "0.10"
@@ -91,5 +91,5 @@ serial_test = "3"
 [features]
 # Test-only switch used by `#[cfg(feature = "skip-pow")]`; never enabled by default.
 skip-pow = []
-# Use Google's LevelDB (C++, the copy in leveldb/, built by build.rs) instead of rusty-leveldb. See docs/NATIVE_LEVELDB.md.
-native-leveldb = []
+# Use RocksDB (C++, the copy in db/src/rocksdb/, built by build.rs with CMake) instead of rusty-leveldb. See docs/NATIVE_ROCKSDB.md.
+rocksdb = []

@@ -1,6 +1,6 @@
 # Encrypted P2P transport and NAT-PMP
 
-Code: `crypto/src/transport.rs`, `p2p/session/upgrade.rs`, `p2p/network.rs`, `p2p/discovery/natpmp.rs`.
+Code: `crypto/src/transport.rs`, `p2p/src/session/upgrade.rs`, `p2p/src/network.rs`, `p2p/src/discovery/natpmp.rs`.
 No block, transaction or consensus rule changes. The genesis hash is not affected.
 
 ## Transport upgrade

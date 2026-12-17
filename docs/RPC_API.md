@@ -38,7 +38,7 @@ Client for scripts: `clients/python/xepay_rpc.py` (documentation in the file, ex
 - `getsupplyinfo`: maximum, circulating and remaining supply, percent mined, current era, estimated remaining blocks.
 - `getblockchaininfo`: chain state, active proof-of-work algorithm, retarget interval (2,400 blocks = 10 hours), activation heights, checkpoint count, `consensus_fingerprint` (genesis parameters) and `rules_fingerprint` (rule parameters).
 - `getblockcount`, `getbestblockhash`, `getdifficulty`, `getchaintips`.
-- `getnetworkhashrate [nblocks] [height]`: estimated hash rate of the network, `work / seconds` over the last `nblocks` blocks (default 120; `0` = since the last difficulty change), ending at `height` (default: the tip). Returns `hashrate` (hashes per second), `hashrate_text`, `blocks`, `seconds`, `work`, `from_height`, `to_height`. A window with no time span (or only the genesis block) gives 0. Code: `chain/hashrate.rs`.
+- `getnetworkhashrate [nblocks] [height]`: estimated hash rate of the network, `work / seconds` over the last `nblocks` blocks (default 120; `0` = since the last difficulty change), ending at `height` (default: the tip). Returns `hashrate` (hashes per second), `hashrate_text`, `blocks`, `seconds`, `work`, `from_height`, `to_height`. A window with no time span (or only the genesis block) gives 0. Code: `chain/src/hashrate.rs`.
 - `getblockhash <height>`, `getblock <hash>`, `getblockheader <hash>`.
 - `getgenesishash`, `getgenesis`.
 - `getrawtransaction <txid>`, `decoderawtransaction <txid>`.

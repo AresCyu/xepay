@@ -1,7 +1,7 @@
 # State snapshots
 
-Code: `storage/accounts/snapshot.rs`, `storage/accounts/state.rs` (`export_all`, `import_all`,
-`root_of_entries`), `storage/mod.rs` (`load_chain`). Tests: `tests/integration/snapshot_test.rs`.
+Code: `storage/src/accounts/snapshot.rs`, `storage/src/accounts/state.rs` (`export_all`, `import_all`,
+`root_of_entries`), `storage/src/mod.rs` (`load_chain`). Tests: `tests/src/integration/snapshot_test.rs`.
 
 A snapshot is a text file with the whole account state (every account and the public-key registry)
 at one block, plus a header: network, height, block hash and the state root.

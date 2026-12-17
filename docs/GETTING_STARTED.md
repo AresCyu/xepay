@@ -72,7 +72,7 @@ The file is optional (the node does not create it); every setting has a default.
 RPC uses the cookie file in the data directory, so no password is needed.
 To log in with a name and password instead, add `rpcuser=` and `rpcpassword=`
 (or pass `-rpcuser=` / `-rpcpassword=`); the `xepay` client then uses them too.
-The keys the file understands are listed in `man/xepay.conf.5` and `contrib/xepay.conf.example`.
+The keys the file understands are listed in `man/src/xepay.conf.5` and `contrib/xepay.conf.example`.
 Command line options such as `-rpcport=` override the file.
 
 ## 10. Manual Reindex
@@ -83,7 +83,7 @@ A reindex replays every block and checks every declared state root.
 
 ## 11. Tools
 
-Man pages are in `man/` (`man ./man/xepay.1`) and shell completion for bash, zsh and fish is in
+Man pages are in `man/` (`man ./man/src/xepay.1`) and shell completion for bash, zsh and fish is in
 `contrib/completions/`; the `.deb` package installs both.
 
     cargo run -p xepay-crypto --release --bin xephash -- bench regtest 5

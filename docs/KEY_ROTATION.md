@@ -21,10 +21,10 @@
 | Topic | File |
 |---|---|
 | keys, signing, strict verification, address hash | `crypto/src/ed25519/` |
-| `next_auth_hash`, signing digest, `sign` | `chain/types/transaction.rs` |
-| `auth_hash` field and RLP encoding (5 items when empty, 6 otherwise) | `storage/accounts/account.rs` |
+| `next_auth_hash`, signing digest, `sign` | `chain/src/types/transaction.rs` |
+| `auth_hash` field and RLP encoding (5 items when empty, 6 otherwise) | `storage/src/accounts/account.rs` |
 | rotation in the same account write as the payment | `StateDB::apply_transaction_with_auth` |
-| mempool / block / candidate rules (E011, E016, E017) | `chain/validation.rs` |
+| mempool / block / candidate rules (E011, E016, E017) | `chain/src/validation.rs` |
 | pending-aware expected key | `Blockchain::pending_auth_hash_of` |
 
 ## Wallet recovery

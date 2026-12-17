@@ -1,7 +1,7 @@
 # Transaction pool
 
-Code: `chain/txpool.rs` (queue), `chain/blockchain.rs` (mempool, replace-by-fee).
-Tests: `tests/integration/txpool_test.rs`.
+Code: `chain/src/txpool.rs` (queue), `chain/src/blockchain.rs` (mempool, replace-by-fee).
+Tests: `tests/src/integration/txpool_test.rs`.
 
 ## Two lists
 

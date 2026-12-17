@@ -19,7 +19,7 @@ Retarget more often (for example every 240 or 600 blocks) or every block over a 
 
 * Rules: the interval is already a scheduled rule (`RuleSet::retarget_interval`); a new value
   starts a new retarget segment at its activation height, so the past is not re-measured.
-* Effect (`python3 scripts/difficulty_sim.py --interval 600 --interval 240`): the same four-fold
+* Effect (`python3 scripts/src/difficulty_sim.py --interval 600 --interval 240`): the same four-fold
   easing per window, but each window is shorter. At 1 % hashrate left: 55 days (2,400), 13.8
   days (600), 5.5 days (240).
 * Manipulation: a shorter window is noisier and lets a large miner move the difficulty faster in

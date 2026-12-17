@@ -22,7 +22,7 @@ When two nodes connect, they exchange `version` and `verack` messages to establi
    peer is disconnected and is not dialed again; it may still connect to us as an inbound peer, but it is
    preferred for eviction. Only a banned address is refused.
 3. **ASMap:** Maps IP ranges to Autonomous System Numbers so that outbound peers are spread over different
-   networks. The table built into the binary (`p2p/asmap.json`) is small; it is not a full ASN database,
+   networks. The table built into the binary (`p2p/src/asmap.json`) is small; it is not a full ASN database,
    so this protection is limited until a real table is shipped.
 
 ## Adding nodes by hand

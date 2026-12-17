@@ -74,7 +74,7 @@ XEPC_MINE_FOR="<address>" ./xepay-miner   # stand-alone miner (all CPU cores)
 | Path | Content |
 |---|---|
 | `clients/python/` | `xepay_rpc.py`: a small RPC client for scripts (Python standard library only) and examples (`getinfo.py`, `balance.py`, `watch_blocks.py`, `send.py`) |
-| `man/` | Manual pages: `xepay(1)`, `xepayd(1)`, `xepay-miner(1)`, `xepay-genesis(1)`, `xepay.conf(5)`. Read one without installing it: `man -l man/xepay.1` |
+| `man/` | Manual pages: `xepay(1)`, `xepayd(1)`, `xepay-miner(1)`, `xepay-genesis(1)`, `xepay.conf(5)`. Read one without installing it: `man -l man/src/xepay.1` |
 | `contrib/completions/` | Tab completion for bash, zsh and fish |
 | `test-vectors/` | Known-answer files for hashes, keys, addresses and signed transactions, for people who write another implementation or a wallet |
 | `scripts/` | `bump-version.py` and `release.sh` for maintainers |

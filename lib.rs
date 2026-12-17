@@ -13,7 +13,7 @@
 //! - `node/`      configuration file, data directory, logging, metrics, small helpers
 //! - `version/`   the software version (one file, see `docs/VERSIONING.md`)
 //! - `p2p/`       peer-to-peer network; `discovery/`, `session/`, `wire/`, `relay/`
-//! - `rpc/`       JSON-RPC server, its login, and the commands (`rpc/handlers/`, one file per topic)
+//! - `rpc/`       JSON-RPC server, its login, and the commands (`rpc/src/handlers/`, one file per topic)
 //! - `storage/`   `blocks/` (block files, index, undo data, journal), `accounts/` (state database, trie)
 //! - `wallet/`    the wallet: keys, addresses, wallet file, encryption
 //! - `cmd/`       the executables (`xepay`, `xepayd`, `xepay-miner`, `xepay-genesis`)
@@ -24,17 +24,24 @@
 //! The older flat module paths (`xepay::block`, `xepay::blockchain`, ...) are
 //! kept as re-exports below, so code that uses them does not change.
 
+// The sources of most folders are in `<folder>/src/`. `keys/` has no `src/`.
+#[path = "chain/src/mod.rs"]
 pub mod chain;
+#[path = "consensus/src/mod.rs"]
 pub mod consensus;
 pub mod keys;
+#[path = "node/src/mod.rs"]
 pub mod node;
+#[path = "p2p/src/mod.rs"]
 pub mod p2p;
 // Folders that name their main file after the folder (not `mod.rs`).
-#[path = "rpc/rpc.rs"]
+#[path = "rpc/src/rpc.rs"]
 pub mod rpc;
+#[path = "storage/src/mod.rs"]
 pub mod storage;
+#[path = "version/version.rs"]
 pub mod version;
-#[path = "wallet/wallet.rs"]
+#[path = "wallet/src/wallet.rs"]
 pub mod wallet;
 
 // Flat paths, as before the files were sorted into folders.

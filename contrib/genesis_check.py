@@ -7,7 +7,7 @@
 #     proves that this script models the node code exactly), and
 # (2) mine the genesis of the current layout: fatal parameters only, plus the state root,
 #     transaction root and receipt root in the header.
-# The current layout is the one implemented by consensus/genesis.rs and chain/types/block.rs.
+# The current layout is the one implemented by consensus/src/genesis.rs and chain/src/types/block.rs.
 import hashlib, struct, sys
 
 def sha3_hex(b): return hashlib.sha3_256(b).hexdigest()
@@ -178,7 +178,7 @@ def mine(net, sig_algo, script, start=1):
 if __name__ == "__main__":
     # The self test of the old layout was retired: it depended on the old timestamps and secret.
     SPEC = SPEC_NEW
-    print("genesis constants of the current layout, copy into consensus/genesis.rs:")
+    print("genesis constants of the current layout, copy into consensus/src/genesis.rs:")
     shared = None
     for net, label in [("main", ""), ("test", "TESTNET_"), ("regtest", "REGTEST_")]:
         nonce, h, roots, _ = mine(net, NEW_SIG, NEW_SCRIPT)

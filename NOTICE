@@ -17,6 +17,9 @@ limitations under the License.
 
 Third-party software
 
-The directory leveldb/ holds an unmodified copy of LevelDB, Copyright (c) 2011 The LevelDB
-Authors, licensed under the BSD 3-clause license (see leveldb/LICENSE and leveldb/AUTHORS). It is
-compiled only when the node is built with the native-leveldb feature.
+The directory db/src/rocksdb/ holds a copy of RocksDB 11.17.0, Copyright (c) Meta Platforms, Inc. and
+affiliates, and its authors (see db/src/rocksdb/AUTHORS). RocksDB is dual licensed under the Apache
+License 2.0 and the GPLv2; this project uses it under the Apache License 2.0 (see
+db/src/rocksdb/LICENSE.Apache). Some files derive from LevelDB, Copyright (c) 2011 The LevelDB Authors,
+BSD 3-clause (see db/src/rocksdb/LICENSE.leveldb). It is compiled only when the node is built with the
+rocksdb feature.

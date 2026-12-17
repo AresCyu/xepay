@@ -53,7 +53,7 @@ See `XEPHASH.md`. The block id (`hash`) is the SHA3-256 hash of the full header;
 
 ## Activation (hard fork)
 
-State root (with the transaction and receipt roots and uncles) and Xephash activate at heights set in `consensus/rules.rs` (see `SPECIFICATION.md`, section 8). Blocks below the activation keep the old rules, so the existing chain stays valid. Every node must upgrade before the activation height.
+State root (with the transaction and receipt roots and uncles) and Xephash activate at heights set in `consensus/src/rules.rs` (see `SPECIFICATION.md`, section 8). Blocks below the activation keep the old rules, so the existing chain stays valid. Every node must upgrade before the activation height.
 
 **Order of the block rules.** `validate_block` runs the cheap rules first (transaction count, timestamp, checkpoint, `nbits`, chainwork), then the rules that walk the transactions (merkle, roots, reward), and the proof of work last, before the signature checks. This is an order of evaluation, not a rule change: a block is valid only when every rule passes, so the set of valid blocks is the same. It only decides which error a block with several defects reports.
 

@@ -41,7 +41,7 @@ arguments. `keys/` is the thin node side that fills in the prefixes of the netwo
 
 ## Components
 
-1. **Consensus (`consensus/`, `chain/validation.rs`, `chain/blockchain.rs`)**
+1. **Consensus (`consensus/`, `chain/src/validation.rs`, `chain/src/blockchain.rs`)**
    Parameters (`spec.rs`), rules and activation heights (`rules.rs`), genesis, proof of work
    and every validation rule (`validation.rs`, error codes `E0xx`). `blockchain.rs` holds the
    chain, the mempool, the fee market, difficulty, block connection and the checkpoints.
@@ -52,7 +52,7 @@ arguments. `keys/` is the thin node side that fills in the prefixes of the netwo
    - `crypto/src/encryption.rs`: AES-256-GCM and PBKDF2 for the wallet.
    - `crypto/src/ed25519/`: Ed25519 keys, key chain, signing, strict verification and address / auth-hash derivation (Base58Check and Bech32).
 
-3. **Storage (`storage/mod.rs`, `storage/`)**
+3. **Storage (`storage/src/mod.rs`, `storage/`)**
    - `state.rs`: the account state in LevelDB with an in-memory block batch, one atomic synced commit per block, undo data for reorgs (last 1,000 blocks) and the state root. The public key registry code is present but disabled.
    - `trie.rs`: the Merkle Patricia Trie with cached subtree hashes.
    - `snapshot.rs`: verifiable state snapshots, loaded with `-loadsnapshot` (`docs/SNAPSHOTS.md`).
@@ -63,7 +63,7 @@ arguments. `keys/` is the thin node side that fills in the prefixes of the netwo
 4. **P2P (`p2p/`)**
    TCP, custom framing, handshake, headers-first sync, side-chain pool and reorganization (`sync.rs`), peer management, anchors, ban manager. One task serves all connections with non-blocking reads and writes (`network.rs`). Connections between upgraded nodes are encrypted (`docs/P2P_ENCRYPTION.md`); the queue of early transactions is in `docs/TXPOOL.md`.
 
-5. **RPC and CLI (`rpc/rpc.rs`, `rpc/handlers/`, `rpc/auth.rs`, `cmd/xepay.rs`)**
+5. **RPC and CLI (`rpc/src/rpc.rs`, `rpc/src/handlers/`, `rpc/src/auth.rs`, `cmd/src/xepay.rs`)**
    JSON over HTTP (`POST /` with `{"method", "params"}`) with cookie or Basic authentication on the loopback interface only, and the `xepay` command line client.
 
 6. **Core crate (`core/`)**: `xepay-core`, a stand-alone Ed25519 account and consensus core prepared for a Falcon-512 upgrade. The node does not depend on it yet (see `core/README.md`).
@@ -80,7 +80,7 @@ arguments. `keys/` is the thin node side that fills in the prefixes of the netwo
 | `test-vectors/` | language-independent vectors (SHA3-256, keys, addresses, networks, transactions) and `generate.py` |
 | `scripts/` | `bump-version.py` and `release.sh` |
 | `packaging/`, `docker/`, `Dockerfile` | `.deb` and `.rpm` packaging, container files |
-| `tests/repo/` | Python checks of the repository itself (versions, docs, security rules, man pages, genesis) |
+| `tests/src/repo/` | Python checks of the repository itself (versions, docs, security rules, man pages, genesis) |
 | `fuzz/`, `benches/` | separate crates for fuzzing and benchmarks |
 
 ## Data flow

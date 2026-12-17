@@ -8,8 +8,8 @@ XEPAY CHAIN (coin symbol XEPC, smallest unit Aldian, ALD) is a Proof-of-Work blo
 
 - Account-based (not UTXO), Ed25519 signatures with automatic key rotation, SHA3-256 hashing.
 - Proof of work: Xephash (SHA3-256 based). Block time 15 seconds, difficulty retarget every 2,400 blocks.
-- Current version is `0.2.0` (`Cargo.toml` of the three crates, `Cargo.lock`, `VERSION` in `version/mod.rs`, `USER_AGENT` in `p2p/wire/message.rs`). Change it only when the maintainer asks, and then change all of those places and add a file in `docs/release-history/`.
-- Closed release notes: `docs/release-history/release-v0.1.0.md`, `release-v0.1.1.md` and `release-v0.2.0.md` are closed. Do not edit them, not even to add a line; changes of the next release (0.3.0-rc1) go into that version's own note. `tests/repo/test_release_freeze.py` pins their SHA-256.
+- Current version is `0.2.0` (`Cargo.toml` of the three crates, `Cargo.lock`, `VERSION` in `version/version.rs`, `USER_AGENT` in `p2p/src/wire/message.rs`). Change it only when the maintainer asks, and then change all of those places and add a file in `docs/release-history/`.
+- Closed release notes: `docs/release-history/release-v0.1.0.md`, `release-v0.1.1.md` and `release-v0.2.0.md` are closed. Do not edit them, not even to add a line; changes of the next release (0.3.0-rc1) go into that version's own note. `tests/src/repo/test_release_freeze.py` pins their SHA-256.
 
 ## Layout
 
@@ -18,16 +18,16 @@ XEPAY CHAIN (coin symbol XEPC, smallest unit Aldian, ALD) is a Proof-of-Work blo
 | `chain/`, `keys/`, `node/`, `rpc/`, `wallet/`, `storage/`, `p2p/`, `version/` | One folder per domain (see `docs/ARCHITECTURE.md`, "Source layout"). `lib.rs` re-exports the old flat paths such as `xepay::block` |
 | `cmd/` | `xepay` (CLI), `xepayd` (node), `xepay-miner`, `xepay-genesis` |
 | `consensus/` | Network constants, rule schedule (soft-fork activation heights), pinned genesis |
-| `tests/integration/` | Integration and regression tests |
+| `tests/src/integration/` | Integration and regression tests |
 | `crypto/` | `xepay-crypto`: hashing, Xephash, wallet encryption, Ed25519 (`crypto/src/ed25519/`), Base58, Bech32. It must not depend on the node |
 | `core/` | `xepay-core`: stand-alone primitives with almost no dependencies |
 | `docs/` | Specification, consensus rules, security notes, wallet and RPC documentation |
 | `contrib/`, `assets/` | Helper scripts, config example, systemd unit, branding files |
-| `tests/repo/` | Python (standard library only) checks of the files in the root: versions, ports, Docker, systemd, packaging, documents, security regressions |
-| `test-vectors/` | Known-answer files (hashes, keys, addresses, networks, signed transactions) written by `generate.py` (pure Python, own Ed25519). `tests/integration/vectors_test.rs` and `tests/repo/test_vectors.py` read them; `make vectors-check` tells if they are up to date |
+| `tests/src/repo/` | Python (standard library only) checks of the files in the root: versions, ports, Docker, systemd, packaging, documents, security regressions |
+| `test-vectors/` | Known-answer files (hashes, keys, addresses, networks, signed transactions) written by `generate.py` (pure Python, own Ed25519). `tests/src/integration/vectors_test.rs` and `tests/src/repo/test_vectors.py` read them; `make vectors-check` tells if they are up to date |
 | `scripts/` | `bump-version.py` (change the version in every place), `release.sh` (reproducible release archives and `.sha256` files) |
 | `clients/python/` | `xepay_rpc.py`, an RPC client for scripts (standard library only), with examples |
-| `man/`, `contrib/completions/` | Manual pages and bash, zsh and fish completions. A new `xepay` command or option must be added here too; `tests/repo/test_man.py` compares them with the source |
+| `man/`, `contrib/completions/` | Manual pages and bash, zsh and fish completions. A new `xepay` command or option must be added here too; `tests/src/repo/test_man.py` compares them with the source |
 | `fuzz/` | `cargo-fuzz` targets (P2P messages and frames, transaction and block JSON, addresses). Own `[workspace]` and `Cargo.lock` |
 | `benches/` | Criterion benchmarks (hashing, signatures, Xephash, encoding). Own `[workspace]` and `Cargo.lock` |
 | `packaging/` | `.deb`, `.rpm`, Homebrew, Scoop and winget packaging of the release archives |
@@ -45,7 +45,7 @@ cargo check-all
 cargo test-all         # unit and integration tests
 cargo test-doc
 cargo build-release
-make repo-check        # Python checks of the root files (tests/repo/); safe to run, builds nothing
+make repo-check        # Python checks of the root files (tests/src/repo/); safe to run, builds nothing
 make ci                # everything CI runs
 ```
 
@@ -68,11 +68,11 @@ Tests that share global state use `serial_test`. Under `cargo nextest` they run 
 
 ## Where to look first
 
-- Block and transaction validation: `chain/validation.rs`
-- Applying blocks to the state (money conservation check): `chain/blockchain.rs` (`connect_block`), `storage/accounts/state.rs`
+- Block and transaction validation: `chain/src/validation.rs`
+- Applying blocks to the state (money conservation check): `chain/src/blockchain.rs` (`connect_block`), `storage/src/accounts/state.rs`
 - Rule schedule and constants: `consensus/`
 - P2P message parsing and sync: `p2p/`
-- RPC methods: `rpc/rpc.rs`
+- RPC methods: `rpc/src/rpc.rs`
 - Wallet and encryption: `wallet/` (`encrypt.rs`, `file.rs`), `crypto/src/encryption.rs`
 - Security notes and past audits: `docs/SECURITY.md`, `docs/SECURITY_AUDIT.md`, and the root `SECURITY.md` for reporting
 
@@ -82,4 +82,4 @@ When you finish a task, say briefly what changed, which files were touched, what
 
 ## Where a new RPC command goes
 
-A new command is a method `m_<name>` in the file of its topic under `rpc/handlers/` (or a new file there, declared in `rpc/handlers/mod.rs`), plus one line in `dispatch()` in `rpc/rpc.rs`. Do not add commands to `rpc/rpc.rs`; `tests/repo/test_rpc_layout.py` keeps the files small.
+A new command is a method `m_<name>` in the file of its topic under `rpc/src/handlers/` (or a new file there, declared in `rpc/src/handlers/mod.rs`), plus one line in `dispatch()` in `rpc/src/rpc.rs`. Do not add commands to `rpc/src/rpc.rs`; `tests/src/repo/test_rpc_layout.py` keeps the files small.

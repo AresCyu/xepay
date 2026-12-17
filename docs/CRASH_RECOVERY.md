@@ -11,7 +11,7 @@ again for **every** saved block, every uncle lookup and every reorganization ste
 LevelDB handle that holds many entries ends in a deep recursion; once the index was big enough the stack ran out and the
 process aborted (`thread 'rpc-conn' has overflowed its stack`). Mining through RPC hits it first,
 because it saves a block after every block, and so does `stop`. The code base had met the same recursion
-before at shutdown (see the note in `cmd/xepayd.rs`).
+before at shutdown (see the note in `cmd/src/xepayd.rs`).
 
 **Status: not proven.** After the block index was shared (below) and the RPC stack was raised to 32 MiB,
 a node still aborted with the same message right after the first block that was mined after a restart. So the
@@ -19,11 +19,11 @@ recursion is not (only) the drop of the block index, and it is not just a stack 
 The step trace (next section) is there to find the place. Until it is found, treat the fixes below as
 reducing the exposure, not as the cure.
 
-Fix (`storage/blocks/block_store.rs`): the index of a folder is opened **once** and kept for the life of
+Fix (`storage/src/blocks/block_store.rs`): the index of a folder is opened **once** and kept for the life of
 the process; it is never dropped. `BlockStore` is a cheap handle to it. This also removes thousands
 of open/close cycles. As a second line of defence the RPC threads have a 256 MiB stack (the system
 may give less: the thread falls back to 128, 64, ... 8 MiB) and the async runtime 16 MiB
-(`node/threads.rs`). `generatetoaddress` no longer saves the whole chain after every block (that was
+(`node/src/threads.rs`). `generatetoaddress` no longer saves the whole chain after every block (that was
 O(n) per block: every block checked against the index, the snapshot rewritten). Like the P2P path it flushes the state and stores the new block;
 the whole-chain save runs once when the run ends and at shutdown.
 
@@ -43,7 +43,7 @@ lines say where the process was:
 tail -n 20 ~/.xepay/trace.log
 ```
 
-Topics: `save`, `mine`, or `all`. Off by default (`node/trace.rs`).
+Topics: `save`, `mine`, or `all`. Off by default (`node/src/trace.rs`).
 
 ## What survives a crash
 
@@ -61,12 +61,12 @@ Topics: `save`, `mine`, or `all`. Off by default (`node/trace.rs`).
 * **Unclean shutdown is noticed.** The PID file (`xepayd.pid`) is removed only at a clean shutdown. If
   it is still there at start and the process is gone, the node says so and checks the last
   `TAIL_CHECK_BLOCKS` (6) blocks: hash matches content, heights follow, `previous_hash` links
-  (`node/crash.rs`, like `-checkblocks` of the reference node). A problem is reported, with the advice to start once with
+  (`node/src/crash.rs`, like `-checkblocks` of the reference node). A problem is reported, with the advice to start once with
   `-reindex`; the node does not refuse to start on it. The full check is `xepay verifychain`.
 * **Every panic is written down.** `node::crash::install_panic_hook` writes a one-line record
   (`PANIC thread=... at=file:line message=...`) to `debug.log`, then lets the normal message and
   `RUST_BACKTRACE` backtrace appear. Control characters are removed, so peer data cannot forge log lines.
-* **Restart after a crash.** `scripts/xepayd-keepalive.sh` restarts the node after an abnormal exit,
+* **Restart after a crash.** `scripts/src/xepayd-keepalive.sh` restarts the node after an abnormal exit,
   with a growing delay (5 s up to 60 s), and stops on a clean exit or on Ctrl+C/SIGTERM. On a server
   use systemd: `contrib/systemd/xepayd.service` has `Restart=on-failure`; Docker uses
   `restart: unless-stopped` (`docker-compose.yml`).
@@ -82,7 +82,7 @@ Topics: `save`, `mine`, or `all`. Off by default (`node/trace.rs`).
 
 ## Provoking a crash on purpose
 
-Waiting for a crash is slow. `scripts/xepay-stress-stop.sh <rounds> <mining address>` starts the node with
+Waiting for a crash is slow. `scripts/src/xepay-stress-stop.sh <rounds> <mining address>` starts the node with
 `XEPAY_TRACE=all`, mines a few blocks (odd rounds) or stops the node in the middle of a long mining run
 (even rounds), and repeats. It stops at the first round that exits with a code other than 0, prints a
 crash message or does not stop within 60 seconds, and shows the last lines of the node output and of
@@ -91,13 +91,13 @@ died while saving.
 
 ## A fatal memory fault names its code
 
-On Linux, `xepayd` installs a handler for SIGSEGV and SIGBUS (`node/segv_trace.rs`). A stack
+On Linux, `xepayd` installs a handler for SIGSEGV and SIGBUS (`node/src/segv_trace.rs`). A stack
 overflow or another fatal memory fault then writes one `FAULT` line (the first 48 frames of the
 faulting stack as raw addresses) and the `FAULT-MAP` lines of the executable to the screen and
 to `debug.log`, and the process dies as before. To read the frames as function names:
 
 ```
-scripts/symbolize-crash.py ./xepayd ~/.xepay/debug.log
+scripts/src/symbolize-crash.py ./xepayd ~/.xepay/debug.log
 ```
 
 The binary must be the same build that crashed, and must not be stripped.
