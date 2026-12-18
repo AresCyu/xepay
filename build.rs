@@ -43,6 +43,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=CXX");
     println!("cargo:rerun-if-env-changed=CC");
     println!("cargo:rerun-if-env-changed=CMAKE");
+    println!("cargo:rerun-if-env-changed=XEPAY_ROCKSDB_JOBS");
     println!("cargo:rerun-if-changed=db/src/rocksdb");
     build_rocksdb();
 }
@@ -82,13 +83,22 @@ fn build_rocksdb() {
     }
     run(configure, "configure RocksDB (is cmake 3.12 or newer installed? set CMAKE to its path)");
 
-    // Build the static library only. NUM_JOBS is set by cargo; it is capped, because every
-    // RocksDB compiler process needs a few hundred MB.
-    let jobs = env::var("NUM_JOBS")
+    // Build the static library only. XEPAY_ROCKSDB_JOBS, when set, is the number of compilers that
+    // run at once, with no cap (`make build` sets it to the number of CPUs). Otherwise NUM_JOBS,
+    // which cargo sets, is used and capped at 8, because every RocksDB compiler process needs
+    // about a GB of RAM.
+    let explicit = env::var("XEPAY_ROCKSDB_JOBS")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
-        .unwrap_or(2)
-        .clamp(1, 8);
+        .filter(|n| *n >= 1);
+    let jobs = match explicit {
+        Some(n) => n.min(256),
+        None => env::var("NUM_JOBS")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(2)
+            .clamp(1, 8),
+    };
     let mut build = Command::new(&cmake);
     build
         .arg("--build")

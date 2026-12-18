@@ -4,6 +4,9 @@
 
 SHELL := /bin/bash
 CARGO ?= cargo
+# Compilers that run at once: every CPU by default (`make build JOBS=4` to change it). RocksDB takes
+# about 1 GB of RAM per compiler, so lower it on a machine with little memory.
+JOBS ?= $(shell nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)
 TARGET ?=
 
 .DEFAULT_GOAL := all
@@ -28,7 +31,7 @@ check-cargo:
 	}
 
 build: check-cargo
-	$(CARGO) build --release --locked --bins $(CARGO_TARGET)
+	XEPAY_ROCKSDB_JOBS=$(JOBS) $(CARGO) build --release --locked --bins -j $(JOBS) $(CARGO_TARGET)
 	@for bin in $(BINARIES); do \
 		cp "$(BIN_DIR)/$$bin" "./$$bin"; \
 	done
@@ -90,7 +93,7 @@ clean:
 help:
 	@echo "Available targets:"
 	@echo "  all        - build all binaries (default)"
-	@echo "  build      - build release binaries and copy them to the repository root"
+	@echo "  build      - build release binaries on every CPU (JOBS=N to change) and copy them to the repository root"
 	@echo "  test       - run all tests, including documentation tests"
 	@echo "  fmt        - format the source code"
 	@echo "  fmt-check  - check formatting without modifying files"
