@@ -43,7 +43,9 @@ fn main() {
     println!("cargo:rerun-if-env-changed=CXX");
     println!("cargo:rerun-if-env-changed=CC");
     println!("cargo:rerun-if-env-changed=CMAKE");
-    println!("cargo:rerun-if-env-changed=XEPAY_ROCKSDB_JOBS");
+    for var in ["XEPAY_ROCKSDB_JOBS", "XEPAY_ROCKSDB_FAST", "XEPAY_ROCKSDB_OPT", "XEPAY_NO_CCACHE"] {
+        println!("cargo:rerun-if-env-changed={}", var);
+    }
     println!("cargo:rerun-if-changed=db/src/rocksdb");
     build_rocksdb();
 }
@@ -67,61 +69,119 @@ fn build_rocksdb() {
         panic!("{} has no CMakeLists.txt: the RocksDB source is missing", source_dir.display());
     }
     let out = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR is set by cargo"));
-    let build_dir = out.join("rocksdb-build");
-    std::fs::create_dir_all(&build_dir).expect("create the RocksDB build directory in OUT_DIR");
-
     let cmake = env::var("CMAKE").ok().filter(|c| !c.is_empty()).unwrap_or_else(|| "cmake".to_string());
-
-    // Configure.
-    let mut configure = Command::new(&cmake);
-    configure.arg("-S").arg(&source_dir).arg("-B").arg(&build_dir).args(CMAKE_OPTIONS);
-    if let Some(cxx) = env::var("CXX").ok().filter(|v| !v.is_empty()) {
-        configure.arg(format!("-DCMAKE_CXX_COMPILER={}", cxx));
-    }
-    if let Some(cc) = env::var("CC").ok().filter(|v| !v.is_empty()) {
-        configure.arg(format!("-DCMAKE_C_COMPILER={}", cc));
-    }
-    run(configure, "configure RocksDB (is cmake 3.12 or newer installed? set CMAKE to its path)");
-
-    // Build the static library only. XEPAY_ROCKSDB_JOBS, when set, is the number of compilers that
-    // run at once, with no cap (`make build` sets it to the number of CPUs). Otherwise NUM_JOBS,
-    // which cargo sets, is used and capped at 8, because every RocksDB compiler process needs
-    // about a GB of RAM.
-    let explicit = env::var("XEPAY_ROCKSDB_JOBS")
-        .ok()
-        .and_then(|v| v.parse::<usize>().ok())
-        .filter(|n| *n >= 1);
-    let jobs = match explicit {
-        Some(n) => n.min(256),
-        None => env::var("NUM_JOBS")
-            .ok()
-            .and_then(|v| v.parse::<usize>().ok())
-            .unwrap_or(2)
-            .clamp(1, 8),
-    };
-    let mut build = Command::new(&cmake);
-    build
-        .arg("--build")
-        .arg(&build_dir)
-        .args(["--target", "rocksdb"])
-        .args(["--config", "Release"])
-        .arg("--parallel")
-        .arg(jobs.to_string());
+    let jobs = job_count();
     // Cargo shows nothing of a build script until it ends, so the output of the compilers goes to a
     // file that can be followed from another terminal:
     //   tail -f target/release/rocksdb-build.log      (target/debug/... for a debug build)
     let log = log_path();
-    run_logged(
-        build,
-        &log,
-        "build RocksDB (it needs a C++20 compiler: g++ 11 or newer, or clang++ 14 or newer)",
-    );
+    let _ = std::fs::write(&log, b"");
+
+    // The fast build first: unity (four source files in one compiler run, so that the many headers
+    // of RocksDB are read a quarter as often) at -O1 without warnings. It is about seven times
+    // quicker than the plain build. If it fails for any reason, the plain build is made instead.
+    let fast = env::var("XEPAY_ROCKSDB_FAST").map(|v| v != "0").unwrap_or(true);
+    let mut build_dir = out.join("rocksdb-build");
+    let mut built = false;
+    if fast {
+        let dir = out.join("rocksdb-build-fast");
+        match build_in(&cmake, &source_dir, &dir, true, jobs, &log) {
+            Ok(()) => {
+                build_dir = dir;
+                built = true;
+            }
+            Err(e) => {
+                println!("cargo:warning=the fast RocksDB build failed, the plain build is made instead: {}", e);
+                let _ = std::fs::remove_dir_all(&dir);
+            }
+        }
+    }
+    if !built {
+        if let Err(e) = build_in(&cmake, &source_dir, &build_dir, false, jobs, &log) {
+            panic!("{}", e);
+        }
+    }
 
     let library = build_dir.join("librocksdb.a");
     if !library.is_file() {
         panic!("RocksDB was built but {} does not exist", library.display());
     }
     emit_link(&build_dir, &target_os);
+}
+
+/// How many compilers run at once: XEPAY_ROCKSDB_JOBS, when set, with no cap (`make build` sets it to
+/// the number of CPUs); otherwise NUM_JOBS, which cargo sets, capped at 8.
+fn job_count() -> usize {
+    let explicit = env::var("XEPAY_ROCKSDB_JOBS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|n| *n >= 1);
+    match explicit {
+        Some(n) => n.min(256),
+        None => env::var("NUM_JOBS")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(2)
+            .clamp(1, 8),
+    }
+}
+
+/// Configure and build the static library in `build_dir`. `fast` is the unity build at -O1; the
+/// plain build is what CMake does by itself (-O3, one compiler run per file). Returns the error
+/// text (with the end of the log) instead of stopping, so that the caller can try the other one.
+fn build_in(
+    cmake: &str,
+    source_dir: &Path,
+    build_dir: &Path,
+    fast: bool,
+    jobs: usize,
+    log: &Path,
+) -> Result<(), String> {
+    std::fs::create_dir_all(build_dir).map_err(|e| format!("cannot create {}: {}", build_dir.display(), e))?;
+    let mut configure = Command::new(cmake);
+    configure.arg("-S").arg(source_dir).arg("-B").arg(build_dir).args(CMAKE_OPTIONS);
+    if fast {
+        let opt = env::var("XEPAY_ROCKSDB_OPT")
+            .ok()
+            .filter(|v| matches!(v.as_str(), "0" | "1" | "2" | "3" | "s"))
+            .unwrap_or_else(|| "1".to_string());
+        configure
+            .arg("-DCMAKE_UNITY_BUILD=ON")
+            .arg("-DCMAKE_UNITY_BUILD_BATCH_SIZE=4")
+            .arg("-DCMAKE_CXX_FLAGS=-w -pipe")
+            .arg("-DCMAKE_C_FLAGS=-w -pipe")
+            .arg(format!("-DCMAKE_CXX_FLAGS_RELEASE=-O{} -DNDEBUG", opt))
+            .arg(format!("-DCMAKE_C_FLAGS_RELEASE=-O{} -DNDEBUG", opt));
+    }
+    if let Some(cxx) = env::var("CXX").ok().filter(|v| !v.is_empty()) {
+        configure.arg(format!("-DCMAKE_CXX_COMPILER={}", cxx));
+    }
+    if let Some(cc) = env::var("CC").ok().filter(|v| !v.is_empty()) {
+        configure.arg(format!("-DCMAKE_C_COMPILER={}", cc));
+    }
+    if env::var_os("XEPAY_NO_CCACHE").is_none() && Command::new("ccache").arg("--version").output().is_ok() {
+        configure.arg("-DCMAKE_CXX_COMPILER_LAUNCHER=ccache").arg("-DCMAKE_C_COMPILER_LAUNCHER=ccache");
+    }
+    try_logged(configure, log, "configure RocksDB (is cmake 3.13 or newer installed? set CMAKE to its path)")?;
+
+    let mut build = Command::new(cmake);
+    build
+        .arg("--build")
+        .arg(build_dir)
+        .args(["--target", "rocksdb"])
+        .args(["--config", "Release"])
+        .arg("--parallel")
+        .arg(jobs.to_string());
+    try_logged(
+        build,
+        log,
+        "build RocksDB (it needs a C++20 compiler: g++ 11 or newer, or clang++ 14 or newer)",
+    )?;
+    if build_dir.join("librocksdb.a").is_file() {
+        Ok(())
+    } else {
+        Err(format!("RocksDB was built but {} does not exist", build_dir.join("librocksdb.a").display()))
+    }
 }
 
 /// `<target>/<profile>/rocksdb-build.log`, or a file in `OUT_DIR` when the layout is unexpected.
@@ -131,32 +191,25 @@ fn log_path() -> PathBuf {
     profile_dir.join("rocksdb-build.log")
 }
 
-/// Run `command` with its output in `log`; when it fails, the end of the log is in the message.
-fn run_logged(mut command: Command, log: &Path, what: &str) {
-    let file = std::fs::File::create(log)
-        .unwrap_or_else(|e| panic!("cannot create {}: {}", log.display(), e));
-    let err = file
-        .try_clone()
-        .unwrap_or_else(|e| panic!("cannot use {}: {}", log.display(), e));
+/// Run `command` with its output appended to `log`; when it fails, the end of the log is in the error.
+fn try_logged(mut command: Command, log: &Path, what: &str) -> Result<(), String> {
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log)
+        .map_err(|e| format!("cannot open {}: {}", log.display(), e))?;
+    let err = file.try_clone().map_err(|e| format!("cannot use {}: {}", log.display(), e))?;
     command.stdout(file).stderr(err);
     let status = command
         .status()
-        .unwrap_or_else(|e| panic!("cannot start the program to {}: {}", what, e));
-    if !status.success() {
-        let text = std::fs::read_to_string(log).unwrap_or_default();
-        let lines: Vec<&str> = text.lines().collect();
-        let tail = lines[lines.len().saturating_sub(40)..].join("\n");
-        panic!("failed to {}: {}\nthe end of {}:\n{}", what, status, log.display(), tail);
+        .map_err(|e| format!("cannot start the program to {}: {}", what, e))?;
+    if status.success() {
+        return Ok(());
     }
-}
-
-fn run(mut command: Command, what: &str) {
-    let status = command
-        .status()
-        .unwrap_or_else(|e| panic!("cannot start the program to {}: {}", what, e));
-    if !status.success() {
-        panic!("failed to {}: {}", what, status);
-    }
+    let text = std::fs::read_to_string(log).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().collect();
+    let tail = lines[lines.len().saturating_sub(40)..].join("\n");
+    Err(format!("failed to {}: {}\nthe end of {}:\n{}", what, status, log.display(), tail))
 }
 
 /// The path of the static C++ runtime of the C++ compiler, when it has one (`libstdc++.a`).

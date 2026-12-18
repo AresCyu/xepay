@@ -50,16 +50,53 @@ statically. No crate is added and no library has to be installed. Where the comp
 `libstdc++.so` at run time.
 
 What you need on the build machine: **CMake 3.13 or newer** and a **C++20 compiler** (g++ 11 or newer,
-or clang++ 14 or newer). The first build compiles about 760 C++ files: expect 20 to 60 minutes on two
-cores and about 1 GB of RAM per compiler process. `NUM_JOBS` (cargo sets it, `cargo build -j N`
-changes it) is the number of compilers that run at once, capped at 8. On a phone, use `-j 1` or `-j 2`.
+or clang++ 14 or newer).
+
+The build is **fast by default**: a *unity* build (CMake puts four source files into one compiler run,
+so the many headers of RocksDB are read a quarter as often), at `-O1`, without warnings. Measured with
+g++ 13 on two cores, that is **4 minutes** where the plain build (every file alone, `-O3`) takes about
+30. The static library has the same C API (1774 exported `rocksdb_*` functions) and passes
+`scripts/src/rocksdb-smoke.c`. If the fast build fails for any reason, `build.rs` prints a warning and
+makes the plain build instead. About 1 GB of RAM per compiler process.
+
+| Variable | Effect |
+|---|---|
+| `XEPAY_ROCKSDB_JOBS=N` | compilers that run at once, no cap (`make build` sets it to the CPU count; `JOBS=N` changes it) |
+| `XEPAY_ROCKSDB_OPT=0..3 or s` | optimisation level of the fast build (default `1`; `3` is what the plain build uses) |
+| `XEPAY_ROCKSDB_FAST=0` | the plain build (`-O3`, one run per file): slow, for a node that is meant to be as quick as it can |
+| `XEPAY_NO_CCACHE=1` | do not use `ccache`, which is used when it is installed |
+
+`-O1` costs some speed of the database code itself (reads and writes of the state), not of the
+Xephash proof of work or the signatures, which are Rust. Use `XEPAY_ROCKSDB_OPT=2` or
+`XEPAY_ROCKSDB_FAST=0` for a node where that matters.
+
+`NUM_JOBS` (cargo sets it, `cargo build -j N` changes it) is used, capped at 8, when
+`XEPAY_ROCKSDB_JOBS` is not set. On a phone, use `JOBS=2`. The result is cached in `target/`, so the
+next build only links. Every cargo profile (`dev` for `cargo clippy`, `release`) has its own cache and
+compiles RocksDB once.
+
+```
+cargo build --release
+cargo test --features skip-pow --release --test integration kv_test
+```
+
+`CXX`, `CC` and `CMAKE` select another compiler or CMake. Cross builds are refused (build on the
+target machine). Windows is not supported: the POSIX build of RocksDB is used, and the Windows
+packaging files do not build until a Windows build of RocksDB is added and tested.
+
+`scripts/src/check-rocksdb-build.sh [build-dir]` builds the library the same way without cargo (the
+plain build), runs `scripts/src/rocksdb-smoke.c` against the C API (open, batch, sync, iterate, lock
+error, plain file), then damages a table file and checks that the damage is reported.
+
+RocksDB is compiled with C++ exceptions on (its default). It does not throw across its C API, and
+an allocation failure inside it ends the process.
+
 `make build` prints the percentage, the time spent and a guess of the time left every few seconds
 (`scripts/src/build-progress.sh`). Plain cargo prints nothing while the build script runs. To see the progress, follow the log from another
 terminal: `tail -f target/release/rocksdb-build.log` (`target/debug/` for `cargo clippy`); the last line
 shows `[ NN%]`, and `ps aux | grep -c cc1plus` shows the compilers at work. If the percentage does not
 move for several minutes and `free -m` shows no free memory, lower `JOBS`.
-The result is cached in `target/`, so the next build only links. Every cargo profile (`dev` for
-`cargo clippy`, `release`) has its own cache and compiles RocksDB once.
+
 
 ```
 cargo build --release

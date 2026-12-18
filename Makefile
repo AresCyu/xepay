@@ -34,7 +34,7 @@ check-cargo:
 # prints its percentage, the time spent and a guess of the time left, from the log of build.rs.
 build: check-cargo
 	@log="$(BIN_DIR)/rocksdb-build.log"; rm -f "$$log"; \
-	scripts/src/build-progress.sh "$$log" & progress=$$!; \
+	bash scripts/src/build-progress.sh "$$log" & progress=$$!; \
 	XEPAY_ROCKSDB_JOBS=$(JOBS) $(CARGO) build --release --locked --bins -j $(JOBS) $(CARGO_TARGET); \
 	status=$$?; kill $$progress 2>/dev/null; wait $$progress 2>/dev/null; exit $$status
 	@for bin in $(BINARIES); do \
