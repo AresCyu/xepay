@@ -1,0 +1,34 @@
+.\" Copyright (c) 2026 Aldianokto
+.\" Distributed under the Apache License, see the accompanying
+.\" file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
+.TH XEPAY-GENESIS 1 "December 2026" "xepay 0.2.0" "XEPAY Manual"
+.SH NAME
+xepay\-genesis \- compute and print the genesis block of a network
+.SH SYNOPSIS
+.B xepay\-genesis
+[\fB\-testnet\fR | \fB\-regtest\fR]
+.SH DESCRIPTION
+.B xepay\-genesis
+builds the genesis block of a network from the consensus rules and prints its fields.
+It is a tool for developers and for people who want to check the genesis block of their node.
+It does not need a running node and does not touch the data directory.
+.PP
+The default network is the main network.
+.SH OPTIONS
+Every option also works with a double dash.
+.TP
+.B \-testnet
+Print the genesis block of the test network.
+.TP
+.B \-regtest
+Print the genesis block of the regression test network.
+.TP
+.BR \-h ", " \-\-help
+Print the usage and exit.
+.SH EXIT STATUS
+0 on success, 1 for an unknown option.
+.SH SEE ALSO
+.BR xepayd (1),
+.BR xepay (1)
+.SH AUTHOR
+Aldianokto and the XEPAY contributors. Licensed under the Apache License 2.0.

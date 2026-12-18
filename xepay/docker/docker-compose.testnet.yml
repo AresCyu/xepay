@@ -1,0 +1,31 @@
+# Copyright (c) 2026 Aldianokto
+# Distributed under the Apache License, see the accompanying
+# file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
+
+# Testnet node. Use it with the main file or alone:
+#
+#   docker compose -f docker/docker-compose.testnet.yml up -d --build
+#   docker compose -f docker/docker-compose.testnet.yml exec xepayd-testnet xepay -testnet getinfo
+#
+# The testnet data lives in its own volume, so it never mixes with mainnet data.
+# Written without being run; test it before you rely on it.
+
+services:
+  xepayd-testnet:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: xepay:latest
+    container_name: xepayd-testnet
+    restart: unless-stopped
+    stop_grace_period: 2m
+    command: ["-testnet", "-port=12255"]
+    ports:
+      - "12255:12255"
+    volumes:
+      - xepay-testnet-data:/data
+    environment:
+      XEPC_DATADIR: /data
+
+volumes:
+  xepay-testnet-data:

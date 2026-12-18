@@ -1,0 +1,104 @@
+.\" Copyright (c) 2026 Aldianokto
+.\" Distributed under the Apache License, see the accompanying
+.\" file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
+.TH XEPAY.CONF 5 "December 2026" "xepay 0.2.0" "XEPAY Manual"
+.SH NAME
+xepay.conf \- configuration file of the XEPAY node
+.SH DESCRIPTION
+.B xepay.conf
+is read by
+.BR xepayd (1)
+and by
+.BR xepay (1)
+when they start. It is a plain text file with one setting per line.
+.PP
+The file is in the data directory of the node. Another file can be chosen with
+.B \-conf=\fIfile\fR
+(a relative path is read from the data directory) or with the environment variable
+.BR XEPAY_CONF .
+A file that does not exist is not an error: the defaults are used.
+.SH FORMAT
+.IP \(bu 3
+One \fIkey\fR=\fIvalue\fR per line. Spaces around the key and the value are removed.
+Double quotes around the value are removed.
+.IP \(bu 3
+A line that starts with
+.B #
+is a comment. A line without
+.B =
+is ignored.
+.IP \(bu 3
+An unknown key is ignored without a message. Check the spelling.
+.IP \(bu 3
+The lines are applied from top to bottom. The key
+.B network
+sets the default ports again, so write it first.
+.IP \(bu 3
+A command line option such as
+.B \-rpcport=7554
+wins over the same key in the file.
+.IP \(bu 3
+.BR addnode " and " bootstrap
+can be repeated. For the other keys the last line wins.
+.SH KEYS
+.TP
+.B network
+.BR main " (default), " test " or " regtest .
+The command line options \fB\-testnet\fR and \fB\-regtest\fR do the same.
+.TP
+.B port
+P2P port: the port other nodes connect to. Defaults: 7555 (main), 12255 (test), 18444 (regtest).
+.TP
+.B listen
+P2P listen address (\fIip:port\fR). The default is 0.0.0.0 with the P2P port.
+The command line option \fB\-bind=\fR is the same key.
+.TP
+.B addnode
+Node to connect to at start (\fIhost[:port]\fR). Repeat the line for more nodes.
+.TP
+.B bootstrap
+Bootstrap node (\fIhost:port\fR) used instead of the DNS seeds. Repeat the line for more nodes.
+.TP
+.B rpcport
+RPC port. Defaults: 7554 (main), 12254 (test), 18443 (regtest).
+.TP
+.B rpcbind
+RPC address: \fIhost:port\fR, or an IP address that keeps the RPC port.
+The RPC must stay on the local machine (127.0.0.1). The node refuses to start with another address.
+.TP
+\fBrpcuser\fR, \fBrpcpassword\fR
+Login for the RPC interface. Without them the node uses the random cookie file
+.B .cookie
+in the data directory, which is the safer way. With them both logins work.
+Use a long random password and keep the file private (\fBchmod 600\fR).
+.TP
+.B rpcmaxconnections
+Number of RPC connections handled at the same time, from 1 to 1024. A value outside this range is ignored.
+.TP
+.B miningaddress
+Address that receives the block reward when the node mines.
+.TP
+.B protocolversion
+Version of the P2P protocol that the node announces. Leave it alone: a wrong value cuts the node off from the network.
+.SH EXAMPLE
+.PP
+.RS
+.nf
+# xepay.conf
+network=main
+addnode=203.0.113.10:7555
+rpcmaxconnections=16
+.fi
+.RE
+.SH FILES
+.TP
+.I ~/.xepay/xepay.conf
+Default place on Linux and other Unix systems.
+.TP
+.I contrib/xepay.conf.example
+A commented example in the source tree.
+.SH SEE ALSO
+.BR xepayd (1),
+.BR xepay (1)
+.SH AUTHOR
+Aldianokto and the XEPAY contributors. Licensed under the Apache License 2.0.

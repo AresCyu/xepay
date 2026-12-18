@@ -1,0 +1,61 @@
+# bash completion for xepayd (the XEPAY node)
+#
+# Copyright (c) 2026 Aldianokto
+# Distributed under the Apache License, see the accompanying
+# file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
+#
+# Install (one of):
+#   cp xepayd /usr/share/bash-completion/completions/xepayd
+#   cp xepayd ~/.local/share/bash-completion/completions/xepayd
+#   source /path/to/xepayd
+#
+# It works without the bash-completion package.
+
+_xepayd_flags="-testnet -regtest -daemon -printtoconsole -reindex -version -help"
+
+# Options that take a value. They end with "=" so that no space is added after them.
+_xepayd_value_options="-datadir= -conf= -pid= -rpcport= -rpcbind= -rpcuser= -rpcpassword= \
+-rpcmaxconnections= -port= -bind= -listen= -addnode= -bootstrap= -miningaddress="
+
+_xepayd() {
+    local cur prev
+    COMPREPLY=()
+    cur="${COMP_WORDS[COMP_CWORD]}"
+
+    # Bash splits "-datadir=/tmp" into "-datadir", "=" and "/tmp"; join them again.
+    if [[ "$cur" == "=" ]]; then
+        cur=""
+        prev="${COMP_WORDS[COMP_CWORD-1]}="
+    elif [[ $COMP_CWORD -ge 2 && "${COMP_WORDS[COMP_CWORD-1]}" == "=" ]]; then
+        prev="${COMP_WORDS[COMP_CWORD-2]}="
+    else
+        prev="${COMP_WORDS[COMP_CWORD-1]}"
+    fi
+
+    local IFS=$'\n'
+    case "$prev" in
+        -datadir=|--datadir=)
+            COMPREPLY=( $(compgen -d -- "$cur") )
+            return 0
+            ;;
+        -conf=|--conf=|-pid=|--pid=)
+            COMPREPLY=( $(compgen -f -- "$cur") )
+            return 0
+            ;;
+        -*=)
+            return 0
+            ;;
+    esac
+    unset IFS
+
+    # xepayd takes only options.
+    if [[ "$cur" == -* || -z "$cur" ]]; then
+        COMPREPLY=( $(compgen -W "$_xepayd_flags $_xepayd_value_options" -- "$cur") )
+        if [[ ${#COMPREPLY[@]} -eq 1 && "${COMPREPLY[0]}" == *= ]]; then
+            type compopt >/dev/null 2>&1 && compopt -o nospace 2>/dev/null
+        fi
+    fi
+    return 0
+}
+
+complete -F _xepayd xepayd

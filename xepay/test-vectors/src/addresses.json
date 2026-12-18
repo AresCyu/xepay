@@ -1,0 +1,236 @@
+{
+  "description": "Addresses are made from a 20-byte hash. Legacy = Base58Check(prefix || hash20) with a 4-byte double SHA3-256 checksum. Bech32 = BIP-173 with witness version 0 and the 20-byte hash as program (lowercase only).",
+  "valid": [
+    {
+      "hash20": "0000000000000000000000000000000000000000",
+      "networks": {
+        "main": {
+          "legacy": "XBMEr9McFXkiLWTVqTyuNQR1CqKkPVNuGF",
+          "bech32": "xepay1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq235kju"
+        },
+        "test": {
+          "legacy": "mfWxJ45yp2SFn7UciZyNpvDKrzbi1ghFJe",
+          "bech32": "xtes1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq3gcatj"
+        },
+        "regtest": {
+          "legacy": "mfWxJ45yp2SFn7UciZyNpvDKrzbi1ghFJe",
+          "bech32": "xreg1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqyra2n9"
+        }
+      }
+    },
+    {
+      "hash20": "ffffffffffffffffffffffffffffffffffffffff",
+      "networks": {
+        "main": {
+          "legacy": "XagqqFetxiDb9wbartKDrXgnqLagxgTmRF",
+          "bech32": "xepay1qllllllllllllllllllllllllllllllllxq4e4k"
+        },
+        "test": {
+          "legacy": "n4rZHAPGXCu8bYchjzJhK3V7VVreWyeh7M",
+          "bech32": "xtes1qllllllllllllllllllllllllllllllllaeejvc"
+        },
+        "regtest": {
+          "legacy": "n4rZHAPGXCu8bYchjzJhK3V7VVreWyeh7M",
+          "bech32": "xreg1qllllllllllllllllllllllllllllllllgju950"
+        }
+      }
+    },
+    {
+      "hash20": "0102030405060708090a0b0c0d0e0f1011121314",
+      "networks": {
+        "main": {
+          "legacy": "XBSZw7mydzfL3x926kpTKBZNJCyYbUgRaf",
+          "bech32": "xepay1qqypqxpq9qcrsszg2pvxq6rs0zqg3yyc5xschna"
+        },
+        "test": {
+          "legacy": "mfcHP2WMCVLsVZA8yrovmhMgxNFWEYW2g4",
+          "bech32": "xtes1qqypqxpq9qcrsszg2pvxq6rs0zqg3yyc5af5u2n"
+        },
+        "regtest": {
+          "legacy": "mfcHP2WMCVLsVZA8yrovmhMgxNFWEYW2g4",
+          "bech32": "xreg1qqypqxpq9qcrsszg2pvxq6rs0zqg3yyc5gz3tjy"
+        }
+      }
+    },
+    {
+      "hash20": "1b9ffbb134d5ffe4f1142e4d98a5e00b954368a5",
+      "networks": {
+        "main": {
+          "legacy": "XDsJk9et2mQNTd4uxNuxYWjpgJrsz4og98",
+          "bech32": "xepay1qrw0lhvf56hl7fug59exe3f0qpw25x699n3q3kf"
+        },
+        "test": {
+          "legacy": "mi32C4PFbG5uuE62qUuS12Y9LU8qca1x7H",
+          "bech32": "xtes1qrw0lhvf56hl7fug59exe3f0qpw25x699ggv608"
+        },
+        "regtest": {
+          "legacy": "mi32C4PFbG5uuE62qUuS12Y9LU8qca1x7H",
+          "bech32": "xreg1qrw0lhvf56hl7fug59exe3f0qpw25x699arfdhs"
+        }
+      }
+    },
+    {
+      "hash20": "b67c5bf1fbe24238c2cf74978d24c315acd6551f",
+      "networks": {
+        "main": {
+          "legacy": "XTz8ogdFQKQC9DHd5Md949PDFG129t6CDb",
+          "bech32": "xepay1qke79hu0mufpr3sk0wjtc6fxrzkkdv4gl20s8tp"
+        },
+        "test": {
+          "legacy": "mx9rFbMcxp5japJjxTccWfBXuRGypUrBrZ",
+          "bech32": "xtes1qke79hu0mufpr3sk0wjtc6fxrzkkdv4gl3kuvj0"
+        },
+        "regtest": {
+          "legacy": "mx9rFbMcxp5japJjxTccWfBXuRGypUrBrZ",
+          "bech32": "xreg1qke79hu0mufpr3sk0wjtc6fxrzkkdv4glyaem2c"
+        }
+      }
+    },
+    {
+      "hash20": "616ed5d114f5771c3ea3465b07b57dba7113c65b",
+      "networks": {
+        "main": {
+          "legacy": "XLERAidiSv6g6rMFpgaG6X7h9VLGPecUnG",
+          "bech32": "xepay1qv9hdt5g574m3c04rgeds0dtahfc383jm7ktnrv"
+        },
+        "test": {
+          "legacy": "mpQ8cdN61QnDYTNNhnZjZ2v1oecE15LZww",
+          "bech32": "xtes1qv9hdt5g574m3c04rgeds0dtahfc383jm908c6z"
+        },
+        "regtest": {
+          "legacy": "mpQ8cdN61QnDYTNNhnZjZ2v1oecE15LZww",
+          "bech32": "xreg1qv9hdt5g574m3c04rgeds0dtahfc383jmsyz0z4"
+        }
+      }
+    },
+    {
+      "hash20": "587412151478c484b9af668640b56193881c4c05",
+      "networks": {
+        "main": {
+          "legacy": "XKQwMkk4QxocUkHo3PArBv86GRJqQ3MNdR",
+          "bech32": "xepay1qtp6py9g50rzgfwd0v6rypdtpjwypcnq99llpw4"
+        },
+        "test": {
+          "legacy": "moaeofURyTV9vMJuvVAKeRvQvaanvWyDzU",
+          "bech32": "xtes1qtp6py9g50rzgfwd0v6rypdtpjwypcnq97xn2hm"
+        },
+        "regtest": {
+          "legacy": "moaeofURyTV9vMJuvVAKeRvQvaanvWyDzU",
+          "bech32": "xreg1qtp6py9g50rzgfwd0v6rypdtpjwypcnq9tdka0v"
+        }
+      }
+    }
+  ],
+  "base58_invalid": [
+    {
+      "address": "XBSZw1mydzfL3x926kpTKBZNJCyYbUgRaf",
+      "reason": "one character changed: the checksum no longer matches"
+    },
+    {
+      "address": "XBSZw7mydzfL3x926kpTKBZNJCyYbUgRa",
+      "reason": "last character removed"
+    },
+    {
+      "address": "XBSZw7mydzfL3x926kpTKBZNJCyYbUgRaf1",
+      "reason": "character appended"
+    },
+    {
+      "address": "XBSZw70ydzfL3x926kpTKBZNJCyYbUgRaf",
+      "reason": "'0' is not in the Base58 alphabet"
+    },
+    {
+      "address": "XBSZw7OydzfL3x926kpTKBZNJCyYbUgRaf",
+      "reason": "'O' is not in the Base58 alphabet"
+    },
+    {
+      "address": "XBSZw7IydzfL3x926kpTKBZNJCyYbUgRaf",
+      "reason": "'I' is not in the Base58 alphabet"
+    },
+    {
+      "address": "XBSZw7lydzfL3x926kpTKBZNJCyYbUgRaf",
+      "reason": "'l' is not in the Base58 alphabet"
+    },
+    {
+      "address": "",
+      "reason": "empty"
+    },
+    {
+      "address": "1",
+      "reason": "too short"
+    }
+  ],
+  "base58_other_network": {
+    "address": "mfcHP2WMCVLsVZA8yrovmhMgxNFWEYW2g4",
+    "decodes_to_prefix": "6f",
+    "refused_on": "main",
+    "reason": "valid Base58Check, but the prefix belongs to the test network"
+  },
+  "base58_wrong_length": {
+    "address": "7qatR3SbaksppLk3y8fPjBYoWj8qonsFh",
+    "reason": "valid Base58Check with a 19-byte hash: refused, a hash is 20 bytes"
+  },
+  "bech32_invalid": [
+    {
+      "address": "XEPAY1QQYPQXPQ9QCRSSZG2PVXQ6RS0ZQG3YYC5XSCHNA",
+      "reason": "uppercase: only the lowercase form is accepted"
+    },
+    {
+      "address": "xepay1qqYpqxpq9qcrsszg2pvxq6rs0zqg3yyc5xschna",
+      "reason": "mixed case"
+    },
+    {
+      "address": "xepay1qqypqxpq9qcrsszg2pvxq6rs0zqg3yyc5xschnq",
+      "reason": "last character changed: bad checksum"
+    },
+    {
+      "address": "xepay1qqqpqxpq9qcrsszg2pvxq6rs0zqg3yyc5xschna",
+      "reason": "a data character changed: bad checksum"
+    },
+    {
+      "address": "xepay1qqypqxpq9qcrsszg2pvxq6rs0zqg3yyc5xschn",
+      "reason": "last character removed"
+    },
+    {
+      "address": "xepay1bqypqxpq9qcrsszg2pvxq6rs0zqg3yyc5xschna",
+      "reason": "'b' is not in the Bech32 alphabet"
+    },
+    {
+      "address": "xepay1oqypqxpq9qcrsszg2pvxq6rs0zqg3yyc5xschna",
+      "reason": "'o' is not in the Bech32 alphabet"
+    },
+    {
+      "address": "xepayqqypqxpq9qcrsszg2pvxq6rs0zqg3yyc5xschna",
+      "reason": "no separator '1'"
+    },
+    {
+      "address": "1qqypqxpq9qcrsszg2pvxq6rs0zqg3yyc5xschna",
+      "reason": "empty human readable part"
+    },
+    {
+      "address": "",
+      "reason": "empty"
+    },
+    {
+      "address": "xepay1",
+      "reason": "no data part"
+    },
+    {
+      "address": "xepay1qqypqxpq9qcrsszg2pvxq6rs0zqg3yyc5xschnaqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "reason": "longer than 90 characters"
+    },
+    {
+      "address": "xepay1qqyp\u007fxpq9qcrsszg2pvxq6rs0zqg3yyc5xschna",
+      "reason": "a control character"
+    },
+    {
+      "address": "xepay1pqypqxpq9qcrsszg2pvxq6rs0zqg3yyc5dw0u7k",
+      "reason": "witness version 1 (valid checksum, but only version 0 is used)"
+    }
+  ],
+  "bech32_other_network": {
+    "address": "xtes1qqypqxpq9qcrsszg2pvxq6rs0zqg3yyc5af5u2n",
+    "hrp": "xtes",
+    "refused_on": "main",
+    "reason": "valid Bech32, but the human readable part belongs to the test network"
+  }
+}

@@ -1,0 +1,50 @@
+# systemd unit for the XEPAY CHAIN node.
+#
+# Install (as root):
+#   useradd --system --create-home --home-dir /var/lib/xepay --shell /usr/sbin/nologin xepay
+#   install -m 0755 xepayd xepay /usr/local/bin/
+#   cp contrib/systemd/xepayd.service /etc/systemd/system/
+#   systemctl daemon-reload
+#   systemctl enable --now xepayd
+#
+# Look at the log:      journalctl -u xepayd -f
+# Ask the node:         sudo -u xepay xepay -datadir=/var/lib/xepay getinfo
+# Stop it cleanly:      systemctl stop xepayd   (systemd sends SIGTERM, the node shuts down and flushes its state)
+#
+# The node runs in the foreground (no -daemon): systemd supervises it and the log goes to the journal.
+# To run testnet, add -testnet to ExecStart and use a different data directory.
+
+[Unit]
+Description=XEPAY CHAIN node
+Documentation=https://github.com/xepay-project/xepay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=xepay
+Group=xepay
+ExecStart=/usr/local/bin/xepayd -datadir=/var/lib/xepay
+Restart=on-failure
+RestartSec=10
+# Give the node time to finish writing its state before systemd kills it.
+TimeoutStopSec=120
+
+# Hardening: the node only needs its own data directory and the network.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/xepay
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

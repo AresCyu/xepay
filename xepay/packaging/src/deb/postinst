@@ -1,0 +1,19 @@
+#!/bin/sh
+# Copyright (c) 2026 Aldianokto
+# Distributed under the Apache License, see the accompanying
+# file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
+set -e
+
+if [ "$1" = "configure" ]; then
+    if ! getent passwd xepay >/dev/null; then
+        adduser --system --group --home /var/lib/xepay --no-create-home --shell /usr/sbin/nologin xepay
+    fi
+    mkdir -p /var/lib/xepay
+    chown xepay:xepay /var/lib/xepay
+    chmod 0700 /var/lib/xepay
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload || true
+    fi
+    echo "XEPAY CHAIN installed. Start the node with: systemctl enable --now xepayd"
+fi
+exit 0

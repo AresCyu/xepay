@@ -1,0 +1,40 @@
+# XEPAY CHAIN node configuration (example)
+#
+# Copy this file to "xepay.conf" in the data directory of the node:
+#   Linux / Unix : ~/.xepay/xepay.conf
+#   macOS        : ~/Library/Application Support/Xepay/xepay.conf
+#   Windows      : %APPDATA%\Xepay\xepay.conf
+# or point to another file with  xepayd -conf=<file>  (a relative path is read from the data directory).
+#
+# One "key=value" per line. Lines that start with "#" are comments.
+# A command line option such as -rpcport=7554 overrides the same key in this file.
+# Unknown keys are ignored, so check the spelling.
+
+# --- Network ---------------------------------------------------------------
+# main (default), test or regtest. The flags -testnet and -regtest do the same.
+#network=main
+
+# --- Peer-to-peer ----------------------------------------------------------
+# Port other nodes connect to (mainnet 7555, testnet 12255, regtest 18444).
+#port=7555
+# Address to listen on. 0.0.0.0 accepts connections from everywhere.
+#listen=0.0.0.0:7555
+# Nodes to connect to at start. Repeat the line for more than one.
+#addnode=203.0.113.10:7555
+#bootstrap=198.51.100.20:7555
+
+# --- RPC (the interface used by the "xepay" command) ------------------------
+# The RPC listens on 127.0.0.1 by default. Keep it that way. Never expose it to the
+# internet: whoever can reach it and log in can spend the coins of an unlocked wallet.
+#rpcport=7554
+#rpcbind=127.0.0.1
+# Without rpcuser and rpcpassword the node uses a random cookie file (.cookie) in the data directory.
+# If you set a password, make it long and random, and keep this file private (chmod 600).
+#rpcuser=xepayrpc
+#rpcpassword=CHANGE_ME_TO_A_LONG_RANDOM_PASSWORD
+# Number of RPC connections handled at the same time.
+#rpcmaxconnections=16
+
+# --- Mining ----------------------------------------------------------------
+# Address that receives the block reward when you mine with this node.
+#miningaddress=
