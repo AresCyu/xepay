@@ -7,16 +7,9 @@
 
 #include <gtest/gtest.h>
 
-#include <algorithm>
-#include <cassert>
-#include <cstring>
 #include <functional>
-#include <memory>
-#include <string>
 
 #include "rocksdb/advanced_cache.h"
-#include "rocksdb/cache.h"
-#include "rocksdb/rocksdb_namespace.h"
 
 namespace ROCKSDB_NAMESPACE {
 namespace secondary_cache_test_util {
@@ -65,7 +58,7 @@ class WithCacheType : public TestCreateContext {
 
   std::shared_ptr<Cache> NewCache(
       size_t capacity,
-      const std::function<void(ShardedCacheOptions&)>& modify_opts_fn = {}) {
+      std::function<void(ShardedCacheOptions&)> modify_opts_fn = {}) {
     const auto& type = Type();
     if (type == kLRU) {
       LRUCacheOptions lru_opts;

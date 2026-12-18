@@ -4,12 +4,7 @@
 //  (found in the LICENSE.Apache file in the root directory).
 //
 #pragma once
-
-#include <atomic>
-#include <cstdint>
-
 #include "db/version_edit.h"
-#include "rocksdb/rocksdb_namespace.h"
 #include "test_util/sync_point.h"
 #include "util/random.h"
 

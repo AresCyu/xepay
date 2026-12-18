@@ -9,7 +9,6 @@
 #pragma once
 
 #include <atomic>
-#include <cstdint>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -51,9 +50,9 @@ class Configurable {
     // Pointer to the object being registered, relative to `this` so that
     // RegisteredOptions are copyable from one Configurable to another of the
     // same type, assuming the option is a member of `this`.
-    intptr_t opt_offset = 0;
+    intptr_t opt_offset;
     // The map of options being registered
-    const std::unordered_map<std::string, OptionTypeInfo>* type_map = nullptr;
+    const std::unordered_map<std::string, OptionTypeInfo>* type_map;
   };
 
  public:

@@ -4,25 +4,15 @@
 //  (found in the LICENSE.Apache file in the root directory).
 //
 
-#include <cstdio>
-#include <cstdlib>
-#include <functional>
-#include <memory>
-#include <string>
-#include <vector>
-
 #include "db/db_impl/db_impl.h"
-#include "gtest/gtest.h"
+#include "db/version_set.h"
 #include "rocksdb/db.h"
-#include "rocksdb/ldb_tool.h"
-#include "rocksdb/options.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/status.h"
 #include "rocksdb/utilities/ldb_cmd.h"
-#include "rocksdb/utilities/ldb_cmd_execute_result.h"
 #include "test_util/testharness.h"
+#include "test_util/testutil.h"
 #include "tools/ldb_cmd_impl.h"
 #include "util/cast_util.h"
+#include "util/string_util.h"
 
 namespace ROCKSDB_NAMESPACE {
 
@@ -112,7 +102,7 @@ bool ReduceLevelTest::ReduceLevels(int target_level) {
   return is_succeed;
 }
 
-TEST_F(ReduceLevelTest, LastLevel) {
+TEST_F(ReduceLevelTest, Last_Level) {
   ASSERT_OK(OpenDB(true, 4));
   ASSERT_OK(Put("aaaa", "11111"));
   ASSERT_OK(Flush());
@@ -131,7 +121,7 @@ TEST_F(ReduceLevelTest, LastLevel) {
   CloseDB();
 }
 
-TEST_F(ReduceLevelTest, TopLevel) {
+TEST_F(ReduceLevelTest, Top_Level) {
   ASSERT_OK(OpenDB(true, 5));
   ASSERT_OK(Put("aaaa", "11111"));
   ASSERT_OK(Flush());
@@ -151,7 +141,7 @@ TEST_F(ReduceLevelTest, TopLevel) {
   CloseDB();
 }
 
-TEST_F(ReduceLevelTest, AllLevels) {
+TEST_F(ReduceLevelTest, All_Levels) {
   ASSERT_OK(OpenDB(true, 5));
   ASSERT_OK(Put("a", "a11111"));
   ASSERT_OK(Flush());

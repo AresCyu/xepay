@@ -4,26 +4,14 @@
 //  (found in the LICENSE.Apache file in the root directory).
 
 #include <atomic>
-#include <cstddef>
-#include <cstdint>
 #include <memory>
 #include <string>
-#include <unordered_map>
-#include <unordered_set>
 #include <utility>
-#include <vector>
 
 #include "db/db_impl/db_impl.h"
 #include "db/db_test_util.h"
-#include "file/filename.h"
-#include "rocksdb/db.h"
-#include "rocksdb/env.h"
-#include "rocksdb/file_system.h"
-#include "rocksdb/io_status.h"
 #include "rocksdb/options.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/types.h"
-#include "test_util/sync_point.h"
+#include "rocksdb/table.h"
 #include "test_util/testharness.h"
 #include "util/cast_util.h"
 
@@ -48,9 +36,8 @@ bool IsOptionsFile(const std::string& fname) {
 
 class FailOptionsDirFsyncFileSystem : public FileSystemWrapper {
  public:
-  explicit FailOptionsDirFsyncFileSystem(
-      const std::shared_ptr<FileSystem>& target)
-      : FileSystemWrapper(target) {}
+  explicit FailOptionsDirFsyncFileSystem(std::shared_ptr<FileSystem> target)
+      : FileSystemWrapper(std::move(target)) {}
 
   static const char* kClassName() { return "FailOptionsDirFsyncFileSystem"; }
   const char* Name() const override { return kClassName(); }

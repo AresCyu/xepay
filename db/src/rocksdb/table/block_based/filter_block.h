@@ -13,20 +13,16 @@
 
 #pragma once
 
-#include <climits>
-#include <cstddef>
-#include <cstdint>
+#include <stddef.h>
+#include <stdint.h>
+
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "file/file_prefetch_buffer.h"
-#include "rocksdb/comparator.h"
 #include "rocksdb/options.h"
-#include "rocksdb/rocksdb_namespace.h"
 #include "rocksdb/slice.h"
 #include "rocksdb/slice_transform.h"
-#include "rocksdb/status.h"
 #include "rocksdb/table.h"
 #include "table/format.h"
 #include "table/multiget_context.h"

@@ -79,10 +79,10 @@ class SemiStructuredUniqueIdGen {
   uint64_t GetBaseUpper() const { return base_upper_; }
 
  private:
-  uint64_t base_upper_ = 0;
-  uint64_t base_lower_ = 0;
+  uint64_t base_upper_;
+  uint64_t base_lower_;
   std::atomic<uint64_t> counter_;
-  int64_t saved_process_id_ = 0;
+  int64_t saved_process_id_;
 };
 
 // A unique id generator that should provide reasonable security against

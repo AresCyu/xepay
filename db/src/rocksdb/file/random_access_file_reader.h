@@ -8,30 +8,17 @@
 // found in the LICENSE file. See the AUTHORS file for names of contributors.
 
 #pragma once
-#include <algorithm>
 #include <atomic>
-#include <cstddef>
-#include <cstdint>
 #include <functional>
-#include <memory>
 #include <sstream>
 #include <string>
-#include <utility>
-#include <vector>
 
 #include "env/file_system_tracer.h"
 #include "port/port.h"
 #include "rocksdb/file_system.h"
-#include "rocksdb/io_status.h"
 #include "rocksdb/listener.h"
 #include "rocksdb/options.h"
 #include "rocksdb/rate_limiter.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
-#include "rocksdb/statistics.h"
-#include "rocksdb/status.h"
-#include "rocksdb/types.h"
-#include "trace_replay/io_tracer.h"
 #include "util/aligned_buffer.h"
 #include "util/coro_utils.h"
 
@@ -102,10 +89,6 @@ class RandomAccessFileReader final : public FSRandomAccessFile {
 
   bool ShouldNotifyListeners() const { return !listeners_.empty(); }
 
-  // Charges `bytes` of reads to the rate limiter at
-  // opts.rate_limiter_priority. No-op without a rate limiter or with IO_TOTAL.
-  void ChargeRateLimiterForRead(const IOOptions& opts, size_t bytes) const;
-
   FileSystem* file_system_;
   FSRandomAccessFilePtr file_;
   std::string file_name_;
@@ -121,7 +104,7 @@ class RandomAccessFileReader final : public FSRandomAccessFile {
   struct ReadAsyncInfo {
     ReadAsyncInfo(std::function<void(FSReadRequest&, void*)> cb, void* cb_arg,
                   uint64_t start_time)
-        : cb_(std::move(cb)),
+        : cb_(cb),
           cb_arg_(cb_arg),
           start_time_(start_time),
           user_scratch_(nullptr),
@@ -164,7 +147,7 @@ class RandomAccessFileReader final : public FSRandomAccessFile {
       bool is_last_level = false, FileSystem* file_system = nullptr)
       : file_system_(file_system),
         file_(std::move(raf), io_tracer, _file_name),
-        file_name_(_file_name),
+        file_name_(std::move(_file_name)),
         clock_(clock),
         stats_(stats),
         hist_type_(hist_type),

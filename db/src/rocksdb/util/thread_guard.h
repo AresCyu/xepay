@@ -5,8 +5,6 @@
 
 #pragma once
 
-#include <utility>
-
 #include "port/port.h"
 #include "rocksdb/rocksdb_namespace.h"
 

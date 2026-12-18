@@ -10,21 +10,10 @@
 
 #include "db/compaction/compaction_outputs.h"
 
-#include <algorithm>
-#include <cinttypes>
-#include <cstring>
+#include <inttypes.h>
 
 #include "db/builder.h"
-#include "db/range_tombstone_fragmenter.h"
-#include "db/version_set.h"
 #include "logging/logging.h"
-#include "options/cf_options.h"
-#include "rocksdb/advanced_options.h"
-#include "rocksdb/env.h"
-#include "rocksdb/file_system.h"
-#include "rocksdb/options.h"
-#include "rocksdb/table_reader_caller.h"
-#include "util/stop_watch.h"
 
 namespace ROCKSDB_NAMESPACE {
 
@@ -246,32 +235,6 @@ uint64_t CompactionOutputs::GetCurrentKeyGrandparentOverlappedBytes(
   return overlapped_bytes;
 }
 
-bool CompactionOutputs::PartitionerRequiresCut(
-    const CompactionIterator& c_iter) const {
-  assert(HasBuilder());
-  if (!partitioner_) {
-    return false;
-  }
-  if (partitioner_prefix_valid_) {
-    // Fast path: no per-key copy or virtual call. A partition is requested at
-    // the first key that no longer shares the established prefix. An empty
-    // prefix means no further partitions (every key "starts with" it).
-    return UNLIKELY(!c_iter.user_key().starts_with(partitioner_prefix_));
-  }
-  // Slow path: per-key callback (and copy elsewhere)
-  return UNLIKELY(partitioner_->ShouldPartition(PartitionerRequest(
-                      last_key_for_partitioner_, c_iter.user_key(),
-                      current_output_file_size_)) == kRequired);
-}
-
-bool CompactionOutputs::LargestUserKeyEquals(const Slice& user_key) {
-  const InternalKey& largest = current_output().meta.largest;
-  return largest.size() > 0 &&
-         compaction_->column_family_data()
-             ->user_comparator()
-             ->EqualWithoutTimestamp(largest.user_key(), user_key);
-}
-
 bool CompactionOutputs::ShouldStopBefore(const CompactionIterator& c_iter) {
   assert(c_iter.Valid());
   const Slice& internal_key = c_iter.key();
@@ -307,8 +270,22 @@ bool CompactionOutputs::ShouldStopBefore(const CompactionIterator& c_iter) {
     return true;
   }
 
-  if (PartitionerRequiresCut(c_iter)) {
-    return true;
+  if (partitioner_) {
+    if (partitioner_prefix_valid_) {
+      // Fast path: no per-key copy or virtual call. A partition is requested at
+      // the first key that no longer shares the established prefix. An empty
+      // prefix means no further partitions (every key "starts with" it).
+      if (UNLIKELY(!c_iter.user_key().starts_with(partitioner_prefix_))) {
+        return true;
+      }
+    } else {
+      // Slow path: per-key callback (and copy elsewhere)
+      if (UNLIKELY(partitioner_->ShouldPartition(PartitionerRequest(
+                       last_key_for_partitioner_, c_iter.user_key(),
+                       current_output_file_size_)) == kRequired)) {
+        return true;
+      }
+    }
   }
 
   // files output to Level 0 won't be split
@@ -418,55 +395,37 @@ void CompactionOutputs::PrepareNewOutputForFirstKey(
 }
 
 Status CompactionOutputs::AddToOutput(
-    CompactionIterator& c_iter, const CompactionFileOpenFunc& open_file_func,
+    const CompactionIterator& c_iter,
+    const CompactionFileOpenFunc& open_file_func,
     const CompactionFileCloseFunc& close_file_func,
     const ParsedInternalKey& prev_iter_output_internal_key) {
   Status s;
   bool is_range_del = c_iter.IsDeleteRangeSentinelKey();
-  bool cut_before;
   if (is_range_del && compaction_->bottommost_level()) {
-    // At the bottommost level, a range tombstone is not by itself a reason to
-    // cut: there are no grandparents to limit overlap with, and the tombstone
-    // might be dropped. However, a boundary required by the SstPartitioner
-    // must still be honored; otherwise AddRangeDels() would extend the
-    // current file across it. No boundary can fall inside one user key, and
-    // a point key there may have its seqno zeroed, so that it sorts after a
-    // tombstone starting at the same user key.
-    if (!HasBuilder() || LargestUserKeyEquals(c_iter.user_key()) ||
-        !PartitionerRequiresCut(c_iter)) {
-      return s;
-    }
-    cut_before = true;
-  } else {
-    cut_before = ShouldStopBefore(c_iter) && HasBuilder();
+    // We don't consider range tombstone for bottommost level since:
+    // 1. there is no grandparent and hence no overlap to consider
+    // 2. range tombstone may be dropped at bottommost level.
+    return s;
   }
-  if (cut_before) {
-    const Slice next_table_min_key = c_iter.key();
+  const Slice& key = c_iter.key();
+  if (ShouldStopBefore(c_iter) && HasBuilder()) {
     s = close_file_func(c_iter.InputStatus(), prev_iter_output_internal_key,
-                        next_table_min_key, &c_iter,
-                        /*post_prepare_retry=*/false, *this);
+                        key, &c_iter, *this);
     if (!s.ok()) {
       return s;
     }
     // reset grandparent information
     grandparent_boundary_switched_num_ = 0;
     grandparent_overlapped_bytes_ =
-        GetCurrentKeyGrandparentOverlappedBytes(next_table_min_key);
+        GetCurrentKeyGrandparentOverlappedBytes(key);
     if (UNLIKELY(is_range_del)) {
       // lower bound for this new output file, this is needed as the lower bound
       // does not come from the smallest point key in this case.
-      range_tombstone_lower_bound_.DecodeFrom(next_table_min_key);
+      range_tombstone_lower_bound_.DecodeFrom(key);
     } else {
       range_tombstone_lower_bound_.Clear();
     }
   }
-
-  c_iter.PrepareOutputIfNeeded();
-  if (!c_iter.status().ok() || !c_iter.Valid()) {
-    s = c_iter.status();
-    return s;
-  }
-  const Slice& key = c_iter.key();
 
   // Open output file if necessary
   if (!HasBuilder()) {
@@ -498,7 +457,7 @@ Status CompactionOutputs::AddToOutput(
     }
 
     TableBuilderAddContext add_context;
-    const TableBuilderAddResult add_result =
+    TableBuilderAddResult add_result =
         builder_->TryAdd(key, value, &add_context);
 
     if (add_result == TableBuilderAddResult::kError) {
@@ -520,10 +479,6 @@ Status CompactionOutputs::AddToOutput(
     if (!s.ok()) {
       return s;
     }
-    const char* const new_table_reason =
-        add_context.new_table_reason == TableBuilderNewTableReason::kNone
-            ? "Unspecified"
-            : TableBuilderNewTableReasonToString(add_context.new_table_reason);
     const Compaction* compaction = compaction_;
     if (compaction == nullptr) {
       return Status::Corruption("Compaction output is missing compaction");
@@ -540,8 +495,9 @@ Status CompactionOutputs::AddToOutput(
     if (compaction->output_level() == 0) {
       const std::string detail =
           "cf: " + cfd->GetName() + ", file_number: " +
-          std::to_string(current_output().meta.fd.GetNumber()) +
-          ", reason: " + new_table_reason + ", key: " + key_for_diagnostics;
+          std::to_string(current_output().meta.fd.GetNumber()) + ", reason: " +
+          TableBuilderNewTableReasonToString(add_context.new_table_reason) +
+          ", key: " + key_for_diagnostics;
       return Status::Corruption(
           "TableBuilder requested a new table while producing level 0 output",
           detail);
@@ -549,8 +505,9 @@ Status CompactionOutputs::AddToOutput(
     if (retried_after_new_table || builder_->IsEmpty()) {
       const std::string detail =
           "cf: " + cfd->GetName() + ", file_number: " +
-          std::to_string(current_output().meta.fd.GetNumber()) +
-          ", reason: " + new_table_reason + ", key: " + key_for_diagnostics;
+          std::to_string(current_output().meta.fd.GetNumber()) + ", reason: " +
+          TableBuilderNewTableReasonToString(add_context.new_table_reason) +
+          ", key: " + key_for_diagnostics;
       return Status::Corruption(
           "TableBuilder requested a new table without accepting any rows",
           detail);
@@ -561,10 +518,11 @@ Status CompactionOutputs::AddToOutput(
         "[%s] Compaction output table builder requested a new table before "
         "key %s for file #%" PRIu64 ". reason: %s",
         cfd->GetName().c_str(), key_for_diagnostics.c_str(),
-        current_output().meta.fd.GetNumber(), new_table_reason);
+        current_output().meta.fd.GetNumber(),
+        TableBuilderNewTableReasonToString(add_context.new_table_reason));
 
     s = close_file_func(c_iter.InputStatus(), prev_iter_output_internal_key,
-                        key, &c_iter, /*post_prepare_retry=*/true, *this);
+                        key, &c_iter, *this);
     if (!s.ok()) {
       return s;
     }
@@ -760,9 +718,7 @@ Status CompactionOutputs::AddRangeDels(
          ucmp->CompareWithoutTimestamp(ExtractUserKey(*upper_bound),
                                        *comp_end_user_key) <= 0);
   auto it = range_del_agg.NewIterator(lower_bound, upper_bound);
-  // The empty user key is a valid start key, so "no previous tombstone" needs
-  // its own state.
-  OptSlice last_tombstone_start_user_key;
+  Slice last_tombstone_start_user_key{};
   bool reached_lower_bound = false;
   const ReadOptions read_options(Env::IOActivity::kCompaction);
   for (it->SeekToFirst(); it->Valid(); it->Next()) {
@@ -904,8 +860,8 @@ Status CompactionOutputs::AddRangeDels(
                                   tombstone.seq_, icmp);
     if (!bottommost_level) {
       bool start_user_key_changed =
-          !last_tombstone_start_user_key ||
-          ucmp->CompareWithoutTimestamp(*last_tombstone_start_user_key,
+          last_tombstone_start_user_key.empty() ||
+          ucmp->CompareWithoutTimestamp(last_tombstone_start_user_key,
                                         it->start_key()) < 0;
       last_tombstone_start_user_key = it->start_key();
       if (start_user_key_changed) {
@@ -922,8 +878,7 @@ Status CompactionOutputs::AddRangeDels(
                   approx_opts, read_options, compaction_->input_version(),
                   tombstone_start.Encode(), tombstone_end.Encode(),
                   compaction_->output_level() + 1 /* start_level */,
-                  -1 /* end_level */, kCompaction, /*blob_accounting=*/nullptr,
-                  /*out_status=*/nullptr);
+                  -1 /* end_level */, kCompaction);
           meta.compensated_range_deletion_size += approximate_covered_size;
         }
       }

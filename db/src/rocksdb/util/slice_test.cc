@@ -13,21 +13,15 @@
 
 #include <cstdint>
 #include <cstring>
-#include <initializer_list>
-#include <memory>
 #include <new>
-#include <thread>
-#include <utility>
-#include <vector>
+#include <semaphore>
 
 #include "port/port.h"
 #include "port/stack_trace.h"
 #include "rocksdb/data_structure.h"
-#include "rocksdb/options.h"
 #include "rocksdb/sst_partitioner.h"
-#include "rocksdb/status.h"
 #include "rocksdb/types.h"
-#include "test_util/sync_point.h"
+#include "test_util/testharness.h"
 #include "test_util/testutil.h"
 #include "util/bit_fields.h"
 #include "util/cast_util.h"
@@ -522,7 +516,6 @@ TEST(SemaphoreTest, CountingSemaphore) {
   CountingSemaphore sem{0};
   int kCount = 5;
   std::vector<std::thread> threads;
-  threads.reserve(2 * kCount);
   for (int i = 0; i < kCount; ++i) {
     threads.emplace_back([&sem] { sem.Release(); });
   }
@@ -545,7 +538,6 @@ TEST(SemaphoreTest, BinarySemaphore) {
   BinarySemaphore sem{0};
   int kCount = 5;
   std::vector<std::thread> threads;
-  threads.reserve(kCount + 1);
   for (int i = 0; i < kCount; ++i) {
     threads.emplace_back([&sem] {
       sem.Acquire();
@@ -882,9 +874,8 @@ TEST(SstPartitionerFixedPrefixTest, PrefixConsistentWithShouldPartition) {
         continue;
       }
       for (const std::string& next : kKeys) {
-        std::string trace = "len=" + std::to_string(len);
-        trace.append(" start=").append(start).append(" next=").append(next);
-        SCOPED_TRACE(trace);
+        SCOPED_TRACE("len=" + std::to_string(len) + " start=" + start +
+                     " next=" + next);
         EXPECT_EQ(PrefixImpliesPartition(*prefix, next),
                   FixedPrefixShouldPartition(partitioner, start, next));
       }

@@ -16,7 +16,7 @@
 
 #if defined(OS_WIN) && (defined(_MSC_VER) || defined(__MINGW32__))
 
-#include <ctime>
+#include <time.h>
 
 namespace ROCKSDB_NAMESPACE {
 
@@ -40,8 +40,7 @@ inline struct tm* LocalTimeR(const time_t* timep, struct tm* result) {
 
 #else
 #include <sys/time.h>
-
-#include <ctime>
+#include <time.h>
 
 namespace ROCKSDB_NAMESPACE {
 

@@ -72,11 +72,12 @@ class VolatileCacheTier : public PersistentCacheTier {
   // Cache data abstraction
   //
   struct CacheData : LRUElement<CacheData> {
-    CacheData(CacheData&& rhs) noexcept : key(rhs.key), value(rhs.value) {}
+    explicit CacheData(CacheData&& rhs) noexcept
+        : key(std::move(rhs.key)), value(std::move(rhs.value)) {}
     CacheData& operator=(CacheData&&) = delete;
 
-    explicit CacheData(std::string _key, std::string _value = "")
-        : key(std::move(_key)), value(std::move(_value)) {}
+    explicit CacheData(const std::string& _key, const std::string& _value = "")
+        : key(_key), value(_value) {}
 
     ~CacheData() override {}
 

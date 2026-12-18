@@ -5,20 +5,13 @@
 
 #pragma once
 
-#include <cstdint>
-#include <list>
-#include <memory>
 #include <optional>
 #include <string>
-#include <unordered_map>
-#include <vector>
 
 #include "db/compaction/compaction.h"
 #include "file/delete_scheduler.h"
 #include "port/port.h"
-#include "rocksdb/rocksdb_namespace.h"
 #include "rocksdb/sst_file_manager.h"
-#include "rocksdb/status.h"
 
 namespace ROCKSDB_NAMESPACE {
 class ErrorHandler;
@@ -124,7 +117,7 @@ class SstFileManagerImpl : public SstFileManager {
 
   // Set a flag upon encountering disk full. May enqueue the ErrorHandler
   // instance for background polling and recovery
-  void StartErrorRecovery(ErrorHandler* db, const Status& bg_error);
+  void StartErrorRecovery(ErrorHandler* db, Status bg_error);
 
   // Remove the given Errorhandler instance from the recovery queue. Its
   // not guaranteed

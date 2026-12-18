@@ -12,7 +12,6 @@
 #include <unordered_map>
 
 #include "db/dbformat.h"
-#include "db/pinned_iterators_manager.h"
 #include "db/range_tombstone_fragmenter.h"
 #include "logging/logging.h"
 #include "rocksdb/file_checksum.h"
@@ -293,7 +292,7 @@ class ExternalTableIteratorAdapter : public InternalIterator {
   ExternalTableIteratorAdapter& operator=(ExternalTableIteratorAdapter&&) =
       delete;
 
-  ~ExternalTableIteratorAdapter() override { ResetValuePin(); }
+  ~ExternalTableIteratorAdapter() override {}
 
   bool Valid() const override { return valid_; }
 
@@ -401,7 +400,6 @@ class ExternalTableIteratorAdapter : public InternalIterator {
           result->key = key();
         }
       } else {
-        ResetValuePin();
         status_ = iterator_->status();
       }
     } else {
@@ -412,7 +410,6 @@ class ExternalTableIteratorAdapter : public InternalIterator {
 
   bool PrepareValue() override {
     if (iterator_ && !result_.value_prepared) {
-      ResetValuePin();
       valid_ = iterator_->PrepareValue();
       status_ = iterator_->status();
       if (!status_.ok()) {
@@ -446,22 +443,9 @@ class ExternalTableIteratorAdapter : public InternalIterator {
 
   Slice value() const override {
     if (iterator_) {
-      PinCurrentValue();
       return iterator_->value();
     }
     return Slice();
-  }
-
-  void SetPinnedItersMgr(PinnedIteratorsManager* pinned_iters_mgr) override {
-    if (pinned_iters_mgr_ != pinned_iters_mgr) {
-      ResetValuePin();
-      pinned_iters_mgr_ = pinned_iters_mgr;
-    }
-  }
-
-  bool IsValuePinned() const override {
-    assert(Valid());
-    return PinCurrentValue();
   }
 
   Status status() const override { return status_; }
@@ -470,7 +454,6 @@ class ExternalTableIteratorAdapter : public InternalIterator {
     if (!iterator_) {
       return;
     }
-    ResetValuePin();
     if constexpr (Mode == ExternalTableMode::kFull) {
       // TODO: Support full-mode MultiScan preparation.
       iterator_->Prepare(nullptr, 0);
@@ -485,47 +468,12 @@ class ExternalTableIteratorAdapter : public InternalIterator {
   std::unique_ptr<ExternalTableIteratorBase> iterator_;
   const InternalKeyComparator& internal_comparator_;
   const SequenceNumber global_seqno_;
-  PinnedIteratorsManager* pinned_iters_mgr_ = nullptr;
-  // The pin of the current value. PinValue() runs at most once per position
-  // (value_pin_attempted_), only while pinning is enabled, and each move hands
-  // its cleanups to pinned_iters_mgr_, or runs them once pinning has ended.
-  mutable Cleanable value_pin_;
   IterKey key_;
-  mutable bool value_pinned_ = false;
-  mutable bool value_pin_attempted_ = false;
   bool valid_;
   Status status_;
   IterateResult result_;
 
-  bool PinCurrentValue() const {
-    if (!pinned_iters_mgr_ || !pinned_iters_mgr_->PinningEnabled()) {
-      return false;
-    }
-    if (!value_pin_attempted_) {
-      value_pinned_ = iterator_->PinValue(value_pin_);
-      value_pin_attempted_ = true;
-    }
-    return value_pinned_;
-  }
-
-  void ResetValuePin() {
-    if (!value_pin_attempted_) {
-      return;
-    }
-    value_pin_attempted_ = false;
-    if (!value_pinned_) {
-      return;
-    }
-    if (pinned_iters_mgr_ && pinned_iters_mgr_->PinningEnabled()) {
-      value_pin_.DelegateCleanupsTo(pinned_iters_mgr_);
-    } else {
-      value_pin_.Reset();
-    }
-    value_pinned_ = false;
-  }
-
   void UpdateKey(OptSlice res = OptSlice()) {
-    ResetValuePin();
     if (iterator_) {
       valid_ = iterator_->Valid();
       status_ = iterator_->status();
@@ -1152,8 +1100,7 @@ class ExternalTableFactoryAdapter : public TableFactory {
   explicit ExternalTableFactoryAdapter(
       std::shared_ptr<ExternalTableFactoryBase<Mode>> inner)
       : inner_(std::move(inner)),
-        supports_range_deletions_(inner_->IsDeleteRangeSupported()),
-        supports_table_builder_(inner_->IsTableBuilderSupported()) {
+        supports_range_deletions_(inner_->IsDeleteRangeSupported()) {
     RegisterOptions(&options_,
                     &GetExternalTableFactoryAdapterOptionsTypeInfo());
   }
@@ -1166,12 +1113,6 @@ class ExternalTableFactoryAdapter : public TableFactory {
     return Mode == ExternalTableMode::kFull && supports_range_deletions_;
   }
 
-  bool IsTableBuilderSupported() const override {
-    return supports_table_builder_;
-  }
-
-  bool IsRecordCountSupported() const override { return true; }
-
   bool IsInstanceOf(const std::string& name) const override {
     return name == kClassName() || TableFactory::IsInstanceOf(name);
   }
@@ -1183,7 +1124,6 @@ class ExternalTableFactoryAdapter : public TableFactory {
     }
     if (status.ok()) {
       supports_range_deletions_ = inner_->IsDeleteRangeSupported();
-      supports_table_builder_ = inner_->IsTableBuilderSupported();
     }
     return status;
   }
@@ -1200,7 +1140,14 @@ class ExternalTableFactoryAdapter : public TableFactory {
           "External table does not support user-defined timestamps");
     }
     std::unique_ptr<ExternalTableReaderBase<Mode>> reader;
-    const ExternalTableOptions ext_topts(ro, topts);
+    FileOptions fopts(topts.env_options);
+    fopts.io_options.io_activity = ro.io_activity;
+    // Files opened by external readers lack MANIFEST checksum metadata.
+    fopts.file_checksum_func_name = kNoFileChecksumFuncName;
+    ExternalTableOptions ext_topts(
+        topts.prefix_extractor, topts.ioptions.user_comparator,
+        &topts.internal_comparator, topts.ioptions.fs, fopts,
+        topts.column_family_name, &topts);
     const std::string file_name = file->file_name();
     auto status = inner_->NewTableReader(ro, file_name, ext_topts,
                                          std::move(file), file_size, &reader);
@@ -1251,7 +1198,10 @@ class ExternalTableFactoryAdapter : public TableFactory {
   TableBuilder* NewTableBuilder(const TableBuilderOptions& topts,
                                 WritableFileWriter* file) const override {
     std::unique_ptr<ExternalTableBuilderBase> builder;
-    const ExternalTableBuilderOptions ext_topts(topts);
+    ExternalTableBuilderOptions ext_topts(
+        topts.read_options, topts.write_options,
+        topts.moptions.prefix_extractor, topts.ioptions.user_comparator,
+        topts.column_family_name, topts.reason, topts.ioptions.fs, &topts);
     builder.reset(inner_->NewTableBuilder(ext_topts, file->file_name(), file));
     if (builder) {
       return new ExternalTableBuilderAdapter<Mode>(topts, std::move(builder),
@@ -1260,22 +1210,7 @@ class ExternalTableFactoryAdapter : public TableFactory {
     return nullptr;
   }
 
-  Status FileIsValidTable(const IOOptions& io_options, FSRandomAccessFile& file,
-                          uint64_t file_size, bool* matches) const override {
-    return inner_->FileIsValidTable(io_options, file, file_size, matches);
-  }
-
   std::unique_ptr<TableFactory> Clone() const override { return nullptr; }
-
-  // Lets the wrapped factory reject column families it cannot serve.
-  Status ValidateOptions(const DBOptions& db_opts,
-                         const ColumnFamilyOptions& cf_opts) const override {
-    Status status = TableFactory::ValidateOptions(db_opts, cf_opts);
-    if (status.ok()) {
-      status = inner_->ValidateOptions(db_opts, cf_opts);
-    }
-    return status;
-  }
 
   const Customizable* Inner() const override { return inner_.get(); }
 
@@ -1284,10 +1219,9 @@ class ExternalTableFactoryAdapter : public TableFactory {
  private:
   std::shared_ptr<ExternalTableFactoryBase<Mode>> inner_;
   ExternalTableFactoryAdapterOptions options_;
-  // Avoid invoking external code when RocksDB queries these capabilities while
+  // Avoid invoking external code when RocksDB queries this capability while
   // holding the DB mutex.
   bool supports_range_deletions_;
-  bool supports_table_builder_;
 };
 
 template <ExternalTableMode Mode>
@@ -1298,37 +1232,6 @@ std::unique_ptr<TableFactory> NewExternalTableFactoryImpl(
 }
 
 }  // namespace
-
-ExternalTableOptions::ExternalTableOptions(
-    const ReadOptions& read_options, const TableReaderOptions& table_options)
-    : prefix_extractor(table_options.prefix_extractor),
-      comparator(table_options.ioptions.user_comparator),
-      internal_key_comparator(&table_options.internal_comparator),
-      column_family_name(table_options.column_family_name),
-      fs(table_options.ioptions.fs),
-      file_options([&] {
-        FileOptions options(table_options.env_options);
-        options.io_options.io_activity = read_options.io_activity;
-        // Files opened by external readers lack MANIFEST checksum metadata.
-        options.file_checksum_func_name = kNoFileChecksumFuncName;
-        return options;
-      }()),
-      native_args(&table_options) {}
-
-ExternalTableBuilderOptions::ExternalTableBuilderOptions(
-    const TableBuilderOptions& table_options)
-    : read_options(table_options.read_options),
-      write_options(table_options.write_options),
-      prefix_extractor(table_options.moptions.prefix_extractor),
-      comparator(table_options.ioptions.user_comparator),
-      column_family_name(table_options.column_family_name),
-      db_id(table_options.db_id),
-      db_session_id(table_options.db_session_id),
-      reason(table_options.reason),
-      fs(table_options.ioptions.fs),
-      native_args(&table_options),
-      level_at_creation(table_options.level_at_creation),
-      num_levels(table_options.num_levels) {}
 
 std::unique_ptr<TableFactory> NewExternalTableFactory(
     std::shared_ptr<ExternalTableFactory> inner_factory) {

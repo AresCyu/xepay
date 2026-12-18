@@ -13,15 +13,12 @@
 
 #pragma once
 
-#include <cassert>
 #include <cstddef>
 #include <deque>
-#include <memory>
 
 #include "memory/allocator.h"
 #include "port/mmap.h"
 #include "rocksdb/env.h"
-#include "rocksdb/rocksdb_namespace.h"
 
 namespace ROCKSDB_NAMESPACE {
 

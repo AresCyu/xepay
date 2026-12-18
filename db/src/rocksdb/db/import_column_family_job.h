@@ -66,10 +66,6 @@ class ImportColumnFamilyJob {
   const std::vector<std::vector<IngestedFileInfo>>& files_to_import() const {
     return files_to_import_;
   }
-  // For moving data out, e.g. table properties, once the job is done with it
-  std::vector<std::vector<IngestedFileInfo>>& files_to_import() {
-    return files_to_import_;
-  }
 
  private:
   // Open the external file and populate `file_to_import` with all the

@@ -70,7 +70,7 @@ void VerifyVisibleTombstones(
 struct SeekTestCase {
   Slice seek_target;
   RangeTombstone expected_position;
-  bool out_of_range = false;
+  bool out_of_range;
 };
 
 void VerifySeek(FragmentedRangeTombstoneIterator* iter,

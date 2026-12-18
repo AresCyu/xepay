@@ -12,13 +12,6 @@
 #ifndef OS_WIN
 #include <sys/resource.h>
 #endif
-
-#include <cstdint>
-#include <iterator>
-#include <string>
-#include <utility>
-#include <vector>
-
 #include "port/jemalloc_helper.h"
 #include "port/port.h"
 #include "test_util/testharness.h"
@@ -214,7 +207,7 @@ TEST_F(ArenaTest, Simple) {
 size_t PopMinorPageFaultCount() {
 #ifdef RUSAGE_SELF
   static long prev = 0;
-  struct rusage usage{};
+  struct rusage usage;
   EXPECT_EQ(getrusage(RUSAGE_SELF, &usage), 0);
   size_t rv = usage.ru_minflt - prev;
   prev = usage.ru_minflt;

@@ -71,9 +71,8 @@ xepay-crypto = { path = "crypto" }
 # Address encoding: Base58Check and Bech32 are implemented from scratch in
 # crypto/src/base58.rs and crypto/src/bech32.rs (no external crates).
 
-# Storage.
+# Storage: the database is RocksDB, the copy in db/src/rocksdb/, built by build.rs (no database crate).
 rlp = "0.5"
-rusty-leveldb = "1.0"
 
 # Signatures: Ed25519 with auto key-rotation (every transaction commits to the
 # hash of the NEXT public key, so a key is only exposed while it is being used).
@@ -91,5 +90,3 @@ serial_test = "3"
 [features]
 # Test-only switch used by `#[cfg(feature = "skip-pow")]`; never enabled by default.
 skip-pow = []
-# Use RocksDB (C++, the copy in db/src/rocksdb/, built by build.rs with CMake) instead of rusty-leveldb. See docs/NATIVE_ROCKSDB.md.
-rocksdb = []

@@ -8,35 +8,19 @@
 // found in the LICENSE file. See the AUTHORS file for names of contributors.
 
 #pragma once
-#include <algorithm>
 #include <atomic>
-#include <cassert>
-#include <cstdint>
-#include <cstring>
-#include <memory>
-#include <sstream>
 #include <string>
-#include <utility>
-#include <vector>
 
 #include "db/version_edit.h"
 #include "env/file_system_tracer.h"
 #include "monitoring/thread_status_util.h"
 #include "port/port.h"
-#include "rocksdb/env.h"
 #include "rocksdb/file_checksum.h"
 #include "rocksdb/file_system.h"
 #include "rocksdb/io_status.h"
 #include "rocksdb/listener.h"
-#include "rocksdb/options.h"
 #include "rocksdb/rate_limiter.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
-#include "rocksdb/statistics.h"
-#include "rocksdb/status.h"
-#include "rocksdb/types.h"
 #include "test_util/sync_point.h"
-#include "trace_replay/io_tracer.h"
 #include "util/aligned_buffer.h"
 #ifndef NDEBUG
 #include "utilities/fault_injection_fs.h"
@@ -193,17 +177,11 @@ class WritableFileWriter final : public FSWritableFile {
   uint32_t buffered_data_crc32c_checksum_;
   bool buffered_data_with_checksum_;
   Temperature temperature_;
-  IOType io_type_;
 
  public:
   // `initial_file_size` seeds size accounting when wrapping a reopened file
   // that will continue appending from its current end. Leave at 0 for newly
   // created files and reuse-from-offset-0 paths.
-  //
-  // Each IO this writer issues to `file`, including the close in the
-  // destructor, carries `options.io_options.type` as its IOOptions::type. A
-  // caller can override it per call by passing a type other than
-  // IOType::kUnknown.
   WritableFileWriter(
       std::unique_ptr<FSWritableFile>&& file, const std::string& _file_name,
       const FileOptions& options, SystemClock* clock = nullptr,
@@ -238,8 +216,7 @@ class WritableFileWriter final : public FSWritableFile {
         checksum_finalized_(false),
         perform_data_verification_(perform_data_verification),
         buffered_data_crc32c_checksum_(0),
-        buffered_data_with_checksum_(buffered_data_with_checksum),
-        io_type_(options.io_options.type) {
+        buffered_data_with_checksum_(buffered_data_with_checksum) {
     temperature_ = options.temperature;
     assert(!use_direct_io() || max_buffer_size_ > 0);
     TEST_SYNC_POINT_CALLBACK("WritableFileWriter::WritableFileWriter:0",

@@ -5,13 +5,9 @@
 
 #pragma once
 
-#include <cstdint>
-#include <memory>
 #include <string>
 
 #include "rocksdb/options.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
 #include "rocksdb/table.h"
 #include "util/murmurhash.h"
 
@@ -62,9 +58,6 @@ class CuckooTableFactory : public TableFactory {
   // Method to allow CheckedCast to work for this class
   static const char* kClassName() { return kCuckooTableName(); }
   const char* Name() const override { return kCuckooTableName(); }
-
-  Status FileIsValidTable(const IOOptions& io_options, FSRandomAccessFile& file,
-                          uint64_t file_size, bool* matches) const override;
 
   using TableFactory::NewTableReader;
   Status NewTableReader(

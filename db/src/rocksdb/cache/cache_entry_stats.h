@@ -5,10 +5,7 @@
 
 #pragma once
 
-#include <algorithm>
 #include <array>
-#include <cassert>
-#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -16,10 +13,7 @@
 #include "cache/cache_key.h"
 #include "cache/typed_cache.h"
 #include "port/lang.h"
-#include "rocksdb/advanced_cache.h"
 #include "rocksdb/cache.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
 #include "rocksdb/status.h"
 #include "rocksdb/system_clock.h"
 #include "test_util/sync_point.h"

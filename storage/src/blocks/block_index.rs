@@ -2,7 +2,7 @@
 // Distributed under the Apache License, see the accompanying
 // file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
 
-//! Persistent block index backed by LevelDB. Stores the file number,
+//! Persistent block index backed by RocksDB (through `storage/src/kv`). Stores the file number,
 //! byte offset, height, previous hash, chainwork, and validation status
 //! for each block hash.
 //!
@@ -70,18 +70,16 @@ pub struct BlockIndexEntry {
     pub status: BlockStatus,
 }
 
-/// True when a LevelDB error message says that the database is currently
+/// True when a database error message says that the database is currently
 /// locked by another opener (another process, or another thread that has
 /// the same directory open). Such an error is transient and must never be
 /// treated as corruption.
 ///
-/// Messages that count: `LockError` (rusty-leveldb), and for the C++ engines every error that
-/// names the LOCK file (`IO error: lock <dir>/LOCK: ...`, whatever the reason that the operating
+/// Messages that count: every error that names the LOCK file (`IO error: lock <dir>/LOCK: ...`, whatever the reason that the operating
 /// system gives: "already held by process", "Resource temporarily unavailable", "Permission
 /// denied" on systems whose `fcntl` answers EACCES to a lock that is taken).
 pub fn is_lock_error(msg: &str) -> bool {
-    msg.contains("LockError")
-        || msg.contains("temporarily unavailable")
+    msg.contains("temporarily unavailable")
         || msg.contains("already held")
         || (msg.contains("IO error: lock ") && msg.contains("/LOCK"))
         // RocksDB: "IO error: While lock file: <dir>/LOCK: Resource temporarily unavailable" and
@@ -90,14 +88,12 @@ pub fn is_lock_error(msg: &str) -> bool {
         || (msg.contains("lock hold by current process") && msg.contains("/LOCK"))
 }
 
-/// True when a LevelDB error message says that the database files themselves are damaged.
+/// True when a database error message says that the database files themselves are damaged.
 /// Only such an error may lead to a database being wiped and rebuilt; every other failure of an
 /// open (a full disk, too many open files, a permission, a lock) is returned as it is and no file
-/// is touched. Messages that count: `Corruption` (both engines), `InvalidData` (rusty-leveldb),
-/// and the decode errors of our own records.
+/// is touched. Messages that count: `Corruption`, and the decode errors of our own records.
 pub fn is_corruption_error(msg: &str) -> bool {
     msg.contains("Corruption")
-        || msg.contains("InvalidData")
         || msg.contains("corrupt account record")
         || msg.contains("RLP decode error")
 }

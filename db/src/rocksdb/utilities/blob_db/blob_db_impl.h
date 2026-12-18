@@ -7,11 +7,8 @@
 
 #include <atomic>
 #include <condition_variable>
-#include <cstddef>
-#include <cstdint>
 #include <limits>
 #include <list>
-#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -23,22 +20,12 @@
 #include "db/blob/blob_log_format.h"
 #include "db/blob/blob_log_writer.h"
 #include "db/db_iter.h"
-#include "file/random_access_file_reader.h"
-#include "port/port.h"
 #include "rocksdb/compaction_filter.h"
 #include "rocksdb/db.h"
-#include "rocksdb/env.h"
 #include "rocksdb/file_system.h"
 #include "rocksdb/listener.h"
-#include "rocksdb/metadata.h"
 #include "rocksdb/options.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
 #include "rocksdb/statistics.h"
-#include "rocksdb/status.h"
-#include "rocksdb/system_clock.h"
-#include "rocksdb/types.h"
-#include "rocksdb/write_batch.h"
 #include "util/mutexlock.h"
 #include "util/timer_queue.h"
 #include "utilities/blob_db/blob_db.h"
@@ -415,7 +402,6 @@ class BlobDBImpl : public BlobDB {
   uint64_t EpochNow() { return clock_->NowMicros() / 1000000; }
 
   Status CloseImpl();
-  void FreeBaseDB();
 
   // name of the database directory
   std::string dbname_;

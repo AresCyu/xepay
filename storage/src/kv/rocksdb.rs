@@ -3,8 +3,7 @@
 // file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
 
 //! RocksDB (C++) through its C API (`db/src/rocksdb/include/rocksdb/c.h`).
-//! Built only with `--features rocksdb`: `build.rs` builds the copy in `db/src/rocksdb/` with CMake
-//! and links it statically, so CMake and a C++20 compiler are needed at build time and nothing at
+//! `build.rs` builds the copy in `db/src/rocksdb/` (tag v11.13.2) with CMake and links it statically, so CMake and a C++20 compiler are needed at build time and nothing at
 //! run time. RocksDB is dual licensed (Apache 2.0 or GPLv2); this project uses it under the
 //! Apache License 2.0, see `db/src/rocksdb/LICENSE.Apache`. This file only declares and calls its
 //! C API.

@@ -5,7 +5,6 @@
 //
 
 #include "rocksdb/ldb_tool.h"
-#include "rocksdb/rocksdb_namespace.h"
 
 int main(int argc, char** argv) {
   ROCKSDB_NAMESPACE::LDBTool tool;

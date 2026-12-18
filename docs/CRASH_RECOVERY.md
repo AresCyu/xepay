@@ -6,9 +6,9 @@ This document says what is in place, and what is not.
 
 ## The cause of the stack-overflow aborts
 
-The block index (`<datadir>/blocks/index`) is a LevelDB. The store used to be opened and dropped
+The block index (`<datadir>/blocks/index`) was a LevelDB of the pure-Rust engine that earlier builds used (it is RocksDB now). The store used to be opened and dropped
 again for **every** saved block, every uncle lookup and every reorganization step. Dropping an open
-LevelDB handle that holds many entries ends in a deep recursion; once the index was big enough the stack ran out and the
+handle of that engine that holds many entries was suspected of a deep recursion; once the index was big enough the stack ran out and the
 process aborted (`thread 'rpc-conn' has overflowed its stack`). Mining through RPC hits it first,
 because it saves a block after every block, and so does `stop`. The code base had met the same recursion
 before at shutdown (see the note in `cmd/src/xepayd.rs`).
@@ -54,7 +54,7 @@ Topics: `save`, `mine`, or `all`. Off by default (`node/src/trace.rs`).
 | the state is behind the chain | the missing blocks are replayed and every declared state root is verified |
 | the state tip or root does not fit | the state is rebuilt from the blocks |
 | a reorganization was cut short | the journal finishes it or undoes it before the chain is read (`reorg_journal`) |
-| power loss | the same repair; LevelDB's own log protects the index and the state |
+| power loss | the same repair; the write-ahead log of RocksDB protects the index and the state |
 
 ## What is added in this change
 

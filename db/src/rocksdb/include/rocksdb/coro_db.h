@@ -11,13 +11,7 @@
 #include <vector>
 
 #include "folly/coro/Task.h"
-#include "rocksdb/attribute_groups.h"
 #include "rocksdb/db.h"
-#include "rocksdb/options.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
-#include "rocksdb/status.h"
-#include "rocksdb/wide_columns.h"
 
 namespace ROCKSDB_NAMESPACE {
 
@@ -38,21 +32,15 @@ class SstFileReader;
 // The returned tasks are lazy: no read begins until a task is awaited or
 // started.
 //
-// The reads in this interface, including those of an SstFileReader, run
-// native coroutine reads on an EventBase of the FileSystem's read executor
-// (FileSystem::GetReadExecutor()). When awaited by a coroutine whose executor
-// is one of those EventBases, a read runs on that EventBase without
-// rescheduling, and a read that needs no I/O does not give up the EventBase:
-// other work on it waits until the awaiting coroutine yields. The reads use
-// the synchronous DB or SstFileReader API when native coroutine reads or a
-// read executor are unavailable.
+// CoGet() and CoMultiGet() schedule native coroutine reads on the read
+// IOExecutor's EventBase. They use the synchronous DB API when native
+// coroutine reads or a read executor are unavailable.
 //
 // STATS:
 // CoGet() and CoMultiGet() populate TLS with stats for only that operation.
 // Set the desired stats configuration on the thread that starts or awaits each
 // task. Starting the task captures that configuration and resets it to
-// disabled. SetAsyncReadCPUTimeEnabled() (rocksdb/perf_level.h) is part of
-// that configuration.
+// disabled.
 // They can resume their callers on a different thread, so reading TLS after
 // awaiting them is not valid. To consume coroutine stats, override the
 // protected CoroStackableDB hook and copy the TLS values immediately after

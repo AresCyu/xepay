@@ -9,31 +9,26 @@
 
 #include "rocksdb/env.h"
 
-#include <array>
-#include <chrono>
-#include <cstdio>
-#include <memory>
-#include <mutex>
 #include <sstream>
 #include <thread>
-#include <unordered_map>
 
 #include "env/composite_env_wrapper.h"
 #include "env/emulated_clock.h"
 #include "env/mock_env.h"
 #include "env/unique_id_gen.h"
 #include "logging/env_logger.h"
+#include "memory/arena.h"
 #include "options/db_options.h"
 #include "port/port.h"
 #include "rocksdb/convenience.h"
 #include "rocksdb/file_system.h"
-#include "rocksdb/io_status.h"
 #include "rocksdb/options.h"
 #include "rocksdb/system_clock.h"
 #include "rocksdb/utilities/customizable_util.h"
 #include "rocksdb/utilities/object_registry.h"
 #include "rocksdb/utilities/options_type.h"
 #include "test_util/sync_point.h"
+#include "util/autovector.h"
 #include "util/string_util.h"
 
 namespace ROCKSDB_NAMESPACE {
@@ -383,7 +378,10 @@ class LegacyFileSystemWrapper : public FileSystem {
   static const char* kClassName() { return "LegacyFileSystem"; }
   const char* Name() const override { return kClassName(); }
 
-  // The following text is boilerplate that forwards all methods to target_
+  // Return the target to which this Env forwards all calls
+  Env* target() const { return target_; }
+
+  // The following text is boilerplate that forwards all methods to target()
   IOStatus NewSequentialFile(const std::string& f, const FileOptions& file_opts,
                              std::unique_ptr<FSSequentialFile>* r,
                              IODebugContext* /*dbg*/) override {
@@ -726,7 +724,7 @@ Status Env::CreateFromUri(const ConfigOptions& config_options,
     std::shared_ptr<FileSystem> fs;
     Status s = FileSystem::CreateFromString(config_options, fs_uri, &fs);
     if (s.ok()) {
-      *guard = std::make_shared<CompositeEnvWrapper>(*result, fs);
+      guard->reset(new CompositeEnvWrapper(*result, fs));
       *result = guard->get();
     }
     return s;
@@ -741,8 +739,6 @@ std::string Env::PriorityToString(Env::Priority priority) {
       return "Low";
     case Env::Priority::HIGH:
       return "High";
-    case Env::Priority::READ:
-      return "Read";
     case Env::Priority::USER:
       return "User";
     case Env::Priority::TOTAL:
@@ -1239,8 +1235,8 @@ Status NewEnvLogger(const std::string& fname, Env* env,
   // TODO: Tune the buffer size.
   options.writable_file_max_buffer_size = 1024 * 1024;
   std::unique_ptr<FSWritableFile> writable_file;
-  auto status = env->GetFileSystem()->NewWritableFile(fname, options,
-                                                      &writable_file, nullptr);
+  const auto status = env->GetFileSystem()->NewWritableFile(
+      fname, options, &writable_file, nullptr);
   if (!status.ok()) {
     return status;
   }

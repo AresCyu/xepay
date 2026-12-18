@@ -7,77 +7,12 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file. See the AUTHORS file for names of contributors.
 
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <cassert>
-#include <chrono>
-#include <cstdarg>
-#include <cstdint>
 #include <cstring>
-#include <functional>
-#include <future>
-#include <initializer_list>
-#include <limits>
-#include <map>
-#include <memory>
-#include <mutex>
-#include <optional>
-#include <set>
-#include <string>
-#include <thread>
-#include <tuple>
-#include <unordered_map>
-#include <utility>
-#include <variant>
-#include <vector>
 
-#include "db/column_family.h"
-#include "db/db_impl/db_impl.h"
 #include "db/db_test_util.h"
-#include "db/dbformat.h"
-#include "db/log_format.h"
 #include "db/log_writer.h"
 #include "db/manifest_ops.h"
 #include "db/version_edit.h"
-#include "db/version_set.h"
-#include "db/wal_edit.h"
-#include "env/composite_env_wrapper.h"
-#include "file/file_util.h"
-#include "file/filename.h"
-#include "gtest/gtest.h"
-#include "monitoring/instrumented_mutex.h"
-#include "port/port.h"
-#include "rocksdb/advanced_cache.h"
-#include "rocksdb/attribute_groups.h"
-#include "rocksdb/cache.h"
-#include "rocksdb/compression_type.h"
-#include "rocksdb/convenience.h"
-#include "rocksdb/db.h"
-#include "rocksdb/env.h"
-#include "rocksdb/file_checksum.h"
-#include "rocksdb/file_system.h"
-#include "rocksdb/io_status.h"
-#include "rocksdb/iterator.h"
-#include "rocksdb/listener.h"
-#include "rocksdb/metadata.h"
-#include "rocksdb/options.h"
-#include "rocksdb/perf_level.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
-#include "rocksdb/slice_transform.h"
-#include "rocksdb/snapshot.h"
-#include "rocksdb/statistics.h"
-#include "rocksdb/status.h"
-#include "rocksdb/types.h"
-#include "rocksdb/wal_iterator.h"
-#include "rocksdb/wide_columns.h"
-#include "rocksdb/write_batch.h"
-#include "table/block_based/block_based_table_factory.h"
-#include "test_util/testharness.h"
-#include "test_util/testutil.h"
-#include "util/cast_util.h"
-#include "util/thread_local.h"
 #ifdef ROCKSDB_IOURING_PRESENT
 #include "env/io_posix.h"
 #endif
@@ -103,14 +38,7 @@
 #include "utilities/fault_injection_env.h"
 #include "utilities/fault_injection_fs.h"
 #include "utilities/merge_operators.h"
-#if USE_COROUTINES
-#include "folly/coro/BlockingWait.h"
-#include "folly/coro/Task.h"
-#include "folly/executors/IOExecutor.h"
-#include "folly/io/async/EventBase.h"
-#include "folly/io/async/Liburing.h"
-#include "rocksdb/coro_db.h"
-#endif  // USE_COROUTINES
+#include "utilities/merge_operators/string_append/stringappend.h"
 
 namespace ROCKSDB_NAMESPACE {
 namespace {
@@ -232,37 +160,6 @@ struct RecoveryOptimizationCounters {
     sp->ClearAllCallBacks();
   }
 };
-
-void GetManifestFileSize(Env* env, const std::string& dbname,
-                         uint64_t* manifest_size) {
-  std::vector<std::string> files;
-  ASSERT_OK(env->GetChildren(dbname, &files));
-  for (const auto& f : files) {
-    uint64_t number = 0;
-    FileType type;
-    if (ParseFileName(f, &number, &type) && type == kDescriptorFile) {
-      std::string manifest_path = dbname;
-      manifest_path.append("/").append(f);
-      ASSERT_OK(env->GetFileSize(manifest_path, manifest_size));
-      return;
-    }
-  }
-  FAIL() << "No MANIFEST file in " << dbname;
-}
-
-void GetMaxWalFileNumber(Env* env, const std::string& wal_dir,
-                         uint64_t* max_wal_number) {
-  std::vector<std::string> files;
-  ASSERT_OK(env->GetChildren(wal_dir, &files));
-  *max_wal_number = 0;
-  for (const auto& f : files) {
-    uint64_t number = 0;
-    FileType type;
-    if (ParseFileName(f, &number, &type) && type == kWalFile) {
-      *max_wal_number = std::max(*max_wal_number, number);
-    }
-  }
-}
 
 }  // namespace
 
@@ -578,278 +475,6 @@ TEST_F(DBBasicTest, OptimizeManifestForRecoveryAdvancesWalMarkersOnClose) {
   ASSERT_EQ("v", Get("k"));
 }
 
-// With async_wal_precreate, the DB creates the next WAL file early, both after
-// a memtable switch and at the end of DB::Open(). If nothing uses it, the empty
-// file stays on disk after Close(). The next open counts that file when it
-// computes each CF's LogNumber, so the close-time WAL markers must count it
-// too. Otherwise a clean reopen writes MANIFEST edits, or with
-// reuse_manifest_on_open=false a whole new MANIFEST. The cases with
-// async_wal_precreate=false are the control.
-TEST_F(DBBasicTest, AsyncWalPrecreateDoesNotRewriteManifestOnReopen) {
-  // Counts the MANIFEST records written while the DB reopens.
-  auto count_manifest_records_on_reopen = [&](const Options& options) {
-    std::atomic<int> records{0};
-    auto* sp = ROCKSDB_NAMESPACE::SyncPoint::GetInstance();
-    sp->SetCallBack("VersionSet::ProcessManifestWrites:AddRecord",
-                    [&](void*) { records.fetch_add(1); });
-    sp->EnableProcessing();
-    Reopen(options);
-    sp->DisableProcessing();
-    sp->ClearAllCallBacks();
-    return records.load();
-  };
-  // Closes the DB and returns the WAL number that the close-time markers
-  // counted. Also returns the number of the newest live WAL before the close
-  // in live_wal.
-  auto close_and_capture_max_wal = [&](uint64_t* live_wal) {
-    *live_wal = dbfull()->TEST_LogfileNumber();
-    uint64_t captured = 0;
-    auto* sp = ROCKSDB_NAMESPACE::SyncPoint::GetInstance();
-    sp->SetCallBack("DBImpl::CloseHelper:CapturedMaxWal", [&](void* arg) {
-      captured = *static_cast<uint64_t*>(arg);
-    });
-    sp->EnableProcessing();
-    Close();
-    sp->DisableProcessing();
-    sp->ClearAllCallBacks();
-    return captured;
-  };
-  // Returns the largest WAL file number in the DB directory.
-  auto largest_wal_on_disk = [&]() {
-    std::vector<std::string> files;
-    EXPECT_OK(env_->GetChildren(dbname_, &files));
-    uint64_t largest = 0;
-    for (const auto& f : files) {
-      uint64_t number = 0;
-      FileType type;
-      if (ParseFileName(f, &number, &type) && type == kWalFile) {
-        largest = std::max(largest, number);
-      }
-    }
-    return largest;
-  };
-  for (bool precreate : {false, true}) {
-    for (bool reuse_manifest : {false, true}) {
-      SCOPED_TRACE("async_wal_precreate=" + std::to_string(precreate) +
-                   " reuse_manifest_on_open=" + std::to_string(reuse_manifest));
-      Options options = CurrentOptions();
-      options.create_if_missing = true;
-      options.optimize_manifest_for_recovery = true;
-      options.reuse_manifest_on_open = reuse_manifest;
-      options.async_wal_precreate = precreate;
-      // WAL recycling turns off async WAL precreation.
-      options.recycle_log_file_num = 0;
-      DestroyAndReopen(options);
-      // With precreation on, a precreated WAL must be on disk at close, so the
-      // counted number is larger than the newest live WAL. Without this check
-      // the precreation cases would pass like the control cases if no
-      // precreated file were left.
-      auto check_precreated_wal = [&](uint64_t live, uint64_t counted) {
-        if (precreate) {
-          ASSERT_GT(counted, live);
-        } else {
-          ASSERT_EQ(counted, live);
-        }
-      };
-      // This part leaves the precreated WAL from the last memtable switch.
-      // Every CF is flushed, so the reopen has nothing to recover.
-      ASSERT_OK(Put("k", "v"));
-      ASSERT_OK(Flush());
-      ASSERT_OK(Put("k2", "v2"));
-      ASSERT_OK(Flush());
-      uint64_t live_wal = 0;
-      uint64_t max_wal = close_and_capture_max_wal(&live_wal);
-      ASSERT_EQ(largest_wal_on_disk(), max_wal);
-      ASSERT_NO_FATAL_FAILURE(check_precreated_wal(live_wal, max_wal));
-      ASSERT_EQ(0, count_manifest_records_on_reopen(options));
-      ASSERT_EQ("v", Get("k"));
-      ASSERT_EQ("v2", Get("k2"));
-      // This part leaves the precreated WAL from DB::Open(): the DB reopens
-      // with no writes.
-      max_wal = close_and_capture_max_wal(&live_wal);
-      ASSERT_EQ(largest_wal_on_disk(), max_wal);
-      ASSERT_NO_FATAL_FAILURE(check_precreated_wal(live_wal, max_wal));
-      ASSERT_EQ(0, count_manifest_records_on_reopen(options));
-      ASSERT_EQ("v", Get("k"));
-      Close();
-    }
-  }
-}
-
-// The case of AsyncWalPrecreateDoesNotRewriteManifestOnReopen that the
-// whitebox crash test hit: a CF still has unflushed data at close. The reopen
-// then replays that data instead of moving the global WAL markers, so only the
-// per-CF marker of the empty CF, which must count the precreated WAL that
-// Close() left on disk, keeps the reopen from appending to the MANIFEST.
-TEST_F(DBBasicTest, AsyncWalPrecreateWithDirtyCFDoesNotGrowManifestOnReopen) {
-  Options options = CurrentOptions();
-  options.create_if_missing = true;
-  options.optimize_manifest_for_recovery = true;
-  options.reuse_manifest_on_open = true;
-  options.avoid_flush_during_recovery = true;
-  options.avoid_flush_during_shutdown = true;
-  options.write_dbid_to_manifest = false;
-  options.async_wal_precreate = true;
-  // WAL recycling turns off async WAL precreation.
-  options.recycle_log_file_num = 0;
-  CreateAndReopenWithCF({"dirty_cf"}, options);
-  ASSERT_OK(Put(0, "k", "v0"));
-  ASSERT_OK(Flush(0));
-  // Stays only in the WAL across the reopen, so only the default CF gets a
-  // close-time marker.
-  ASSERT_OK(Put(1, "k", "v1"));
-  const uint64_t newest_live_wal = dbfull()->TEST_LogfileNumber();
-  Close();
-
-  uint64_t max_wal_on_disk = 0;
-  ASSERT_NO_FATAL_FAILURE(GetMaxWalFileNumber(env_, dbname_, &max_wal_on_disk));
-  ASSERT_GT(max_wal_on_disk, newest_live_wal);
-
-  uint64_t manifest_size_before = 0;
-  ASSERT_NO_FATAL_FAILURE(
-      GetManifestFileSize(env_, dbname_, &manifest_size_before));
-  ReopenWithColumnFamilies({"default", "dirty_cf"}, options);
-  uint64_t manifest_size_after = 0;
-  ASSERT_NO_FATAL_FAILURE(
-      GetManifestFileSize(env_, dbname_, &manifest_size_after));
-  ASSERT_EQ(manifest_size_before, manifest_size_after);
-  ASSERT_EQ("v0", Get(0, "k"));
-  ASSERT_EQ("v1", Get(1, "k"));
-}
-
-// With optimize_manifest_for_recovery, a clean reopen should write nothing to
-// the MANIFEST. When every CF has unflushed data at close, close writes no WAL
-// marker, and the MANIFEST keeps the NextFileNumber of its last write. The WAL
-// that the previous open created has a larger number, so the next open would
-// write a NextFileNumber edit. Close writes that edit instead, as one record,
-// when a MANIFEST file is open for appending and the next open would not
-// write the MANIFEST anyway. The test runs a series of closes and reopens:
-// - with avoid_flush_during_recovery on (a clean reopen writes nothing else)
-//   and off (every reopen flushes and writes the MANIFEST, so close must not
-//   write the edit);
-// - with async WAL precreation off and on;
-// - with reuse_manifest_on_open on (a MANIFEST writer exists after the first
-//   write) and off (no writer after a reopen without MANIFEST writes);
-// - with a separate wal_dir, which the next open does not list, so close must
-//   not write the edit.
-TEST_F(DBBasicTest, OptimizeManifestForRecoveryCloseKeepsNextFileCurrent) {
-  std::atomic<int> records{0};
-  std::atomic<int> new_manifests{0};
-  std::atomic<int> open_next_file_edits{0};
-  auto* sp = ROCKSDB_NAMESPACE::SyncPoint::GetInstance();
-  sp->SetCallBack("VersionSet::ProcessManifestWrites:AddRecord",
-                  [&](void*) { records.fetch_add(1); });
-  sp->SetCallBack("VersionSet::ProcessManifestWrites:BeforeNewManifest",
-                  [&](void*) { new_manifests.fetch_add(1); });
-  sp->SetCallBack("DBImpl::MaybeUpdateNextFileNumber:EmitEdit",
-                  [&](void*) { open_next_file_edits.fetch_add(1); });
-  // With a separate wal_dir, DestroyAndReopen() and the test base destructor
-  // remove the WALs in alternative_wal_dir_.
-  for (bool separate_wal_dir : {false, true}) {
-    for (bool avoid_flush : {true, false}) {
-      for (bool precreate : {false, true}) {
-        for (bool reuse_manifest : {true, false}) {
-          if (separate_wal_dir && !(avoid_flush && reuse_manifest)) {
-            // A separate wal_dir runs only with avoid_flush_during_recovery
-            // and reuse_manifest_on_open on, where close would otherwise write
-            // the edit in every round after the first.
-            continue;
-          }
-          SCOPED_TRACE(
-              "separate_wal_dir=" + std::to_string(separate_wal_dir) +
-              " avoid_flush_during_recovery=" + std::to_string(avoid_flush) +
-              " async_wal_precreate=" + std::to_string(precreate) +
-              " reuse_manifest_on_open=" + std::to_string(reuse_manifest));
-          Options options = CurrentOptions();
-          options.create_if_missing = true;
-          options.optimize_manifest_for_recovery = true;
-          options.reuse_manifest_on_open = reuse_manifest;
-          options.avoid_flush_during_recovery = avoid_flush;
-          options.async_wal_precreate = precreate;
-          // WAL recycling turns off async WAL precreation.
-          options.recycle_log_file_num = 0;
-          // Without avoid_flush_during_recovery, each reopen flushes an L0
-          // file. A compaction of those files would add MANIFEST records at
-          // close.
-          options.disable_auto_compactions = true;
-          if (separate_wal_dir) {
-            options.wal_dir = alternative_wal_dir_;
-          }
-          DestroyAndReopen(options);
-          ASSERT_OK(Put("k", "v"));
-          ASSERT_OK(Flush());
-          // Left in the memtable and the WAL, so the CF is not empty at close.
-          ASSERT_OK(Put("k2", "v2"));
-          for (int round = 0; round < 4; ++round) {
-            SCOPED_TRACE("round=" + std::to_string(round));
-            if (!avoid_flush) {
-              // The reopen flushed the data, so write again to keep the CF
-              // not empty at close.
-              ASSERT_OK(Put("k3", std::to_string(round)));
-            }
-            sp->EnableProcessing();
-            records = 0;
-            new_manifests = 0;
-            Close();
-            const int close_records = records.load();
-            const int close_new_manifests = new_manifests.load();
-            records = 0;
-            open_next_file_edits = 0;
-            Reopen(options);
-            const int reopen_records = records.load();
-            sp->DisableProcessing();
-            // A close never starts a new MANIFEST here: the CF always has
-            // unflushed data, so the only close edit is the NextFileNumber
-            // edit, which needs an open MANIFEST file, and that MANIFEST is far
-            // below its size limit (max_manifest_file_size).
-            ASSERT_EQ(0, close_new_manifests);
-            if (separate_wal_dir) {
-              // The next open does not list the WALs in a separate wal_dir, so
-              // neither the close nor the reopen writes anything.
-              ASSERT_EQ(0, close_records);
-              ASSERT_EQ(0, reopen_records);
-              ASSERT_EQ(0, open_next_file_edits.load());
-            } else if (!avoid_flush) {
-              // Every reopen flushes and writes the MANIFEST, so the close
-              // writes nothing. With precreation off, the last flush already
-              // wrote a counter above the current WAL, so without the
-              // avoid_flush_during_recovery check only the precreation cases
-              // would write here.
-              ASSERT_EQ(0, close_records);
-              ASSERT_GT(reopen_records, 0);
-            } else if (reuse_manifest) {
-              // The flush's MANIFEST write came after the current WAL was
-              // created, so the first close has nothing to write. Each reopen
-              // writes nothing, so a later close follows an open whose WAL is
-              // newer than the MANIFEST's NextFileNumber, and it writes one
-              // record.
-              ASSERT_EQ(round > 0 ? 1 : 0, close_records);
-              ASSERT_EQ(0, reopen_records);
-              ASSERT_EQ(0, open_next_file_edits.load());
-            } else {
-              // The first close has nothing to write, as in the reuse case.
-              // Without reuse_manifest_on_open, a reopen that writes nothing
-              // leaves no MANIFEST file open, so the next close writes nothing
-              // and the reopen after it writes a new MANIFEST with the
-              // NextFileNumber edit. This happens in rounds 1 and 3. That
-              // reopen writes the MANIFEST after it creates its WAL.
-              // Precreation creates one more WAL after that write, so with
-              // precreation on, the close in round 2 writes one record and the
-              // reopen after it writes nothing.
-              ASSERT_EQ(precreate && round == 2 ? 1 : 0, close_records);
-              ASSERT_EQ(round % 2 == 1 ? 1 : 0, reopen_records);
-            }
-            ASSERT_EQ("v", Get("k"));
-            ASSERT_EQ("v2", Get("k2"));
-          }
-          Close();
-        }
-      }
-    }
-  }
-  sp->ClearAllCallBacks();
-}
-
 // Shared-option matrix: default-off and disable-before-close should both fall
 // back to recovery-time MANIFEST work, while enable-through-close should avoid
 // MANIFEST appends on a clean reopen.
@@ -1004,17 +629,31 @@ TEST_F(DBBasicTest, OptimizeManifestForRecoveryZeroGrowthOnCleanReopen) {
   ASSERT_OK(Flush());
   Close();
 
+  // Get MANIFEST size after close
+  std::vector<std::string> files;
+  ASSERT_OK(env_->GetChildren(dbname_, &files));
   uint64_t manifest_size_before = 0;
-  ASSERT_NO_FATAL_FAILURE(
-      GetManifestFileSize(env_, dbname_, &manifest_size_before));
+  for (const auto& f : files) {
+    if (f.find("MANIFEST-") == 0) {
+      ASSERT_OK(env_->GetFileSize(dbname_ + "/" + f, &manifest_size_before));
+      break;
+    }
+  }
   ASSERT_GT(manifest_size_before, 0u);
 
   // Reopen - should not grow MANIFEST at all
   Reopen(options);
 
+  // Get MANIFEST size after reopen
+  files.clear();
+  ASSERT_OK(env_->GetChildren(dbname_, &files));
   uint64_t manifest_size_after = 0;
-  ASSERT_NO_FATAL_FAILURE(
-      GetManifestFileSize(env_, dbname_, &manifest_size_after));
+  for (const auto& f : files) {
+    if (f.find("MANIFEST-") == 0) {
+      ASSERT_OK(env_->GetFileSize(dbname_ + "/" + f, &manifest_size_after));
+      break;
+    }
+  }
 
   ASSERT_EQ(manifest_size_before, manifest_size_after)
       << "MANIFEST grew by " << (manifest_size_after - manifest_size_before)
@@ -1730,71 +1369,9 @@ TEST_F(DBBasicTest, ReadOnlyDB) {
             Status::Code::kNotSupported);
 
   std::vector<ColumnFamilyDescriptor> cfds;
-  cfds.emplace_back("blah", options);
+  cfds.push_back({"blah", options});
   ASSERT_EQ(db_->CreateColumnFamilies(cfds, &cfhs).code(),
             Status::Code::kNotSupported);
-}
-
-// A read-only DB can be open while a primary uses the same DB folder, which
-// only the primary may write. So column family drops on a read-only DB must
-// return NotSupported and leave the folder as it was. With
-// track_options_file_number_in_manifest, a drop first writes an OPTIONS file,
-// so both values are checked.
-TEST_F(DBBasicTest, ReadOnlyDBColumnFamilyDropNotSupported) {
-  for (bool track_options_file : {false, true}) {
-    SCOPED_TRACE("track_options_file_number_in_manifest=" +
-                 std::to_string(track_options_file));
-    Options options = CurrentOptions();
-    options.track_options_file_number_in_manifest = track_options_file;
-    DestroyAndReopen(options);
-    CreateAndReopenWithCF({"pikachu"}, options);
-    ASSERT_OK(Put(1, "foo", "v1"));
-    ASSERT_OK(Flush(1));
-    Close();
-
-    std::vector<ColumnFamilyHandle*> read_only_handles;
-    std::unique_ptr<DB> read_only_db;
-    ASSERT_OK(DB::OpenForReadOnly(
-        options, dbname_,
-        {ColumnFamilyDescriptor(kDefaultColumnFamilyName, options),
-         ColumnFamilyDescriptor("pikachu", options)},
-        &read_only_handles, &read_only_db));
-    // The handles must be destroyed before the DB closes, also when an assert
-    // below fails.
-    Defer destroy_handles([&]() {
-      for (ColumnFamilyHandle* handle : read_only_handles) {
-        EXPECT_OK(read_only_db->DestroyColumnFamilyHandle(handle));
-      }
-    });
-    ASSERT_EQ(2, read_only_handles.size());
-
-    // The read-only open can write the info log, so the folder is read after
-    // the open.
-    const auto read_folder = [&](std::vector<std::string>* children,
-                                 std::string* current) {
-      ASSERT_OK(env_->GetChildren(dbname_, children));
-      std::sort(children->begin(), children->end());
-      ASSERT_OK(ReadFileToString(env_, CurrentFileName(dbname_), current));
-    };
-    std::vector<std::string> children_before;
-    std::string current_before;
-    read_folder(&children_before, &current_before);
-
-    Status s = read_only_db->DropColumnFamily(read_only_handles[1]);
-    ASSERT_TRUE(s.IsNotSupported()) << s.ToString();
-    s = read_only_db->DropColumnFamilies({read_only_handles[1]});
-    ASSERT_TRUE(s.IsNotSupported()) << s.ToString();
-
-    std::vector<std::string> children_after;
-    std::string current_after;
-    read_folder(&children_after, &current_after);
-    ASSERT_EQ(children_before, children_after);
-    ASSERT_EQ(current_before, current_after);
-    std::string value;
-    ASSERT_OK(
-        read_only_db->Get(ReadOptions(), read_only_handles[1], "foo", &value));
-    ASSERT_EQ("v1", value);
-  }
 }
 
 TEST_F(DBBasicTest, ReadOnlyDBFlushWAL) {
@@ -1983,44 +1560,6 @@ TEST_F(DBBasicTest, CompactedDB) {
   ASSERT_FALSE((*multiget_output_metadata.newer_version_present)[0]);
   ASSERT_TRUE(metadata_statuses[1].IsNotFound());
   ASSERT_FALSE((*multiget_output_metadata.newer_version_present)[1]);
-  {
-    const std::string expected_aaa_value = DummyString(kFileSize / 2, 'a');
-    const WideColumns expected_aaa_columns{
-        {kDefaultWideColumnName, expected_aaa_value}};
-    PinnableWideColumns get_entity_result;
-    OutputMetadata get_entity_output_metadata = NewerVersionOutputMetadata();
-    ASSERT_OK(db_->GetEntityWithMetadata(metadata_read_options, "aaa",
-                                         &get_entity_result,
-                                         &get_entity_output_metadata));
-    ASSERT_EQ(get_entity_result.columns(), expected_aaa_columns);
-    ASSERT_FALSE(*get_entity_output_metadata.newer_version_present);
-
-    std::array<PinnableWideColumns, 2> entity_results;
-    std::array<Status, 2> entity_statuses;
-    MultiGetOutputMetadata entity_output_metadata =
-        NewerVersionMultiGetOutputMetadata();
-    db_->MultiGetEntityWithMetadata(
-        metadata_read_options, db_->DefaultColumnFamily(), metadata_keys.size(),
-        metadata_keys.data(), entity_results.data(), entity_statuses.data(),
-        &entity_output_metadata);
-    ASSERT_OK(entity_statuses[0]);
-    ASSERT_EQ(entity_results[0].columns(), expected_aaa_columns);
-    ASSERT_TRUE(entity_statuses[1].IsNotFound());
-    ASSERT_EQ(*entity_output_metadata.newer_version_present,
-              (std::vector<uint8_t>{0, 0}));
-
-    std::array<PinnableAttributeGroups, 2> attribute_group_results;
-    attribute_group_results[0].emplace_back(db_->DefaultColumnFamily());
-    attribute_group_results[1].emplace_back(db_->DefaultColumnFamily());
-    db_->MultiGetEntityWithMetadata(
-        metadata_read_options, metadata_keys.size(), metadata_keys.data(),
-        attribute_group_results.data(), &entity_output_metadata);
-    ASSERT_OK(attribute_group_results[0][0].status());
-    ASSERT_EQ(attribute_group_results[0][0].columns(), expected_aaa_columns);
-    ASSERT_TRUE(attribute_group_results[1][0].status().IsNotFound());
-    ASSERT_EQ(*entity_output_metadata.newer_version_present,
-              (std::vector<uint8_t>{0, 0}));
-  }
   db_->ReleaseSnapshot(metadata_snapshot);
 
   ASSERT_TRUE(db_->GetWithMetadata(ReadOptions(), db_->DefaultColumnFamily(),
@@ -2637,35 +2176,6 @@ TEST_F(DBBasicTest, ReadOnlyNewerVersionPresentReturnsFalse) {
   ASSERT_EQ(1, multiget_output_metadata.newer_version_present->size());
   ASSERT_FALSE((*multiget_output_metadata.newer_version_present)[0]);
 
-  const WideColumns expected_columns{{kDefaultWideColumnName, "value"}};
-  PinnableWideColumns entity_result;
-  OutputMetadata get_entity_output_metadata = NewerVersionOutputMetadata();
-  ASSERT_OK(db_->GetEntityWithMetadata(read_options, handles_[1], "key",
-                                       &entity_result,
-                                       &get_entity_output_metadata));
-  ASSERT_EQ(entity_result.columns(), expected_columns);
-  ASSERT_FALSE(*get_entity_output_metadata.newer_version_present);
-
-  Status entity_status;
-  MultiGetOutputMetadata entity_output_metadata =
-      NewerVersionMultiGetOutputMetadata();
-  db_->MultiGetEntityWithMetadata(read_options, handles_[1], keys.size(),
-                                  keys.data(), &entity_result, &entity_status,
-                                  &entity_output_metadata);
-  ASSERT_OK(entity_status);
-  ASSERT_EQ(entity_result.columns(), expected_columns);
-  ASSERT_EQ(*entity_output_metadata.newer_version_present,
-            std::vector<uint8_t>{0});
-
-  PinnableAttributeGroups attribute_groups;
-  attribute_groups.emplace_back(handles_[1]);
-  db_->MultiGetEntityWithMetadata(read_options, keys.size(), keys.data(),
-                                  &attribute_groups, &entity_output_metadata);
-  ASSERT_OK(attribute_groups[0].status());
-  ASSERT_EQ(attribute_groups[0].columns(), expected_columns);
-  ASSERT_EQ(*entity_output_metadata.newer_version_present,
-            std::vector<uint8_t>{0});
-
   db_->ReleaseSnapshot(snapshot);
 }
 
@@ -2996,117 +2506,6 @@ TEST_P(DBBasicGetWithParam, Snapshot) {
 #if USE_COROUTINES
 INSTANTIATE_TEST_CASE_P(DBBasicGetWithParam, DBBasicGetWithParam,
                         testing::Bool());
-
-TEST_F(DBBasicTest, CoroutineGetOnFileOpenedBeforeReadExecutorStarts) {
-  if (!FOLLY_HAS_LIBURING || mem_env_ || encrypted_env_) {
-    ROCKSDB_GTEST_SKIP("Needs liburing and the posix FileSystem");
-    return;
-  }
-  // A fresh FileSystem, so its read executor is not started yet.
-  std::shared_ptr<FileSystem> fs;
-  ASSERT_OK(FileSystem::CreateFromString(ConfigOptions(), "posix://", &fs));
-  std::unique_ptr<Env> env = NewCompositeEnv(fs);
-  Options options = CurrentOptions();
-  options.env = env.get();
-  options.max_open_files = -1;
-  options.read_io_executor_threads = 0;
-  options.statistics = CreateDBStatistics();
-  DestroyAndReopen(options);
-  Defer close_db([this]() { Close(); });
-  ASSERT_OK(Put("key", "value"));
-  // Opens the table file while the FileSystem has no read executor.
-  ASSERT_OK(Flush());
-  ASSERT_EQ(fs->GetReadExecutor(), nullptr);
-
-  fs->SetReadIOExecutorThreads(1);
-  ASSERT_NE(fs->GetReadExecutor(), nullptr);
-  int coroutine_read_count = 0;
-  SyncPoint::GetInstance()->SetCallBack(
-      "RandomAccessFileReader::ReadCoroutine:SubmitReadAsync",
-      [&](void*) { ++coroutine_read_count; });
-  SyncPoint::GetInstance()->EnableProcessing();
-  Defer clear_sync_point([]() {
-    SyncPoint::GetInstance()->DisableProcessing();
-    SyncPoint::GetInstance()->ClearAllCallBacks();
-  });
-  ReadOptions read_options;
-  read_options.fill_cache = false;
-  std::string value;
-  ASSERT_OK(folly::coro::blockingWait(
-      CoroDB::CoGet(db_.get(), read_options, "key", &value)));
-  ASSERT_EQ(value, "value");
-  ASSERT_GT(coroutine_read_count, 0);
-  // Fell back to synchronous reads, which don't use the EventBaseManager.
-  if (TestGetTickerCount(options, FILE_SUBMIT_ASYNC_READ_FALLBACK) > 0) {
-    ROCKSDB_GTEST_SKIP("Needs io_uring");
-  }
-}
-
-TEST_F(DBBasicTest, CoroutineReadsStartInlineOnReadExecutor) {
-  if (!FOLLY_HAS_LIBURING || mem_env_ || encrypted_env_) {
-    ROCKSDB_GTEST_SKIP("Needs liburing and the posix FileSystem");
-    return;
-  }
-  Options options = CurrentOptions();
-  // SpecialEnv's FileSystem has no read executor.
-  options.env = Env::Default();
-  Reopen(options);
-  // The synchronous fallbacks would also pass the checks below.
-  ASSERT_NE(db_->GetCoroDB(), nullptr);
-  folly::IOExecutor* read_executor = db_->GetFileSystem()->GetReadExecutor();
-  ASSERT_NE(read_executor, nullptr);
-  ASSERT_OK(Put("key", "value"));
-  folly::EventBase* event_base = read_executor->getEventBase();
-  ASSERT_NE(event_base, nullptr);
-
-  // On a read executor thread, a memtable hit completes before GetAsync()
-  // returns.
-  class Callback final : public DB::AsyncCallback {
-   public:
-    void OnComplete() override { done.set_value(); }
-    std::promise<void> done;
-  } callback;
-  std::future<void> done = callback.done.get_future();
-  Status status;
-  std::string value;
-  bool done_on_return = false;
-  event_base->runInEventBaseThreadAndWait([&] {
-    db_->GetAsync(ReadOptions(), "key", &value, status, callback);
-    done_on_return = done.wait_for(std::chrono::seconds::zero()) ==
-                     std::future_status::ready;
-  });
-  done.wait();
-  ASSERT_TRUE(done_on_return);
-  ASSERT_OK(status);
-  ASSERT_EQ(value, "value");
-
-  // CoMultiGet() awaited on a read executor EventBase runs before work queued
-  // on that EventBase earlier.
-  bool queued_work_ran = false;
-  bool queued_work_ran_first = true;
-  std::promise<void> queued_work_promise;
-  std::future<void> queued_work_done = queued_work_promise.get_future();
-  std::vector<std::string> values;
-  std::vector<Status> statuses =
-      folly::coro::blockingWait(folly::coro::co_withExecutor(
-          folly::Executor::getKeepAliveToken(event_base),
-          [&]() -> folly::coro::Task<std::vector<Status>> {
-            event_base->runInEventBaseThread([&] {
-              queued_work_ran = true;
-              queued_work_promise.set_value();
-            });
-            std::vector<Status> result = co_await CoroDB::CoMultiGet(
-                db_.get(), ReadOptions(), {"key"}, &values);
-            queued_work_ran_first = queued_work_ran;
-            co_return result;
-          }()));
-  // The queued work references this frame.
-  queued_work_done.wait();
-  ASSERT_FALSE(queued_work_ran_first);
-  ASSERT_EQ(statuses.size(), 1);
-  ASSERT_OK(statuses[0]);
-  ASSERT_EQ(values, std::vector<std::string>{"value"});
-}
 #else
 INSTANTIATE_TEST_CASE_P(DBBasicGetWithParam, DBBasicGetWithParam,
                         testing::Values(false));
@@ -3185,7 +2584,7 @@ INSTANTIATE_TEST_CASE_P(
     DBBasicMultiConfigs, DBBasicMultiConfigs,
     ::testing::ValuesIn(DBBasicMultiConfigs::GenerateOptionConfigs()));
 
-TEST_F(DBBasicTest, DBOpenOptions) {
+TEST_F(DBBasicTest, DBOpen_Options) {
   Options options = CurrentOptions();
   Close();
   Destroy(options);
@@ -3564,7 +2963,7 @@ TEST_P(DBBlockChecksumTest, BlockChecksumTest) {
   Options options = CurrentOptions();
   const int kNumPerFile = 2;
 
-  const auto& algs = GetSupportedChecksums();
+  const auto algs = GetSupportedChecksums();
   const int algs_size = static_cast<int>(algs.size());
 
   // generate one table with each type of checksum
@@ -3659,7 +3058,7 @@ class TestEnv : public EnvWrapper {
 
   Status NewLogger(const std::string& /*fname*/,
                    std::shared_ptr<Logger>* result) override {
-    *result = std::make_shared<TestLogger>(this);
+    result->reset(new TestLogger(this));
     return Status::OK();
   }
 
@@ -3711,7 +3110,7 @@ TEST_F(DBBasicTest, DBClose) {
   ASSERT_EQ(env->GetCloseCount(), 3);
 
   // Provide our own logger and ensure DB::Close() does not close it
-  options.info_log = std::make_shared<TestEnv::TestLogger>(env);
+  options.info_log.reset(new TestEnv::TestLogger(env));
   s = DB::Open(options, dbname, &db);
   ASSERT_OK(s);
   ASSERT_TRUE(db != nullptr);
@@ -4371,10 +3770,9 @@ TEST_P(DBMultiGetTestWithParam, MultiGetDuplicatesEmptyLevel) {
       BlockBasedTableOptions::IndexType::kTwoLevelIndexSearch;
   table_opts.cache_index_and_filter_blocks = true;
   table_opts.block_cache = cache_opts.MakeSharedCache();
-  table_opts.flush_block_policy_factory =
-      std::make_shared<MyFlushBlockPolicyFactory>(1);
+  table_opts.flush_block_policy_factory.reset(new MyFlushBlockPolicyFactory(1));
 
-  options.table_factory = std::make_shared<BlockBasedTableFactory>(table_opts);
+  options.table_factory.reset(new BlockBasedTableFactory(table_opts));
   Reopen(options);
   int key;
 
@@ -4471,10 +3869,9 @@ TEST_P(DBMultiGetTestWithParam, MultiGetDuplicatesNonEmptyLevel) {
       BlockBasedTableOptions::IndexType::kTwoLevelIndexSearch;
   table_opts.cache_index_and_filter_blocks = true;
   table_opts.block_cache = cache_opts.MakeSharedCache();
-  table_opts.flush_block_policy_factory =
-      std::make_shared<MyFlushBlockPolicyFactory>(1);
+  table_opts.flush_block_policy_factory.reset(new MyFlushBlockPolicyFactory(1));
 
-  options.table_factory = std::make_shared<BlockBasedTableFactory>(table_opts);
+  options.table_factory.reset(new BlockBasedTableFactory(table_opts));
   Reopen(options);
   int key;
 
@@ -5212,13 +4609,12 @@ INSTANTIATE_TEST_CASE_P(DBMultiGetTestWithParam, DBMultiGetTestWithParam,
 #if USE_COROUTINES
 class DBMultiGetAsyncIOTest
     : public DBBasicTest,
-      public ::testing::WithParamInterface<std::tuple<bool, bool, bool>> {
+      public ::testing::WithParamInterface<std::tuple<bool, bool>> {
  public:
   DBMultiGetAsyncIOTest()
       : DBBasicTest(),
         optimize_multiget_for_io_(std::get<0>(GetParam())),
         use_coroutine_(std::get<1>(GetParam())),
-        use_direct_io_(std::get<2>(GetParam())),
         statistics_(ROCKSDB_NAMESPACE::CreateDBStatistics()) {
     BlockBasedTableOptions bbto;
     bbto.filter_policy.reset(NewBloomFilterPolicy(10));
@@ -5227,7 +4623,6 @@ class DBMultiGetAsyncIOTest
     options_.statistics = statistics_;
     options_.table_factory.reset(NewBlockBasedTableFactory(bbto));
     options_.env = Env::Default();
-    options_.use_direct_reads = use_direct_io_ && IsDirectIOSupported();
     Reopen(options_);
     int num_keys = 0;
 
@@ -5291,12 +4686,6 @@ class DBMultiGetAsyncIOTest
     EXPECT_EQ(0, num_keys);
   }
 
-  void SetUp() override {
-    if (use_direct_io_ && !options_.use_direct_reads) {
-      ROCKSDB_GTEST_SKIP("Direct IO is not supported");
-    }
-  }
-
   const std::shared_ptr<Statistics>& statistics() { return statistics_; }
 
  protected:
@@ -5331,7 +4720,6 @@ class DBMultiGetAsyncIOTest
 
   const bool optimize_multiget_for_io_;
   const bool use_coroutine_;
-  const bool use_direct_io_;
 
  private:
   std::shared_ptr<Statistics> statistics_;
@@ -5781,8 +5169,7 @@ TEST_P(DBMultiGetAsyncIOTest, MixedReadAsyncFallbackPropagatesPollError) {
 #endif  // ROCKSDB_IOURING_PRESENT
 
 INSTANTIATE_TEST_CASE_P(DBMultiGetAsyncIOTest, DBMultiGetAsyncIOTest,
-                        testing::Combine(testing::Bool(), testing::Bool(),
-                                         testing::Bool()));
+                        testing::Combine(testing::Bool(), testing::Bool()));
 #endif  // USE_COROUTINES
 
 TEST_F(DBBasicTest, MultiGetStats) {
@@ -6269,53 +5656,6 @@ TEST_F(DBBasicTest, BestEffortsRecoveryWithVersionBuildingFailure) {
   ASSERT_TRUE(s.IsCorruption());
   SyncPoint::GetInstance()->DisableProcessing();
   SyncPoint::GetInstance()->ClearAllCallBacks();
-}
-
-// Recovery replays the MANIFEST onto an empty base Version, so the recovered
-// LSM shape is only checked when the final Version is built. That failure has
-// to fail DB::Open; if it is lost, the column family opens with no files and
-// they become deletion candidates.
-TEST_F(DBBasicTest, OpenFailsWhenRecoveredVersionFailsConsistencyCheck) {
-  Options options = CurrentOptions();
-  options.disable_auto_compactions = true;
-  DestroyAndReopen(options);
-  ASSERT_OK(Put("a", "value_a"));
-  ASSERT_OK(Flush());
-  ASSERT_OK(Put("b", "value_b"));
-  ASSERT_OK(Flush());
-  Close();
-
-  // The file-pair hook only fires for a level holding at least two files.
-  // During recovery that is the recovered Version, never the empty replay base,
-  // so it targets the one check that runs after the edits are applied. An
-  // injection on every check would fail replay itself and never reach that
-  // check.
-  bool armed = false;
-  bool injected = false;
-  SyncPoint::GetInstance()->DisableProcessing();
-  SyncPoint::GetInstance()->ClearAllCallBacks();
-  SyncPoint::GetInstance()->SetCallBack("VersionBuilder::CheckConsistency0",
-                                        [&](void*) { armed = !injected; });
-  SyncPoint::GetInstance()->SetCallBack(
-      "VersionBuilder::CheckConsistencyBeforeReturn", [&](void* arg) {
-        if (armed) {
-          ASSERT_NE(nullptr, arg);
-          *static_cast<Status*>(arg) = Status::Corruption("Inject corruption");
-          armed = false;
-          injected = true;
-        }
-      });
-  SyncPoint::GetInstance()->EnableProcessing();
-
-  Status s = TryReopen(options);
-  SyncPoint::GetInstance()->DisableProcessing();
-  SyncPoint::GetInstance()->ClearAllCallBacks();
-  ASSERT_EQ(Status::Code::kCorruption, s.code()) << s.ToString();
-  ASSERT_TRUE(injected);
-
-  Reopen(options);
-  ASSERT_EQ("value_a", Get("a"));
-  ASSERT_EQ("value_b", Get("b"));
 }
 
 namespace {
@@ -6855,7 +6195,6 @@ TEST_F(DBBasicTest, ConcurrentlyCloseDB) {
   Options options = CurrentOptions();
   DestroyAndReopen(options);
   std::vector<std::thread> workers;
-  workers.reserve(10);
   for (int i = 0; i < 10; i++) {
     workers.emplace_back([&]() {
       auto s = db_->Close();
@@ -6877,7 +6216,7 @@ class DBBasicTestTrackWal : public DBTestBase,
     VectorLogPtr log_files;
     EXPECT_OK(dbfull()->GetSortedWalFiles(log_files));
     return static_cast<int>(log_files.size());
-  }
+  };
 };
 
 TEST_P(DBBasicTestTrackWal, DoNotTrackObsoleteWal) {
@@ -6925,7 +6264,7 @@ INSTANTIATE_TEST_CASE_P(DBBasicTestTrackWal, DBBasicTestTrackWal,
 
 class DBBasicTestMultiGet : public DBTestBase {
  public:
-  DBBasicTestMultiGet(const std::string& test_dir, int num_cfs,
+  DBBasicTestMultiGet(std::string test_dir, int num_cfs,
                       bool uncompressed_cache, bool _compression_enabled,
                       bool _fill_cache, uint32_t compression_parallel_threads)
       : DBTestBase(test_dir, /*env_do_fsync=*/false) {
@@ -6968,8 +6307,8 @@ class DBBasicTestMultiGet : public DBTestBase {
     } else {
       table_options.pin_l0_filter_and_index_blocks_in_cache = true;
     }
-    table_options.flush_block_policy_factory =
-        std::make_shared<MyFlushBlockPolicyFactory>(10);
+    table_options.flush_block_policy_factory.reset(
+        new MyFlushBlockPolicyFactory(10));
     options.table_factory.reset(NewBlockBasedTableFactory(table_options));
     if (!compression_enabled_) {
       options.compression = kNoCompression;
@@ -7247,10 +6586,11 @@ TEST_P(DBBasicTestWithParallelIO, MultiGet) {
 
 TEST_P(DBBasicTestWithParallelIO, MultiGetDirectIO) {
   class FakeDirectIOEnv : public EnvWrapper {
+    class FakeDirectIOSequentialFile;
     class FakeDirectIORandomAccessFile;
 
    public:
-    explicit FakeDirectIOEnv(Env* env) : EnvWrapper(env) {}
+    FakeDirectIOEnv(Env* env) : EnvWrapper(env) {}
     static const char* kClassName() { return "FakeDirectIOEnv"; }
     const char* Name() const override { return kClassName(); }
 
@@ -7270,10 +6610,22 @@ TEST_P(DBBasicTestWithParallelIO, MultiGetDirectIO) {
     }
 
    private:
+    class FakeDirectIOSequentialFile : public SequentialFileWrapper {
+     public:
+      FakeDirectIOSequentialFile(std::unique_ptr<SequentialFile>&& file)
+          : SequentialFileWrapper(file.get()), file_(std::move(file)) {}
+      ~FakeDirectIOSequentialFile() override {}
+
+      bool use_direct_io() const override { return true; }
+      size_t GetRequiredBufferAlignment() const override { return 1; }
+
+     private:
+      std::unique_ptr<SequentialFile> file_;
+    };
+
     class FakeDirectIORandomAccessFile : public RandomAccessFileWrapper {
      public:
-      explicit FakeDirectIORandomAccessFile(
-          std::unique_ptr<RandomAccessFile>&& file)
+      FakeDirectIORandomAccessFile(std::unique_ptr<RandomAccessFile>&& file)
           : RandomAccessFileWrapper(file.get()), file_(std::move(file)) {}
       ~FakeDirectIORandomAccessFile() override {}
 
@@ -7568,9 +6920,9 @@ class DeadlineFS : public FileSystemWrapper {
 
  private:
   // The number of IOs to trigger the delay after
-  int delay_trigger_ = 0;
+  int delay_trigger_;
   // Current IO count
-  int io_count_ = 0;
+  int io_count_;
   // ReadOptions deadline for the Get/MultiGet/Iterator
   std::chrono::microseconds deadline_;
   // ReadOptions io_timeout for the Get/MultiGet/Iterator
@@ -7885,8 +7237,7 @@ TEST_F(DBBasicTest, VerifyFileChecksums) {
   // error.
   class MisnamedFileChecksumGenerator : public FileChecksumGenCrc32c {
    public:
-    explicit MisnamedFileChecksumGenerator(
-        const FileChecksumGenContext& context)
+    MisnamedFileChecksumGenerator(const FileChecksumGenContext& context)
         : FileChecksumGenCrc32c(context) {}
 
     const char* Name() const override { return "sha1"; }
@@ -7901,8 +7252,7 @@ TEST_F(DBBasicTest, VerifyFileChecksums) {
     }
   };
 
-  options.file_checksum_gen_factory =
-      std::make_shared<MisnamedFileChecksumGenFactory>();
+  options.file_checksum_gen_factory.reset(new MisnamedFileChecksumGenFactory());
   Reopen(options);
   ASSERT_TRUE(db_->VerifyFileChecksums(ReadOptions()).IsInvalidArgument());
 }
@@ -7962,97 +7312,6 @@ TEST_F(DBBasicTest, VerifyFileChecksumsReadahead) {
   ASSERT_TRUE(last_read);
   ASSERT_EQ(env_->random_read_counter_.Read(),
             (sst_size + alignment - 1) / (alignment));
-}
-
-TEST_F(DBBasicTest, MultiGetMultiCFLastTryReadsSequenceUnderMutex) {
-  // A multi-column-family MultiGet() without a snapshot retries while a
-  // column family's memtable changes under it. A write and a flush in column
-  // family 2 during each of the first two tries force the last try, which
-  // takes the DB mutex. Right before that try takes the mutex, k in column
-  // family 1 is overwritten with v2 and flushed. v1 and v2 are in the same
-  // memtable and no snapshot protects v1, so the flush keeps only v2. The
-  // last try must read its sequence number under the mutex, after v2: a
-  // sequence number read before the write sees no version of k.
-  CreateAndReopenWithCF({"one", "two"}, CurrentOptions());
-  ASSERT_OK(Put(0, "a", "x"));
-  ASSERT_OK(Put(1, "k", "v1"));
-  ASSERT_OK(Put(2, "b", "z"));
-
-  bool last_try = false;
-  int forced_retries = 0;
-  int refs = 0;
-  SyncPoint::GetInstance()->SetCallBack(
-      "DBImpl::MultiCFSnapshot::AfterRefSV", [&](void* /*arg*/) {
-        // Runs once per column family and try. After the first reference of
-        // a try, a write and a flush give column family 2 a new memtable whose
-        // earliest sequence number is above the try's sequence number, so the
-        // try retries.
-        if (last_try || forced_retries >= 2 || (refs++ % 3) != 0) {
-          return;
-        }
-        ++forced_retries;
-        ASSERT_OK(Put(2, "other" + std::to_string(forced_retries), "y"));
-        ASSERT_OK(Flush(2));
-      });
-  SyncPoint::GetInstance()->SetCallBack("DBImpl::MultiCFSnapshot::LastTry",
-                                        [&](void* /*arg*/) {
-                                          last_try = true;
-                                          ASSERT_OK(Put(1, "k", "v2"));
-                                          ASSERT_OK(Flush(1));
-                                        });
-  SyncPoint::GetInstance()->EnableProcessing();
-  const std::vector<std::string> values = MultiGet(
-      {0, 1, 2}, {"a", "k", "b"}, /*snapshot=*/nullptr, /*batched=*/true);
-  SyncPoint::GetInstance()->DisableProcessing();
-  SyncPoint::GetInstance()->ClearAllCallBacks();
-  ASSERT_TRUE(last_try);
-  ASSERT_EQ(2, forced_retries);
-  const std::vector<std::string> expected = {"x", "v2", "z"};
-  ASSERT_EQ(expected, values);
-}
-
-TEST_F(DBBasicTest, MultiGetMultiCFPersistedTierReadsSequenceUnderMutex) {
-  // A multi-column-family MultiGet() with kPersistedTier and no snapshot takes
-  // the DB mutex on its first try. Writes use the WAL, so kPersistedTier also
-  // reads the memtables. k in column family 1 has v0 in an SST file and v1 in
-  // the memtable. Right before the try takes the mutex, k is overwritten with
-  // v2 and flushed. v1 and v2 are in the same memtable and no snapshot
-  // protects v1, so the flush keeps only v2. The try must read its sequence
-  // number under the mutex, after v2: a sequence number read before the write
-  // skips v2 and finds v0, a value that was overwritten before the read.
-  CreateAndReopenWithCF({"one", "two"}, CurrentOptions());
-  ASSERT_OK(Put(0, "a", "x"));
-  ASSERT_OK(Put(1, "k", "v0"));
-  ASSERT_OK(Flush(1));
-  ASSERT_OK(Put(1, "k", "v1"));
-  ASSERT_OK(Put(2, "b", "z"));
-
-  int mutex_tries = 0;
-  SyncPoint::GetInstance()->SetCallBack("DBImpl::MultiCFSnapshot::LastTry",
-                                        [&](void* /*arg*/) {
-                                          ++mutex_tries;
-                                          ASSERT_OK(Put(1, "k", "v2"));
-                                          ASSERT_OK(Flush(1));
-                                        });
-  SyncPoint::GetInstance()->EnableProcessing();
-  ReadOptions read_options;
-  read_options.read_tier = kPersistedTier;
-  std::vector<ColumnFamilyHandle*> cfs = {handles_[0], handles_[1],
-                                          handles_[2]};
-  std::vector<Slice> keys = {"a", "k", "b"};
-  std::vector<PinnableSlice> values(keys.size());
-  std::vector<Status> statuses(keys.size());
-  db_->MultiGet(read_options, keys.size(), cfs.data(), keys.data(),
-                values.data(), statuses.data());
-  SyncPoint::GetInstance()->DisableProcessing();
-  SyncPoint::GetInstance()->ClearAllCallBacks();
-  ASSERT_EQ(1, mutex_tries);
-  for (const Status& s : statuses) {
-    ASSERT_OK(s);
-  }
-  ASSERT_EQ("x", values[0].ToString());
-  ASSERT_EQ("v2", values[1].ToString());
-  ASSERT_EQ("z", values[2].ToString());
 }
 
 TEST_F(DBBasicTest, DisallowMemtableWrite) {

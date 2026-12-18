@@ -5,35 +5,16 @@
 
 #pragma once
 
-#include <cassert>
-#include <chrono>
-#include <cstddef>
-#include <cstdint>
-#include <functional>
-#include <memory>
-#include <set>
-#include <string>
 #include <unordered_map>
-#include <utility>
 
 #include "file/random_access_file_reader.h"
 #include "file/writable_file_writer.h"
-#include "rocksdb/advanced_cache.h"
-#include "rocksdb/file_system.h"
-#include "rocksdb/io_status.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/secondary_cache.h"
-#include "rocksdb/slice.h"
-#include "rocksdb/status.h"
-#include "rocksdb/system_clock.h"
-#include "rocksdb/table.h"
 #include "rocksdb/utilities/cache_dump_load.h"
 #include "table/block_based/block.h"
 #include "table/block_based/block_type.h"
 #include "table/block_based/cachable_entry.h"
 #include "table/block_based/parsed_full_filter_block.h"
 #include "table/block_based/reader_common.h"
-#include "util/coding.h"
 #include "util/hash_containers.h"
 
 namespace ROCKSDB_NAMESPACE {
@@ -81,21 +62,21 @@ struct DumpUnitMeta {
 struct DumpUnit {
   // The timestamp when the block is identified, copied, and dumped from block
   // cache
-  uint64_t timestamp = 0;
+  uint64_t timestamp;
   // The type of the block
-  CacheDumpUnitType type = CacheDumpUnitType::kBlockTypeMax;
+  CacheDumpUnitType type;
   // The key of this block when the block is referenced by this Cache
   Slice key;
   // The block size
-  size_t value_len = 0;
+  size_t value_len;
   // The Crc32c checksum of the block
-  uint32_t value_checksum = 0;
+  uint32_t value_checksum;
   // Pointer to the block. Note that, in the dump process, it points to a memory
   // buffer copied from cache block. The buffer is freed when we process the
   // next block. In the load process, we use an std::string to store the
   // serialized dump_unit read from the reader. So it points to the memory
   // address of the begin of the block in this string.
-  void* value = nullptr;
+  void* value;
 
   DumpUnit() { reset(); }
 
@@ -140,15 +121,15 @@ class CacheDumperImpl : public CacheDumper {
   CacheDumpOptions options_;
   std::shared_ptr<Cache> cache_;
   std::unique_ptr<CacheDumpWriter> writer_;
-  SystemClock* clock_ = nullptr;
-  uint32_t sequence_num_ = 0;
+  SystemClock* clock_;
+  uint32_t sequence_num_;
   // The cache key prefix filter. Currently, we use db_session_id as the prefix,
   // so using std::set to store the prefixes as filter is enough. Further
   // improvement can be applied like BloomFilter or others to speedup the
   // filtering.
   std::set<std::string> prefix_filter_;
   // Deadline for dumper in microseconds.
-  std::chrono::microseconds deadline_{};
+  std::chrono::microseconds deadline_;
   uint64_t dumped_size_bytes_;
   // dump all keys of cache if user doesn't call SetDumpFilter
   bool dump_all_keys_ = true;

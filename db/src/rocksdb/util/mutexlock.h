@@ -8,18 +8,15 @@
 // found in the LICENSE file. See the AUTHORS file for names of contributors.
 
 #pragma once
+#include <assert.h>
+
 #include <atomic>
-#include <cassert>
-#include <cstddef>
-#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <thread>
 
 #include "port/port.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
 #include "util/fastrange.h"
 #include "util/hash.h"
 

@@ -5,14 +5,7 @@
 
 #pragma once
 
-#include <array>
-#include <memory>
-
-#include "rocksdb/advanced_compression.h"
-#include "rocksdb/compression_type.h"
-#include "rocksdb/rocksdb_namespace.h"
 #include "test_util/testutil.h"
-#include "util/random.h"
 
 namespace ROCKSDB_NAMESPACE {
 

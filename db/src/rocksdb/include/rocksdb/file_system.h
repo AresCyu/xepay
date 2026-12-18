@@ -16,36 +16,26 @@
 
 #pragma once
 
+#include <stdint.h>
+
 #include <any>
-#include <atomic>
-#include <cassert>
 #include <chrono>
 #include <cstdarg>
-#include <cstddef>
-#include <cstdint>
 #include <functional>
 #include <limits>
-#include <map>
 #include <memory>
 #include <shared_mutex>
 #include <sstream>
 #include <string>
 #include <unordered_map>
-#include <utility>
 #include <vector>
 
-#include "rocksdb/configurable.h"
 #include "rocksdb/customizable.h"
 #include "rocksdb/env.h"
 #include "rocksdb/io_status.h"
 #include "rocksdb/options.h"
-#include "rocksdb/read_source.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
-#include "rocksdb/status.h"
 #include "rocksdb/table.h"
 #include "rocksdb/thread_status.h"
-#include "rocksdb/types.h"
 
 namespace folly {
 class IOExecutor;
@@ -60,6 +50,7 @@ class FSRandomRWFile;
 class FSSequentialFile;
 class FSWritableFile;
 class Logger;
+class Slice;
 struct ImmutableDBOptions;
 struct MutableDBOptions;
 class RateLimiter;
@@ -124,14 +115,7 @@ struct IOOptions {
   // rate_limiter_priority
   Env::IOPriority rate_limiter_priority;
 
-  // Type of data being read/written. This is a hint that a FileSystem may
-  // use, e.g. to give small metadata IO priority over bulk data IO. RocksDB
-  // sets IOType::kManifest for IO on MANIFEST files and IOType::kMetadata for
-  // IO on CURRENT, IDENTITY and OPTIONS files and their temporary files, both
-  // in FileOptions::io_options when opening such a file and in the IOOptions
-  // of later IO on it. Other IO, such as WAL, SST and blob file IO, and calls
-  // made through Env APIs (which take no IOOptions) may carry
-  // IOType::kUnknown.
+  // Type of data being read/written
   IOType type;
 
   // EXPERIMENTAL
@@ -200,10 +184,7 @@ struct DirFsyncOptions {
 // File-scope contracts that describe how RocksDB will open/create and access a
 // file. A FileSystem that detects a contract violation must return a non-OK
 // status or preserve its normal valid semantics; it must not expose undefined
-// or corrupt data. kAtomicReplaceOnClose is different: it is a guarantee that
-// the file system gives, not a promise by RocksDB. RocksDB requests it only
-// from a file system that reports support for it, and that file system must
-// keep it.
+// or corrupt data.
 enum class FileOpenContract : uint8_t {
   kDefault = 0,
   // RocksDB will not call ReopenWritableFile for this file to overwrite,
@@ -211,74 +192,6 @@ enum class FileOpenContract : uint8_t {
   kNoReopenForWrite = 1 << 0,
   // RocksDB will not open readers while this file is open for write.
   kNoReadersWhileOpenForWrite = 1 << 1,
-  // EXPERIMENTAL. The file replaces any old file with the same name in one
-  // step at Close(). RocksDB requests this contract only from a file system
-  // whose SupportsAtomicReplaceOnClose() returns true, and only on
-  // NewWritableFile(). It uses it to write the CURRENT, IDENTITY and OPTIONS
-  // files of a DB under their final names, without a temp file and a rename.
-  // RocksDB can change which files it writes this way, so the file system
-  // must honor the contract on each open that requests it and must not depend
-  // on file names. Files opened without it keep the normal semantics.
-  //
-  // In this comment, a file is published when its new content becomes visible
-  // under its name. A file opened with this contract must have these
-  // properties:
-  // 1. The file is not published before Close() is called. NewWritableFile()
-  //    must not create, truncate or replace the visible file: until Close(),
-  //    the name shows the old file, or no file if there was none. For example,
-  //    a POSIX file system truncates the file at open, so it cannot honor this
-  //    contract. Flush(), Sync() and Fsync() must not publish the file. Before
-  //    Close(), the usual rules of FSWritableFile::Flush() and Sync() do not
-  //    apply: the data need not be readable under the name or durable until
-  //    Close() publishes it.
-  // 2. Close() atomically replaces any old file with the same name.
-  // 3. The new content is durable under the file name when Close() returns
-  //    OK. This includes the directory entry of the name: the file system
-  //    must not wait for a later directory sync to make the name durable.
-  // 4. When every Append(), Sync() and Fsync() call succeeded and then
-  //    Close() fails or the process crashes before Close() returns, the name
-  //    shows the old content or the complete new content. If there was no old
-  //    file, the name may show no file. It never shows a mix or a part. So a
-  //    failed Close() may have published the file, for example when the reply
-  //    of a remote file system is lost. But when Close() returns, with any
-  //    status, the file is either published or never will be. RocksDB needs
-  //    this for CURRENT: after a failed Close() of CURRENT, the DB can stay
-  //    open and write a newer MANIFEST and CURRENT, for example in
-  //    DB::Resume(). A late publish of the older CURRENT would then name a
-  //    MANIFEST that is obsolete or deleted, and the DB could not be opened.
-  // 5. The FSWritableFile destructor must not publish the file when Close()
-  //    is not called, or when Close() was called and published nothing.
-  //    After a failed Append(), Sync() or Fsync(), RocksDB destroys the file
-  //    without calling Close(), so that the old content stays.
-  // 6. A crash or a restart can stop a publish before Close() returns. Such
-  //    an unfinished publish must be completed or abandoned for good before
-  //    the file is opened again, for reading or for writing, by any client.
-  //    On a shared remote file system, that client can be another host, for
-  //    example a failover host, a secondary instance or a backup reader, not
-  //    only the restarted process. So the unfinished publish never replaces
-  //    content that was written after it, and a reader never sees the file
-  //    change later. RocksDB needs this for CURRENT. The reopened DB can write
-  //    a newer MANIFEST and CURRENT. With DBOptions::reuse_manifest_on_open,
-  //    it can instead read CURRENT, append to the MANIFEST that CURRENT
-  //    names, and write no new CURRENT. In both cases, a late publish of the
-  //    older CURRENT would name an older MANIFEST. That MANIFEST is missing
-  //    the newer changes, or it is obsolete or deleted. The DB could then be
-  //    corrupt, or it could fail to open.
-  //
-  // RocksDB writes the whole content with one Append(), then calls Sync() or
-  // Fsync(), then Close(). Directory syncs keep their normal meaning: they make
-  // the directory entries of new and deleted files durable. After a successful
-  // Close(), RocksDB syncs a directory with reason kNewFileSynced if the caller
-  // of the write passes a directory handle or path, and syncs no directory
-  // otherwise. For CURRENT, that directory is not always the DB directory, for
-  // example when it is a cf_paths directory. Before it writes the CURRENT file
-  // of a DB this way, it syncs the DB directory, so that the directory entry of
-  // the new MANIFEST that CURRENT names is durable before CURRENT is. This sync
-  // opens, syncs and closes the DB directory, so a CURRENT write trades the
-  // temp file and the rename for these three calls. When RocksDB deletes a
-  // published file after a failure, it syncs the directory with reason
-  // kFileDeleted.
-  kAtomicReplaceOnClose = 1 << 2,
 };
 
 constexpr FileOpenContract operator|(FileOpenContract lhs,
@@ -407,14 +320,6 @@ struct IODebugContext {
   // Arbitrary structure containing cost information about the IO request
   std::any cost_info;
 
-  // Shared bit mask of ReadSource values for the current application read.
-  // RocksDB sets it from ReadOptions::io_debug_context, or clears it when not
-  // requested. Only the FileSystem sets bits, using fetch_or. Debug-context
-  // copies share the byte, retaining it through async IO cleanup independently
-  // of local contexts. Separate from cost_info so both can coexist. See
-  // rocksdb/read_source.h.
-  std::shared_ptr<std::atomic<uint8_t>> read_source_state;
-
   // FileSystem implementations can use this mutex to synchronize concurrent
   // reads/writes as needed (e.g. to update the counters or cost_info field)
   std::shared_mutex mutex;
@@ -428,7 +333,6 @@ struct IODebugContext {
         msg(other.msg),
         trace_data(other.trace_data),
         cost_info(other.cost_info),
-        read_source_state(other.read_source_state),
         _request_id(other.request_id ? *other.request_id : "") {
     request_id = other.request_id ? &_request_id : nullptr;
   }
@@ -441,7 +345,6 @@ struct IODebugContext {
       msg = other.msg;
       trace_data = other.trace_data;
       cost_info = other.cost_info;
-      read_source_state = other.read_source_state;
       _request_id = other.request_id ? *other.request_id : "";
       request_id = other.request_id ? &_request_id : nullptr;
     }
@@ -462,7 +365,7 @@ struct IODebugContext {
   std::string ToString() {
     std::ostringstream ss;
     ss << file_path << ", ";
-    for (const auto& counter : counters) {
+    for (auto counter : counters) {
       ss << counter.first << " = " << counter.second << ",";
     }
     ss << msg;
@@ -565,15 +468,7 @@ class FileSystem : public Customizable {
   // Used in the RocksDB coroutine query interface. Coroutine-based read
   // requests will run on an EventBase from this executor. Returns nullptr when
   // coroutine read execution is not supported. When called from one of its
-  // EventBases, the executor's getEventBase() must return that EventBase. Each
-  // thread that runs one of its EventBases must keep running the same
-  // EventBase until the thread exits, and the executor must outlive those
-  // threads. RocksDB caches each executor thread's EventBase, keyed by the
-  // executor. If a thread changes its EventBase, or the executor is destroyed
-  // while its threads still run, a read can go to an EventBase that no thread
-  // runs or that no longer exists. Callers may run their own work on its
-  // EventBases; see `CoroDB` and `DB::GetAsync()` for when a read started
-  // there runs without switching threads.
+  // EventBases, the executor's getEventBase() must return that EventBase.
   virtual folly::IOExecutor* GetReadExecutor() { return nullptr; }
 
   // Increase the maximum number of threads used by the FileSystem-owned read
@@ -969,20 +864,6 @@ class FileSystem : public Customizable {
     supported_ops |= (1 << FSSupportedOps::kFSPrefetch);
   }
 
-  // EXPERIMENTAL. Returns true if this file system honors
-  // FileOpenContract::kAtomicReplaceOnClose on each NewWritableFile() call
-  // that requests it. RocksDB then writes the CURRENT, IDENTITY and OPTIONS
-  // files of a DB with that contract, without a temp file and a rename, which
-  // can be costly on some remote file systems. The default returns false.
-  //
-  // FileSystemWrapper does not forward this call, so a wrapper returns false
-  // unless it overrides this function. A wrapper may forward it only if it
-  // keeps every property of the contract for the files that it passes
-  // through, for example a wrapper that only traces or counts calls. A wrapper
-  // must not forward it if it makes written data visible before Close(), drops
-  // data after a successful Close(), or closes a file in its destructor.
-  virtual bool SupportsAtomicReplaceOnClose() const { return false; }
-
   // Returns false if this FileSystem never allocates space beyond a file's
   // logical size (for example, via FSWritableFile::Allocate() or
   // PrepareWrite()). RocksDB may then skip work whose only purpose is to
@@ -1071,11 +952,11 @@ using FSAllocationPtr = std::unique_ptr<void, std::function<void(void*)>>;
 // A read IO request structure for use in MultiRead and asynchronous Read APIs.
 struct FSReadRequest {
   // Input parameter that represents the file offset in bytes.
-  uint64_t offset = 0;
+  uint64_t offset;
 
   // Input parameter that represents the length to read in bytes. `result` only
   // returns fewer bytes if end of file is hit (or `status` is not OK).
-  size_t len = 0;
+  size_t len;
 
   // A buffer that MultiRead() can optionally place data in. It can
   // ignore this and allocate its own buffer.
@@ -1084,7 +965,7 @@ struct FSReadRequest {
   // In case of asynchronous reads, its an output parameter and it will be
   // maintained until callback has been called. Scratch is allocated by RocksDB
   // and will be passed to underlying FileSystem.
-  char* scratch = nullptr;
+  char* scratch;
 
   // Output parameter set by MultiRead() to point to the start of the data
   // buffer.
@@ -1125,7 +1006,7 @@ struct FSReadRequest {
   // WARNING: Do NOT assume that fs_scratch points to the start of the actual
   // char* data returned by the read. As the type signature suggests, fs_scratch
   // is a pointer to any arbitrary data type. Use result.data() to get a valid
-  // start to the real data. See https://github.com/meta/rocksdb/pull/13189
+  // start to the real data. See https://github.com/facebook/rocksdb/pull/13189
   // for more context.
   FSAllocationPtr fs_scratch;
 };
@@ -2321,8 +2202,7 @@ IOStatus WriteStringToFile(FileSystem* fs, const Slice& data,
 IOStatus ReadFileToString(FileSystem* fs, const std::string& fname,
                           std::string* data);
 
-// A utility routine: read contents of named file into *data. `opts.type` is
-// also used for opening the file.
+// A utility routine: read contents of named file into *data
 IOStatus ReadFileToString(FileSystem* fs, const std::string& fname,
                           const IOOptions& opts, std::string* data);
 

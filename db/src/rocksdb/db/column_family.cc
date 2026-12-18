@@ -12,18 +12,14 @@
 #include <algorithm>
 #include <cinttypes>
 #include <cmath>
-#include <cstring>
 #include <limits>
-#include <memory>
 #include <sstream>
 #include <string>
-#include <type_traits>
 #include <vector>
 
 #include "db/blob/blob_file_cache.h"
 #include "db/blob/blob_file_partition_manager.h"
 #include "db/blob/blob_source.h"
-#include "db/compaction/compaction.h"
 #include "db/compaction/compaction_picker.h"
 #include "db/compaction/compaction_picker_fifo.h"
 #include "db/compaction/compaction_picker_level.h"
@@ -32,32 +28,18 @@
 #include "db/internal_stats.h"
 #include "db/job_context.h"
 #include "db/range_del_aggregator.h"
-#include "db/range_tombstone_fragmenter.h"
 #include "db/table_properties_collector.h"
-#include "db/version_edit.h"
 #include "db/version_set.h"
 #include "db/write_controller.h"
-#include "file/delete_scheduler.h"
 #include "file/sst_file_manager_impl.h"
 #include "logging/logging.h"
-#include "memory/arena.h"
 #include "memtable/flush_initiator.h"
+#include "monitoring/thread_status_util.h"
 #include "options/options_helper.h"
-#include "rocksdb/advanced_compression.h"
-#include "rocksdb/advanced_options.h"
-#include "rocksdb/cache.h"
-#include "rocksdb/compression_type.h"
+#include "port/port.h"
 #include "rocksdb/convenience.h"
-#include "rocksdb/env.h"
-#include "rocksdb/io_status.h"
-#include "rocksdb/listener.h"
-#include "rocksdb/memtablerep.h"
-#include "rocksdb/rate_limiter.h"
 #include "rocksdb/table.h"
-#include "rocksdb/universal_compaction.h"
-#include "table/internal_iterator.h"
 #include "table/merging_iterator.h"
-#include "test_util/sync_point.h"
 #include "util/autovector.h"
 #include "util/cast_util.h"
 #include "util/compression.h"
@@ -391,15 +373,13 @@ ColumnFamilyOptions SanitizeCfOptions(const ImmutableDBOptions& db_options,
   // When the DB is stopped, it's possible that there are some .trash files that
   // were not deleted yet, when we open the DB we will find these .trash files
   // and schedule them to be deleted (or delete immediately if SstFileManager
-  // was not used). A read-only or secondary instance does not own them.
-  if (!read_only) {
-    auto sfm =
-        static_cast<SstFileManagerImpl*>(db_options.sst_file_manager.get());
-    for (size_t i = 0; i < result.cf_paths.size(); i++) {
-      DeleteScheduler::CleanupDirectory(db_options.env, sfm,
-                                        result.cf_paths[i].path)
-          .PermitUncheckedError();
-    }
+  // was not used)
+  auto sfm =
+      static_cast<SstFileManagerImpl*>(db_options.sst_file_manager.get());
+  for (size_t i = 0; i < result.cf_paths.size(); i++) {
+    DeleteScheduler::CleanupDirectory(db_options.env, sfm,
+                                      result.cf_paths[i].path)
+        .PermitUncheckedError();
   }
 
   if (result.cf_paths.empty()) {
@@ -495,9 +475,6 @@ ColumnFamilyOptions SanitizeCfOptions(const ImmutableDBOptions& db_options,
                     result.preclude_last_level_data_seconds > 0)) {
     // With no writes coming in, we don't need periodic SeqnoToTime entries.
     // Existing SST files may or may not have that info associated with them.
-    // Remote compaction runs in a secondary (read-only) instance but writes
-    // files, so it restores both from the primary. See
-    // DBImplSecondary::CompactWithoutInstallation().
     ROCKS_LOG_WARN(
         db_options.info_log.get(),
         "preserve_internal_time_seconds and preclude_last_level_data_seconds "
@@ -655,8 +632,6 @@ ColumnFamilyData::ColumnFamilyData(
       mutable_cf_options_(initial_cf_options_),
       is_delete_range_supported_(
           cf_options.table_factory->IsDeleteRangeSupported()),
-      is_table_builder_supported_(
-          cf_options.table_factory->IsTableBuilderSupported()),
       write_buffer_manager_(write_buffer_manager),
       mem_(nullptr),
       imm_(ioptions_.min_write_buffer_number_to_merge,
@@ -762,11 +737,10 @@ ColumnFamilyData::ColumnFamilyData(
       // TODO(hx235): Add a `ConcurrentCacheReservationManager` at DB scope
       // responsible for reservation of `ObsoleteFileInfo` so that we can keep
       // this `file_metadata_cache_res_mgr_` nonconcurrent
-      file_metadata_cache_res_mgr_ =
-          std::make_shared<ConcurrentCacheReservationManager>(
-              std::make_shared<
-                  CacheReservationManagerImpl<CacheEntryRole::kFileMetadata>>(
-                  bbto->block_cache));
+      file_metadata_cache_res_mgr_.reset(new ConcurrentCacheReservationManager(
+          std::make_shared<
+              CacheReservationManagerImpl<CacheEntryRole::kFileMetadata>>(
+              bbto->block_cache)));
     }
   }
 }
@@ -884,8 +858,7 @@ uint64_t ColumnFamilyData::OldestLogToKeep() {
   auto current_log = GetLogNumber();
 
   if (allow_2pc_) {
-    auto imm_prep_log = imm()->PrecomputeMinLogContainingPrepSection(
-        /*newest_committed_memtables=*/{});
+    auto imm_prep_log = imm()->PrecomputeMinLogContainingPrepSection();
     auto mem_prep_log = mem()->GetMinLogContainingPrepSection();
 
     if (imm_prep_log > 0 && imm_prep_log < current_log) {
@@ -1049,16 +1022,13 @@ ColumnFamilyData::GetWriteStallConditionAndCause(
     int num_unflushed_memtables, int num_l0_files,
     uint64_t num_compaction_needed_bytes,
     const MutableCFOptions& mutable_cf_options,
-    const ImmutableCFOptions& immutable_cf_options,
-    bool table_builder_supported) {
-  const bool auto_compactions =
-      table_builder_supported && !mutable_cf_options.disable_auto_compactions;
+    const ImmutableCFOptions& immutable_cf_options) {
   if (num_unflushed_memtables >= mutable_cf_options.max_write_buffer_number) {
     return {WriteStallCondition::kStopped, WriteStallCause::kMemtableLimit};
-  } else if (auto_compactions &&
+  } else if (!mutable_cf_options.disable_auto_compactions &&
              num_l0_files >= mutable_cf_options.level0_stop_writes_trigger) {
     return {WriteStallCondition::kStopped, WriteStallCause::kL0FileCountLimit};
-  } else if (auto_compactions &&
+  } else if (!mutable_cf_options.disable_auto_compactions &&
              mutable_cf_options.hard_pending_compaction_bytes_limit > 0 &&
              num_compaction_needed_bytes >=
                  mutable_cf_options.hard_pending_compaction_bytes_limit) {
@@ -1070,12 +1040,12 @@ ColumnFamilyData::GetWriteStallConditionAndCause(
              num_unflushed_memtables - 1 >=
                  immutable_cf_options.min_write_buffer_number_to_merge) {
     return {WriteStallCondition::kDelayed, WriteStallCause::kMemtableLimit};
-  } else if (auto_compactions &&
+  } else if (!mutable_cf_options.disable_auto_compactions &&
              mutable_cf_options.level0_slowdown_writes_trigger >= 0 &&
              num_l0_files >=
                  mutable_cf_options.level0_slowdown_writes_trigger) {
     return {WriteStallCondition::kDelayed, WriteStallCause::kL0FileCountLimit};
-  } else if (auto_compactions &&
+  } else if (!mutable_cf_options.disable_auto_compactions &&
              mutable_cf_options.soft_pending_compaction_bytes_limit > 0 &&
              num_compaction_needed_bytes >=
                  mutable_cf_options.soft_pending_compaction_bytes_limit) {
@@ -1097,7 +1067,7 @@ WriteStallCondition ColumnFamilyData::RecalculateWriteStallConditions(
     auto write_stall_condition_and_cause = GetWriteStallConditionAndCause(
         imm()->NumNotFlushed(), vstorage->l0_delay_trigger_count(),
         vstorage->estimated_compaction_needed_bytes(), mutable_cf_options,
-        ioptions(), is_table_builder_supported_);
+        ioptions());
     write_stall_condition = write_stall_condition_and_cause.first;
     auto write_stall_cause = write_stall_condition_and_cause.second;
 
@@ -1303,8 +1273,7 @@ void ColumnFamilyData::CreateNewMemtable(SequenceNumber earliest_seq) {
 }
 
 bool ColumnFamilyData::NeedsCompaction() const {
-  return is_table_builder_supported_ &&
-         !mutable_cf_options_.disable_auto_compactions &&
+  return !mutable_cf_options_.disable_auto_compactions &&
          compaction_picker_->NeedsCompaction(current_->storage_info());
 }
 
@@ -1353,11 +1322,8 @@ Status ColumnFamilyData::RangesOverlapWithMemtables(
 
   auto read_seq = super_version->current->version_set()->LastSequence();
   ReadRangeDelAggregator range_del_agg(&internal_comparator_, read_seq);
-  // Set refresh_if_lagging to true because overlap checks need every range
-  // tombstone, including conversions missing from the cache.
   auto* active_range_del_iter = super_version->mem->NewRangeTombstoneIterator(
-      read_opts, read_seq, false /* immutable_memtable */,
-      true /* refresh_if_lagging */);
+      read_opts, read_seq, false /* immutable_memtable */);
   range_del_agg.AddTombstones(
       std::unique_ptr<FragmentedRangeTombstoneIterator>(active_range_del_iter));
   Status status;
@@ -1421,8 +1387,6 @@ Compaction* ColumnFamilyData::CompactRange(
 
 SuperVersion* ColumnFamilyData::GetReferencedSuperVersion(DBImpl* db) {
   SuperVersion* sv = GetThreadLocalSuperVersion(db);
-  TEST_SYNC_POINT_CALLBACK(
-      "ColumnFamilyData::GetReferencedSuperVersion:ThreadLocalInUse", this);
   sv->Ref();
   if (!ReturnThreadLocalSuperVersion(sv)) {
     // This Unref() corresponds to the Ref() in GetThreadLocalSuperVersion()
@@ -1490,10 +1454,6 @@ void ColumnFamilyData::InstallSuperVersion(
 
   SuperVersion* new_superversion = sv_context->new_superversion.release();
   new_superversion->mutable_cf_options = GetLatestMutableCFOptions();
-  // A replacement memtable can be constructed with an older options copy.
-  mem_->SetRangeTombstoneConversionCacheInvalidationThreshold(
-      new_superversion->mutable_cf_options
-          .range_tombstone_conversion_cache_invalidation_threshold);
   new_superversion->Init(this, mem_, imm_.current(), current_,
                          new_seqno_to_time_mapping.has_value()
                              ? std::move(new_seqno_to_time_mapping.value())
@@ -1574,18 +1534,26 @@ Status ColumnFamilyData::ValidateOptions(
   if (s.ok()) {
     s = CheckCFPathsSupported(db_options, cf_options);
   }
-  if (s.ok() && cf_options.memtable_factory != nullptr) {
-    s = cf_options.memtable_factory->ValidateOptions(db_options, cf_options);
-  }
   if (!s.ok()) {
     return s;
   }
 
-  if (!cf_options.table_factory->IsTableBuilderSupported() &&
-      !cf_options.disallow_memtable_writes) {
-    return Status::InvalidArgument(
-        "A table factory that cannot build tables requires "
-        "disallow_memtable_writes");
+  if (cf_options.ttl > 0 && cf_options.ttl != kDefaultTtl) {
+    if (!cf_options.table_factory->IsInstanceOf(
+            TableFactory::kBlockBasedTableName())) {
+      return Status::NotSupported(
+          "TTL is only supported in Block-Based Table format. ");
+    }
+  }
+
+  if (cf_options.periodic_compaction_seconds > 0 &&
+      cf_options.periodic_compaction_seconds != kDefaultPeriodicCompSecs) {
+    if (!cf_options.table_factory->IsInstanceOf(
+            TableFactory::kBlockBasedTableName())) {
+      return Status::NotSupported(
+          "Periodic Compaction is only supported in "
+          "Block-Based Table format. ");
+    }
   }
 
   const auto* ucmp = cf_options.comparator;
@@ -1654,14 +1622,6 @@ Status ColumnFamilyData::ValidateOptions(
           "The garbage ratio threshold for forcing blob garbage collection "
           "should be in the range [0.0, 1.0].");
     }
-  }
-
-  // A run of one point tombstone gains nothing from a conversion, and it can
-  // end at its own key, which gives an empty range (see
-  // min_tombstones_for_range_conversion in advanced_options.h).
-  if (cf_options.min_tombstones_for_range_conversion == 1) {
-    return Status::InvalidArgument(
-        "min_tombstones_for_range_conversion must be 0 (off) or at least 2");
   }
 
   if (cf_options.read_triggered_compaction_threshold < 0.0 ||
@@ -1775,38 +1735,11 @@ Status ColumnFamilyData::SetOptions(
     // ValidateOptions().
     s = ValidateOptions(db_opts, cf_opts);
   }
-  // A switch to another table format can break a running column family:
-  // existing files are opened with the new factory, and settings derived from
-  // the old one are not updated. For compatibility, only reject a switch to a
-  // non-block-based factory with a different Name() while ttl or
-  // periodic_compaction_seconds is nonzero. Some applications switch with
-  // both options at 0.
-  if (s.ok() && cf_opts.table_factory != mutable_cf_options_.table_factory &&
-      (cf_opts.ttl > 0 || cf_opts.periodic_compaction_seconds > 0) &&
-      !cf_opts.table_factory->IsInstanceOf(
-          TableFactory::kBlockBasedTableName()) &&
-      strcmp(cf_opts.table_factory->Name(),
-             mutable_cf_options_.table_factory->Name()) != 0) {
-    s = Status::NotSupported(
-        "Cannot switch to a non-block-based table factory while ttl or "
-        "periodic compaction is enabled");
-  }
   if (s.ok()) {
     mutable_cf_options_ = MutableCFOptions(cf_opts);
     mutable_cf_options_.RefreshDerivedOptions(ioptions_);
-    options_install_pending_ = true;
   }
   return s;
-}
-
-bool ColumnFamilyData::SetOptionsIsNoOp(
-    const DBOptions& db_opts,
-    const std::unordered_map<std::string, std::string>& options_map) const {
-  // SetOptions() validates the resulting options, so a request that changes
-  // nothing must pass the same check to return the same status.
-  return !IsDropped() && !options_install_pending_ &&
-         MutableCFOptionsUnchangedByMap(mutable_cf_options_, options_map) &&
-         ValidateOptions(db_opts, GetLatestCFOptions()).ok();
 }
 
 Status ColumnFamilyData::AddDirectories(

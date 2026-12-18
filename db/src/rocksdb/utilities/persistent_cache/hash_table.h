@@ -5,7 +5,8 @@
 //
 #pragma once
 
-#include <cassert>
+#include <assert.h>
+
 #include <list>
 #include <vector>
 

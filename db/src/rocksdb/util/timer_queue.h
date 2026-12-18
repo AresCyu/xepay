@@ -22,20 +22,17 @@
 
 #pragma once
 
-#include <cassert>
+#include <assert.h>
+
 #include <chrono>
 #include <condition_variable>
-#include <cstddef>
-#include <cstdint>
 #include <functional>
-#include <mutex>
 #include <queue>
 #include <thread>
 #include <utility>
 #include <vector>
 
 #include "port/port.h"
-#include "rocksdb/rocksdb_namespace.h"
 #include "test_util/sync_point.h"
 
 // Allows execution of handlers at a specified time in the future
@@ -218,8 +215,8 @@ class TimerQueue {
 
   struct WorkItem {
     Clock::time_point end;
-    int64_t period = 0;
-    uint64_t id = 0;  // id==0 means it was cancelled
+    int64_t period;
+    uint64_t id;  // id==0 means it was cancelled
     std::function<std::pair<bool, int64_t>(bool)> handler;
     bool operator>(const WorkItem& other) const { return end > other.end; }
   };

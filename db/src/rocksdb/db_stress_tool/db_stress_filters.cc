@@ -7,9 +7,6 @@
 
 #include <memory>
 #include <mutex>
-#include <string>
-#include <utility>
-#include <vector>
 
 #include "db_stress_tool/db_stress_status.h"
 

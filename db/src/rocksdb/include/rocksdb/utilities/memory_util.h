@@ -5,7 +5,6 @@
 
 #pragma once
 
-#include <cstdint>
 #include <map>
 #include <memory>
 #include <string>
@@ -14,8 +13,6 @@
 
 #include "rocksdb/cache.h"
 #include "rocksdb/db.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/status.h"
 
 namespace ROCKSDB_NAMESPACE {
 
@@ -48,7 +45,7 @@ class MemoryUtil {
   template <typename DBPtr>
   static Status GetApproximateMemoryUsageByType(
       const std::vector<DBPtr>& dbs,
-      const std::unordered_set<const Cache*>& cache_set,
+      const std::unordered_set<const Cache*> cache_set,
       std::map<MemoryUtil::UsageType, uint64_t>* usage_by_type);
 };
 }  // namespace ROCKSDB_NAMESPACE

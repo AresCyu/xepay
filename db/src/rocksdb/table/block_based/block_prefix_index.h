@@ -4,11 +4,9 @@
 //  (found in the LICENSE.Apache file in the root directory).
 #pragma once
 
-#include <cstddef>
-#include <cstdint>
+#include <stdint.h>
 
 #include "db/dbformat.h"
-#include "rocksdb/rocksdb_namespace.h"
 #include "rocksdb/status.h"
 
 namespace ROCKSDB_NAMESPACE {

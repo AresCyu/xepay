@@ -2,13 +2,12 @@
 // Distributed under the Apache License, see the accompanying
 // file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
 
-//! The key-value store under the state database and the block index. The same tests run against
-//! whichever engine the build uses (`cargo test --features rocksdb` runs them against RocksDB), so
-//! both engines are held to the same contract.
+//! The key-value store under the state database and the block index. The engine is RocksDB; these
+//! tests hold it to the contract of `storage/src/kv/mod.rs`.
 
 use tempfile::tempdir;
 use xepay::storage::kv::{
-    marker_path, KvBatch, KvDb, ENGINE, ENGINE_MISMATCH, LEGACY_ENGINE_MARKER,
+    marker_path, set_aside, KvBatch, KvDb, ENGINE, ENGINE_MISMATCH, LEGACY_ENGINE, LEGACY_ENGINE_MARKER,
 };
 
 #[test]
@@ -168,9 +167,7 @@ fn a_directory_that_cannot_be_a_database_is_an_error() {
 
 #[test]
 fn the_engine_has_a_name() {
-    assert!(
-        xepay::storage::kv::ENGINE == "rusty-leveldb" || xepay::storage::kv::ENGINE == "rocksdb"
-    );
+    assert_eq!(xepay::storage::kv::ENGINE, "rocksdb");
 }
 
 #[test]
@@ -204,7 +201,7 @@ fn a_database_of_another_engine_is_refused_and_left_untouched() {
 }
 
 #[test]
-fn a_database_from_before_the_marker_is_taken_for_the_pure_rust_engine() {
+fn a_database_from_before_the_marker_is_taken_for_the_old_engine_and_refused() {
     let dir = tempdir().expect("tempdir");
     let path = dir.path().join("db");
     {
@@ -214,16 +211,53 @@ fn a_database_from_before_the_marker_is_taken_for_the_pure_rust_engine() {
     }
     std::fs::remove_file(marker_path(&path)).expect("remove the marker");
     let reopened = KvDb::open(&path);
-    if ENGINE == "rusty-leveldb" {
-        let mut db = reopened.expect("the pure-Rust engine accepts a database without a marker");
-        assert_eq!(db.get(b"k"), Ok(Some(b"v".to_vec())));
-    } else {
-        assert!(
-            matches!(&reopened, Err(m) if m.starts_with(ENGINE_MISMATCH)),
-            "{:?}",
-            reopened.err()
-        );
+    assert!(
+        matches!(&reopened, Err(m) if m.starts_with(ENGINE_MISMATCH) && m.contains(LEGACY_ENGINE)),
+        "{:?}",
+        reopened.err()
+    );
+}
+
+#[test]
+fn a_database_of_another_engine_is_moved_aside_and_a_new_one_opens() {
+    let dir = tempdir().expect("tempdir");
+    let path = dir.path().join("db");
+    {
+        let mut db = KvDb::open(&path).expect("open");
+        db.put(b"k", b"v").expect("put");
+        db.flush().expect("flush");
     }
+    std::fs::write(marker_path(&path), format!("{}\n", LEGACY_ENGINE)).expect("marker of the old engine");
+
+    let moved = set_aside(&path).expect("set aside").expect("a folder was moved");
+    assert_eq!(moved, dir.path().join(format!("db.{}", LEGACY_ENGINE)));
+    assert!(moved.join("CURRENT").is_file(), "nothing was deleted");
+    assert!(!path.exists());
+    assert!(!marker_path(&path).exists());
+
+    // A new database opens at the old place, and is not touched by a second call.
+    let mut db = KvDb::open(&path).expect("a new database opens");
+    assert_eq!(db.get(b"k"), Ok(None));
+    db.put(b"n", b"1").expect("put");
+    db.flush().expect("flush");
+    drop(db);
+    assert_eq!(set_aside(&path), Ok(None));
+
+    // A second old database does not overwrite the first moved folder.
+    std::fs::write(marker_path(&path), format!("{}\n", LEGACY_ENGINE)).expect("marker again");
+    let again = set_aside(&path).expect("set aside").expect("moved again");
+    assert_ne!(again, moved);
+    assert!(moved.exists() && again.exists());
+}
+
+#[test]
+fn a_database_of_this_engine_and_a_missing_folder_are_not_set_aside() {
+    let dir = tempdir().expect("tempdir");
+    let path = dir.path().join("db");
+    assert_eq!(set_aside(&path), Ok(None));
+    drop(KvDb::open(&path).expect("open"));
+    assert_eq!(set_aside(&path), Ok(None));
+    assert!(path.join("CURRENT").is_file());
 }
 
 #[test]
@@ -241,8 +275,7 @@ fn a_synced_write_leaves_its_log_and_the_marker_on_disk() {
         .collect();
     assert!(names.iter().any(|n| n.ends_with(".log")), "{:?}", names);
     assert!(names.iter().any(|n| n == "CURRENT"), "{:?}", names);
-    // The marker is NOT inside the directory: rusty-leveldb refuses a directory that holds a file
-    // whose name it does not know ("While parsing \"XEPAY_ENGINE\": unknown file type").
+    // The marker is NOT inside the directory (an engine may refuse a file it does not know).
     assert!(!names.iter().any(|n| n.contains("XEPAY") || n.ends_with(".engine")), "{:?}", names);
     assert!(marker_path(&path).is_file());
 }

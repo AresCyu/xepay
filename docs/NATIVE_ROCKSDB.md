@@ -1,29 +1,23 @@
 # RocksDB engine
 
 The state database (`chainstate/`) and the block index are key-value directories. The node reads and
-writes them through one small store, `storage/src/kv/`, so the engine under it is chosen when the node is
-built:
+writes them through one small store, `storage/src/kv/`, and the engine under it is **RocksDB** (C++),
+the copy in `db/src/rocksdb/`, which is the stable tag **v11.13.2** of <https://github.com/facebook/rocksdb>.
+It is built by `build.rs` with CMake and linked statically. No database crate is imported: the
+earlier pure-Rust engine (`rusty-leveldb`) and the `rocksdb` feature are gone, and a plain
+`cargo build --release` builds RocksDB.
 
-| Build | Engine (named in the marker file) |
-|---|---|
-| `cargo build --release` (default) | `rusty-leveldb`, pure Rust |
-| `cargo build --release --features rocksdb` | RocksDB (C++), the copy in `db/src/rocksdb/` (`rocksdb`) |
+Nothing above `storage/src/kv/` knows the engine. The consensus rules, the block format and the
+state root do not depend on it. The node prints the engine at start (`storage=rocksdb`).
 
-Nothing above `storage/src/kv/` knows which engine runs. The consensus rules, the block format and the
-state root do not depend on it. The node prints the engine at start (`storage=...`).
-
-**Status.** `--features rocksdb` is opt-in. The default stays `rusty-leveldb` until the RocksDB
-build has run on the machines that matter (a phone included) and its tests pass there; switching
-the default is a one-line change of `default = ["rocksdb"]` in `Cargo.toml`. Whether RocksDB removes
-the crash `thread 'rpc-conn' has overflowed its stack` is **not proven**: the cause was never
-found, so run the stress script (`scripts/src/xepay-stress-stop.sh`) on a RocksDB build and look.
+Whether RocksDB removes the crash `thread 'rpc-conn' has overflowed its stack` is **not proven**: the
+cause was never found. Run the stress script (`scripts/src/xepay-stress-stop.sh`) on this build and look.
 
 ## The contract of the store
 
-Both engines are held to the same contract (`storage/src/kv/mod.rs`, `tests/src/integration/kv_test.rs`):
+`storage/src/kv/mod.rs` and `tests/src/integration/kv_test.rs`:
 
-- A read that fails is an `Err`, never "not found". (`rusty-leveldb`'s own `get` turns every failure
-  into `None`; the store uses its `get_at` instead.) The accessors of the state database that have
+- A read that fails is an `Err`, never "not found". The accessors of the state database that have
   no error to return (`tip`, `get_pubkey`, `auth_hash_of`) record the failure; from then on no block
   is applied and nothing is written (`StateDB::read_fault`) until the node is restarted.
 - A value is never empty (a C allocator may return NULL for 0 bytes, which would read as "absent").
@@ -33,14 +27,17 @@ Both engines are held to the same contract (`storage/src/kv/mod.rs`, `tests/src/
   `CURRENT` and the directory itself. A failure of any of these is an error.
 - RocksDB opens with `paranoid_checks` and reads with `verify_checksums`, so a damaged table or log
   is an error. Nothing is compressed.
-- A database directory records its engine in a file next to it (`blocks/index` has `blocks/index.engine`), not inside it: `rusty-leveldb` refuses a directory that holds a file whose name it does not know. Another engine refuses to open the directory. The first builds that had a marker wrote it inside the directory as `XEPAY_ENGINE`; it is moved out the next time the directory is opened.
+- Listing the entries starts at the first key (a test checks the smallest and the largest key).
+- A database directory records its engine in a file next to it (`blocks/index` has
+  `blocks/index.engine`), not inside it. A directory that holds a database and has no marker was made
+  by the pure-Rust engine of earlier builds (`rusty-leveldb`).
 
 ## What happens to a database that does not open
 
 `open_state_db` wipes and rebuilds the state database (derived data, replayed from the blocks) only
 when the error says the files are damaged (`is_corruption_error`) or that another engine wrote them.
 Every other failure (a lock held by another process, a full disk, too many open files, a permission)
-is returned and no file is touched. The block index is never wiped. A lock is recognised by its text
+is returned and no file is touched. A lock is recognised by its text
 (`IO error: While lock file: <dir>/LOCK: Resource temporarily unavailable` from another process,
 `IO error: lock hold by current process ...` from the same one).
 
@@ -53,18 +50,20 @@ statically. No crate is added and no library has to be installed. Where the comp
 `libstdc++.so` at run time.
 
 What you need on the build machine: **CMake 3.13 or newer** and a **C++20 compiler** (g++ 11 or newer,
-or clang++ 14 or newer). The first build compiles about 760 C++ files: expect 20 to 40 minutes on two
+or clang++ 14 or newer). The first build compiles about 760 C++ files: expect 20 to 60 minutes on two
 cores and about 1 GB of RAM per compiler process. `NUM_JOBS` (cargo sets it, `cargo build -j N`
 changes it) is the number of compilers that run at once, capped at 8. On a phone, use `-j 1` or `-j 2`.
-The result is cached in `target/`, so the next build only links.
+The result is cached in `target/`, so the next build only links. Every cargo profile (`dev` for
+`cargo clippy`, `release`) has its own cache and compiles RocksDB once.
 
 ```
-cargo build --release --features rocksdb
-cargo test --features skip-pow,rocksdb --release --test integration kv_test
+cargo build --release
+cargo test --features skip-pow --release --test integration kv_test
 ```
 
 `CXX`, `CC` and `CMAKE` select another compiler or CMake. Cross builds are refused (build on the
-target machine). The feature is not supported on Windows.
+target machine). Windows is not supported: the POSIX build of RocksDB is used, and the Windows
+packaging files do not build until a Windows build of RocksDB is added and tested.
 
 `scripts/src/check-rocksdb-build.sh [build-dir]` builds the library the same way without cargo, runs
 `scripts/src/rocksdb-smoke.c` against the C API (open, batch, sync, iterate, lock error, plain file),
@@ -75,20 +74,27 @@ an allocation failure inside it ends the process.
 
 ## The copy in `db/src/rocksdb/`
 
-See `docs/vendor/rocksdb.md`: what is known about the copy, what was left out, the SHA-256 list that
-`tests/src/repo/test_kv.py` checks, and the open item of pinning it to an upstream tag. RocksDB is used
-under the Apache License 2.0 (`NOTICE`).
+See `docs/vendor/rocksdb.md`: the tag, what was left out, and the SHA-256 list that
+`tests/src/repo/test_kv.py` checks. RocksDB is used under the Apache License 2.0 (`NOTICE`).
 
-## Switching an existing datadir
+## A data folder from before RocksDB
 
-The engines do not read each other's directories, and the node does not rely on it:
+Earlier builds stored the block index and the state with the pure-Rust engine. This build cannot read
+those directories, and it does not need to: both are derived from the block files.
 
-- A directory that one engine made is refused by the other (`engine mismatch`). A directory made
-  before the marker existed counts as made by `rusty-leveldb`.
-- The **state database** needs no migration: on a mismatch it is wiped and rebuilt from the blocks
-  at the next start (`open_state_db`).
-- The **block index** is not wiped. To move a datadir to the other engine, back it up
-  (`cp -a ~/.xepay ~/.xepay.bak`), start the node of the other build on a copy with
-  `XEPAY_ALLOW_ENGINE_SWITCH=1`, and check `getinfo` and `verifychain` before using the real
-  directory. Do not switch back and forth while the node runs on it. A fresh datadir (a new
-  `--datadir`) that syncs from the network needs none of this.
+- The **block index** (`blocks/index`) is moved to `blocks/index.rusty-leveldb` (nothing is
+  deleted), a new index is made, and `load_chain` builds it from the block files (`blk*.dat`,
+  `storage/src/blocks/repair.rs`): `[node] the block index is empty but block files exist.
+  Building it from the block files...`. The tree of blocks from genesis is rebuilt and the branch with
+  the most chainwork becomes the active chain. Side blocks come back as side blocks. Blocks that the
+  old index had marked `Invalid` are not remembered (the old index cannot be read); if one of them
+  was a valid-looking block on the best branch, the replay of the state refuses it and the node
+  stops with the error instead of building on it.
+- The **state database** (`chainstate/state`) is wiped and rebuilt by replaying the chain, at the
+  first start (`open_state_db`). The replay verifies every declared state root.
+- The wallet, the mempool and the configuration are not touched.
+
+Before the first start of this build on real data, back it up: `cp -a ~/.xepay ~/.xepay.bak`.
+After a successful start and a few blocks, `~/.xepay/blocks/index.rusty-leveldb` and
+`~/.xepay/blocks/index.before-repair` can be deleted to free the space. Do not run this build and an
+older build on the same folder.

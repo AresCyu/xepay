@@ -16,7 +16,6 @@
 #include <memory>
 
 #include "rocksdb/io_dispatcher.h"
-#include "rocksdb/rocksdb_namespace.h"
 
 namespace ROCKSDB_NAMESPACE {
 

@@ -6,13 +6,10 @@
 #include "env/fs_on_demand.h"
 
 #include <algorithm>
-#include <cstddef>
-#include <iterator>
-#include <unordered_set>
-#include <vector>
+#include <set>
 
 #include "file/filename.h"
-#include "rocksdb/slice.h"
+#include "port/port.h"
 #include "rocksdb/types.h"
 
 namespace ROCKSDB_NAMESPACE {
@@ -327,8 +324,8 @@ Temperature OnDemandSequentialFile::GetTemperature() const {
 }
 
 std::shared_ptr<FileSystem> NewOnDemandFileSystem(
-    const std::shared_ptr<FileSystem>& fs, const std::string& src_path,
-    const std::string& dest_path) {
+    const std::shared_ptr<FileSystem>& fs, std::string src_path,
+    std::string dest_path) {
   return std::make_shared<OnDemandFileSystem>(fs, src_path, dest_path);
 }
 }  // namespace ROCKSDB_NAMESPACE

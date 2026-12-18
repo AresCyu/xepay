@@ -7,12 +7,8 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cctype>
 #include <iostream>
-#include <iterator>
-#include <memory>
-#include <mutex>
-#include <unordered_map>
-#include <vector>
 
 #include "env/composite_env_wrapper.h"
 #include "env/env_encryption_ctr.h"
@@ -21,11 +17,9 @@
 #include "rocksdb/io_status.h"
 #include "rocksdb/system_clock.h"
 #include "rocksdb/utilities/customizable_util.h"
-#include "rocksdb/utilities/object_registry.h"
 #include "rocksdb/utilities/options_type.h"
 #include "util/aligned_buffer.h"
 #include "util/coding.h"
-#include "util/coding_lean.h"
 #include "util/random.h"
 #include "util/string_util.h"
 
@@ -1061,7 +1055,7 @@ Status CTREncryptionProvider::AddCipher(const std::string& /*descriptor*/,
   if (cipher_) {
     return Status::NotSupported("Cannot add keys to CTREncryptionProvider");
   } else if (strcmp(ROT13BlockCipher::kClassName(), cipher) == 0) {
-    cipher_ = std::make_shared<ROT13BlockCipher>(len);
+    cipher_.reset(new ROT13BlockCipher(len));
     return Status::OK();
   } else {
     return BlockCipher::CreateFromString(ConfigOptions(), std::string(cipher),

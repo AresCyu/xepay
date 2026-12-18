@@ -11,28 +11,18 @@
 
 #pragma once
 
+#include <time.h>
+
 #include <atomic>
-#include <cassert>
-#include <cstdarg>
-#include <cstdint>
-#include <cstdio>
-#include <ctime>
 #include <memory>
-#include <string>
-#include <utility>
 
 #include "file/writable_file_writer.h"
 #include "monitoring/iostats_context_imp.h"
-#include "port/port.h"
 #include "port/sys_time.h"
 #include "rocksdb/env.h"
 #include "rocksdb/file_system.h"
-#include "rocksdb/io_status.h"
 #include "rocksdb/perf_level.h"
-#include "rocksdb/rocksdb_namespace.h"
 #include "rocksdb/slice.h"
-#include "rocksdb/status.h"
-#include "rocksdb/system_clock.h"
 #include "test_util/sync_point.h"
 #include "util/mutexlock.h"
 
@@ -114,7 +104,7 @@ class EnvLogger : public Logger {
 
   Status CloseHelper() {
     FileOpGuard guard(*this);
-    auto close_status = file_.Close(IOOptions());
+    const auto close_status = file_.Close(IOOptions());
 
     if (close_status.ok()) {
       return close_status;
@@ -150,7 +140,7 @@ class EnvLogger : public Logger {
       port::TimeVal now_tv;
       port::GetTimeOfDay(&now_tv, nullptr);
       const time_t seconds = now_tv.tv_sec;
-      struct tm t{};
+      struct tm t;
       port::LocalTimeR(&seconds, &t);
       p += snprintf(p, limit - p, "%04d/%02d/%02d-%02d:%02d:%02d.%06d %llu ",
                     t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour,

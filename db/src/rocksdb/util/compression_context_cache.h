@@ -17,7 +17,7 @@
 
 #pragma once
 
-#include <cstdint>
+#include <stdint.h>
 
 #include "rocksdb/rocksdb_namespace.h"
 

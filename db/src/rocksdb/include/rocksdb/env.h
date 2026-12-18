@@ -16,23 +16,18 @@
 
 #pragma once
 
-#include <cassert>
+#include <stdint.h>
+
 #include <cstdarg>
-#include <cstddef>
-#include <cstdint>
 #include <functional>
 #include <limits>
 #include <memory>
 #include <string>
-#include <utility>
 #include <vector>
 
-#include "rocksdb/configurable.h"
 #include "rocksdb/customizable.h"
 #include "rocksdb/functor_wrapper.h"
 #include "rocksdb/port_defs.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
 #include "rocksdb/status.h"
 #include "rocksdb/thread_status.h"
 #include "rocksdb/types.h"
@@ -58,6 +53,7 @@ class FileLock;
 class Logger;
 class RandomAccessFile;
 class SequentialFile;
+class Slice;
 struct DataVerificationInfo;
 class WritableFile;
 class RandomRWFile;
@@ -160,7 +156,7 @@ class Env : public Customizable {
     std::string name;
 
     // Size of file in bytes
-    uint64_t size_bytes = 0;
+    uint64_t size_bytes;
 
     // EXPERIMENTAL - only provided by some implementations
     Temperature temperature = Temperature::kUnknown;
@@ -443,12 +439,8 @@ class Env : public Customizable {
     return Status::NotSupported("LoadLibrary is not implemented in this Env");
   }
 
-  // BOTTOM through READ identify Env-managed thread pools. The READ pool is
-  // for work done on behalf of foreground reads; it has no threads until
-  // configured and runs at normal CPU and I/O priority unless lowered. USER is
-  // not a thread-pool priority; it is used to attribute work performed by user
-  // threads in internal statistics. TOTAL is a sentinel.
-  enum Priority { BOTTOM, LOW, HIGH, READ, USER, TOTAL };
+  // Priority for scheduling job in thread pool
+  enum Priority { BOTTOM, LOW, HIGH, USER, TOTAL };
 
   static std::string PriorityToString(Priority priority);
 
@@ -922,15 +914,15 @@ class SequentialFile {
 // A read IO request structure for use in MultiRead
 struct ReadRequest {
   // File offset in bytes
-  uint64_t offset = 0;
+  uint64_t offset;
 
   // Length to read in bytes. `result` only returns fewer bytes if end of file
   // is hit (or `status` is not OK).
-  size_t len = 0;
+  size_t len;
 
   // A buffer that MultiRead()  can optionally place data in. It can
   // ignore this and allocate its own buffer
-  char* scratch = nullptr;
+  char* scratch;
 
   // Output parameter set by MultiRead() to point to the data buffer, and
   // the number of valid bytes

@@ -19,7 +19,6 @@
 // synchronization on all accesses.
 
 #pragma once
-#include <algorithm>
 #include <atomic>
 #include <deque>
 #include <limits>
@@ -222,9 +221,6 @@ class VersionStorageInfo {
                               const MutableCFOptions& mutable_cf_options,
                               const std::string& full_history_ts_low);
 
-  // REQUIRES: DB mutex held
-  void RemoveFilesBeingCompactedFromCompactionCandidates();
-
   // Estimate est_comp_needed_bytes_
   void EstimateCompactionBytesNeeded(
       const MutableCFOptions& mutable_cf_options);
@@ -249,9 +245,9 @@ class VersionStorageInfo {
   //
   // Among bottommost files (assumes they've already been computed), marks the
   // ones that have keys that would be eliminated if recompacted, according to
-  // the seqnum of the oldest existing snapshot. It is recomputed when a new
-  // Version is installed and when deferred snapshot maintenance observes that
-  // the oldest snapshot crossed the next eligibility threshold.
+  // the seqnum of the oldest existing snapshot. Must be called every time
+  // oldest snapshot changes as that is when bottom-level files can become
+  // eligible for compaction.
   //
   // For columns with User Defined Timestamps (UDT), also checks that the
   // file's largest timestamp is below full_history_ts_low before marking,
@@ -493,84 +489,6 @@ class VersionStorageInfo {
     return std::shared_ptr<BlobFileMetaData>();
   }
 
-  // Blob files that best-efforts BlobDB repair (see
-  // DBOptions::best_efforts_blob_db_repair) recorded as dropped: they are not
-  // in this Version, but SST files in it might still reference them. Sorted
-  // and free of duplicates. A number is forgotten once it is in the Version or
-  // is older than every SST file's oldest referenced blob file, so no SST file
-  // can reference it.
-  // REQUIRES: This version has been saved (see VersionBuilder::SaveTo)
-  const std::vector<uint64_t>& GetDroppedBlobFiles() const {
-    return dropped_blob_files_;
-  }
-
-  // REQUIRES: This version has been saved (see VersionBuilder::SaveTo)
-  bool IsDroppedBlobFile(uint64_t blob_file_number) const {
-    return std::binary_search(dropped_blob_files_.begin(),
-                              dropped_blob_files_.end(), blob_file_number);
-  }
-
-  // True if `blob_index` references a dropped blob file. Inlined, TTL and
-  // same-file blob indexes never do.
-  // REQUIRES: This version has been saved (see VersionBuilder::SaveTo)
-  bool IsDroppedBlobIndex(const BlobIndex& blob_index) const {
-    return IsDroppedBlobIndex(dropped_blob_files_, blob_index);
-  }
-
-  // Like the member function, for the dropped blob files in
-  // `dropped_blob_files`, which must be sorted and free of duplicates.
-  static bool IsDroppedBlobIndex(
-      const std::vector<uint64_t>& dropped_blob_files,
-      const BlobIndex& blob_index) {
-    return !blob_index.IsInlined() && !blob_index.HasTTL() &&
-           !blob_index.IsSameFile() &&
-           std::binary_search(dropped_blob_files.begin(),
-                              dropped_blob_files.end(),
-                              blob_index.file_number());
-  }
-
-  // How a read treats a value that references dropped blob files.
-  enum class DroppedBlobRead {
-    // The value references no dropped blob file.
-    kUnaffected,
-    // A wide-column entity reads as its columns not stored in dropped blob
-    // files.
-    kRemainingColumns,
-    // A blob value stored in a dropped blob file, or a wide-column entity
-    // with every column stored in one, reads as deleted.
-    kDeleted,
-  };
-
-  // Decides how reads treat `value`, an entry of `type`, given the dropped
-  // blob files. Compactions rewrite such entries the same way (see
-  // MissingBlobRepairIterator). For kRemainingColumns, also serializes the
-  // remaining columns into *remaining_columns if it is not null. A value of
-  // another type, or one that fails to decode, is kUnaffected, so that reading
-  // it reports the decoding error.
-  // REQUIRES: This version has been saved (see VersionBuilder::SaveTo)
-  DroppedBlobRead CheckDroppedBlobReferences(
-      ValueType type, const Slice& value,
-      std::string* remaining_columns) const {
-    return CheckDroppedBlobReferences(dropped_blob_files_, type, value,
-                                      remaining_columns);
-  }
-
-  // Like the member function, for the dropped blob files in
-  // `dropped_blob_files`, which must be sorted and free of duplicates.
-  static DroppedBlobRead CheckDroppedBlobReferences(
-      const std::vector<uint64_t>& dropped_blob_files, ValueType type,
-      const Slice& value, std::string* remaining_columns);
-
-  // REQUIRES: `dropped_blob_files` is sorted and free of duplicates.
-  void SetDroppedBlobFiles(std::vector<uint64_t>&& dropped_blob_files) {
-    assert(
-        std::is_sorted(dropped_blob_files.begin(), dropped_blob_files.end()));
-    assert(std::adjacent_find(dropped_blob_files.begin(),
-                              dropped_blob_files.end()) ==
-           dropped_blob_files.end());
-    dropped_blob_files_ = std::move(dropped_blob_files);
-  }
-
   // REQUIRES: This version has been saved (see VersionBuilder::SaveTo)
   struct BlobStats {
     uint64_t total_file_size = 0;
@@ -774,10 +692,6 @@ class VersionStorageInfo {
     return bottommost_files_mark_threshold_;
   }
 
-  SequenceNumber oldest_snapshot_seqnum() const {
-    return oldest_snapshot_seqnum_;
-  }
-
   SequenceNumber standalone_range_tombstone_files_mark_threshold() const {
     return standalone_range_tombstone_files_mark_threshold_;
   }
@@ -843,9 +757,6 @@ class VersionStorageInfo {
   // Vector of blob files in version sorted by blob file number.
   BlobFiles blob_files_;
 
-  // See GetDroppedBlobFiles().
-  std::vector<uint64_t> dropped_blob_files_;
-
   // Level that L0 data should be compacted to. All levels < base_level_ should
   // be empty. -1 if it is not level-compaction so it's not applicable.
   int base_level_;
@@ -895,9 +806,9 @@ class VersionStorageInfo {
 
   autovector<std::pair<int, FileMetaData*>> read_triggered_compaction_files_;
 
-  // Threshold for needing to mark another bottommost file. Deferred snapshot
-  // maintenance uses it to avoid recomputing marks until the oldest snapshot
-  // can make another file eligible. It's defined as the min of the max nonzero
+  // Threshold for needing to mark another bottommost file. Maintain it so we
+  // can quickly check when releasing a snapshot whether more bottommost files
+  // became eligible for compaction. It's defined as the min of the max nonzero
   // seqnums of unmarked bottommost files.
   SequenceNumber bottommost_files_mark_threshold_ = kMaxSequenceNumber;
 
@@ -1207,45 +1118,31 @@ class Version {
   // Returns the version number of this version
   uint64_t GetVersionNumber() const { return version_number_; }
 
+  // REQUIRES: lock is held
   // On success, "tp" will contains the table properties of the file
-  // specified in "file_meta", which is at "level" of this version (-1 if
-  // unknown, only with !allow_table_open). If the file name of "file_meta" is
-  // known ahead, passing it by a non-null "fname" can save a file-name
-  // conversion.
-  //
-  // The properties come from the file's TableReader if it is in the table
-  // cache. Otherwise, if allow_table_open and the table cache is unbounded
-  // (max_open_files == -1), this opens the file's TableReader into the table
-  // cache, where it stays. Such files are normally opened anyway: during
-  // DB::Open or LogAndApply, or by the open_files_async background opener.
-  // Otherwise, or if that open fails, the properties block is read directly
-  // from the file. A table open does more I/O than reading the properties
-  // block, so callers holding the DB mutex should pass
-  // allow_table_open = false.
+  // specified in "file_meta".  If the file name of "file_meta" is
+  // known ahead, passing it by a non-null "fname" can save a
+  // file-name conversion.
   Status GetTableProperties(const ReadOptions& read_options,
                             std::shared_ptr<const TableProperties>* tp,
-                            const FileMetaData* file_meta, int level,
-                            bool allow_table_open,
+                            const FileMetaData* file_meta,
                             const std::string* fname = nullptr) const;
 
   // On success, *props will be populated with all SSTables' table properties.
   // The keys of `props` are the sst file name, the values of `props` are the
-  // tables' properties, represented as std::shared_ptr. allow_table_open is
-  // as for GetTableProperties().
+  // tables' properties, represented as std::shared_ptr.
+  Status GetPropertiesOfAllTables(const ReadOptions& read_options,
+                                  TablePropertiesCollection* props) const;
   Status GetPropertiesOfAllTables(const ReadOptions& read_options,
                                   TablePropertiesCollection* props,
-                                  bool allow_table_open) const;
-  Status GetPropertiesOfAllTables(const ReadOptions& read_options,
-                                  TablePropertiesCollection* props, int level,
-                                  bool allow_table_open) const;
+                                  int level) const;
   Status GetPropertiesOfTablesInRange(const ReadOptions& read_options,
                                       const autovector<UserKeyRange>& ranges,
-                                      TablePropertiesCollection* props,
-                                      bool allow_table_open) const;
+                                      TablePropertiesCollection* props) const;
   Status GetPropertiesOfTablesByLevel(
       const ReadOptions& read_options,
-      std::vector<std::unique_ptr<TablePropertiesCollection>>* props_by_level,
-      bool allow_table_open) const;
+      std::vector<std::unique_ptr<TablePropertiesCollection>>* props_by_level)
+      const;
 
   // Print summary of range delete tombstones in SST files into out_str,
   // with maximum max_entries_to_print entries printed out.
@@ -1326,13 +1223,8 @@ class Version {
   // The helper function of UpdateAccumulatedStats, which may fill the missing
   // fields of file_meta from its associated TableProperties.
   // Returns true if it does initialize FileMetaData.
-  // populate_referenced_blob_bytes may be true only before file_meta becomes
-  // visible to concurrent readers: GetApproximateSizes reads that count
-  // without synchronization. Use false when initializing already-published
-  // input statistics on a secondary instance.
   bool MaybeInitializeFileMetaData(const ReadOptions& read_options,
-                                   FileMetaData* file_meta,
-                                   bool populate_referenced_blob_bytes);
+                                   FileMetaData* file_meta);
 
   // Update the accumulated stats associated with the current version.
   // This accumulated stats will be used in compaction.
@@ -1501,9 +1393,7 @@ class VersionSet {
   // The live DB creation path has already sanitized these options for its
   // OPTIONS snapshot. Reuse that exact value when installing the new column
   // family so persistence and the in-memory configuration cannot drift.
-  // ReactiveVersionSet overrides it to return NotSupported, as it does for
-  // LogAndApply().
-  virtual Status LogAndApplyColumnFamilyAddWithSanitizedOptions(
+  Status LogAndApplyColumnFamilyAddWithSanitizedOptions(
       const ReadOptions& read_options, const WriteOptions& write_options,
       VersionEdit* edit, InstrumentedMutex* mu,
       FSDirectory* dir_contains_current_file,
@@ -1542,40 +1432,6 @@ class VersionSet {
       const std::function<Status()>& pre_cb = {},
       int max_file_opening_threads = 1);
 
-  // Commits flush results, like LogAndApply(). edit_lists[i] holds the flush
-  // edits of cfds[i], which commit the flush of its memtables up to and
-  // including newest_committed_memtables[i]. A WAL edit follows them in the
-  // same MANIFEST write. It has a MANIFEST writer of its own, so it is written
-  // even if a column family is dropped and its edits are skipped. It is
-  // completed in that MANIFEST write, after every earlier MANIFEST write has
-  // been applied, with the resulting min_log_number_to_keep and, with
-  // track_and_verify_wals_in_manifest, the deletion of older WALs. A column
-  // family with no unflushed data counts as needing no WAL older than the
-  // current one (see SetCurrentWalNumber()), whatever its log number. With no
-  // column families, writes only the WAL edit.
-  // `prep_tracker` is required with allow_2pc.
-  // REQUIRES: *mu is held on entry.
-  Status LogAndApplyFlushResults(
-      const autovector<ColumnFamilyData*>& cfds,
-      const autovector<autovector<VersionEdit*>>& edit_lists,
-      const autovector<const ReadOnlyMemTable*>& newest_committed_memtables,
-      LogsWithPrepTracker* prep_tracker, const ReadOptions& read_options,
-      const WriteOptions& write_options, InstrumentedMutex* mu,
-      FSDirectory* dir_contains_current_file,
-      const std::vector<std::function<void(const Status&)>>& manifest_wcbs);
-
-  // If something other than a flush commit, such as dropping a column family,
-  // lets min_log_number_to_keep rise, writes a MANIFEST record with the WAL
-  // fields that LogAndApplyFlushResults() would add, completed in the same
-  // way. Writes nothing if min_log_number_to_keep would not rise now.
-  // `prep_tracker` is required with allow_2pc.
-  // REQUIRES: *mu is held on entry.
-  Status LogAndApplyMinLogNumberToKeep(LogsWithPrepTracker* prep_tracker,
-                                       const ReadOptions& read_options,
-                                       const WriteOptions& write_options,
-                                       InstrumentedMutex* mu,
-                                       FSDirectory* dir_contains_current_file);
-
   void WakeUpWaitingManifestWriters();
 
   // Recover the last saved descriptor (MANIFEST) from persistent storage.
@@ -1613,10 +1469,6 @@ class VersionSet {
   // Recover the next epoch number of each CFs and epoch number
   // of their files (if missing)
   void RecoverEpochNumbers();
-
-  // Logs the dropped blob files (see VersionStorageInfo::GetDroppedBlobFiles())
-  // of each column family's current Version.
-  void LogDroppedBlobFiles() const;
 
   // Reads a manifest file and returns a list of column families in
   // column_families.
@@ -1672,14 +1524,6 @@ class VersionSet {
   // Return the current manifest file number
   uint64_t manifest_file_number() const { return manifest_file_number_; }
 
-  // Returns the number of the current OPTIONS file. GetLiveFilesStorageInfo()
-  // reports this file, so checkpoints and backups copy it, and a remote
-  // compaction opens it on the worker. With
-  // track_options_file_number_in_manifest, it is the number committed in the
-  // MANIFEST. Before the first commit, it is the file chosen at open. Without
-  // the option, it is the file that the last successful OPTIONS write created,
-  // or the file chosen at open. A failed OPTIONS write does not change it, but
-  // can leave a higher-numbered OPTIONS file on disk.
   uint64_t options_file_number() const { return options_file_number_; }
 
   // True when options_file_number() was committed by the current MANIFEST.
@@ -1704,20 +1548,6 @@ class VersionSet {
 
   uint64_t current_next_file_number() const { return next_file_number_.load(); }
 
-  // The largest NextFileNumber that the current MANIFEST holds: read at
-  // recovery and raised after each successful MANIFEST write. The next DB open
-  // starts its file number counter one above it.
-  // REQUIRES: DB mutex held.
-  uint64_t committed_next_file_number() const {
-    return committed_next_file_number_;
-  }
-
-  // True when a MANIFEST file is open for appending, so the next LogAndApply()
-  // appends records to it, unless the file has reached its size limit and is
-  // replaced by a new MANIFEST.
-  // REQUIRES: DB mutex held.
-  bool has_manifest_writer() const { return descriptor_log_ != nullptr; }
-
   uint64_t min_log_number_to_keep() const {
     return min_log_number_to_keep_.load();
   }
@@ -1730,23 +1560,6 @@ class VersionSet {
   // Fetch And Add n new file number
   uint64_t FetchAddFileNumber(uint64_t n) {
     return next_file_number_.fetch_add(n);
-  }
-
-  // Atomically allocate `count` consecutive file numbers for a caller that
-  // needs to hand a collision-free range to another process. Returns false if
-  // the range would overflow.
-  bool TryAllocateFileNumberRange(uint64_t count, uint64_t* first) {
-    if (count == 0 || first == nullptr) {
-      return false;
-    }
-    uint64_t next = next_file_number_.load();
-    while (next <= std::numeric_limits<uint64_t>::max() - count) {
-      if (next_file_number_.compare_exchange_weak(next, next + count)) {
-        *first = next;
-        return true;
-      }
-    }
-    return false;
   }
 
   // Return the last sequence number.
@@ -1789,35 +1602,26 @@ class VersionSet {
     return last_allocated_sequence_.fetch_add(s, std::memory_order_seq_cst);
   }
 
-  // Raise last_published_sequence_ and then last_sequence_ to
-  // last_allocated_sequence_.
+  // Sync last_sequence_ with last_allocated_sequence_. This should be called
+  // during error recovery to ensure that any sequence numbers that were
+  // allocated (written to WAL) but not yet published are accounted for when
+  // creating new memtables/WALs. This prevents the "sequence number going
+  // backwards" corruption on subsequent recovery.
   //
-  // With two write queues or unordered_write, a write allocates its sequence
-  // numbers with FetchAddLastAllocatedSequence() before its WAL write. Some
-  // writes then leave sequence numbers counted only in
-  // last_allocated_sequence_, possibly already in the WAL: a write that fails
-  // after allocating, and with two write queues a WAL-only write on the second
-  // queue (such as a WritePrepared commit). A new memtable or WAL, or an
-  // ingested file, that takes its sequence numbers from last_sequence_ would
-  // reuse them ("sequence number going backwards" on a later recovery).
+  // This is necessary because with two_write_queues=true, writes allocate
+  // sequence numbers via FetchAddLastAllocatedSequence() before the write
+  // is complete, but only publish via SetLastSequence() after success.
+  // If an error occurs and recovery creates new memtables, SwitchMemtable
+  // uses LastSequence() which may be lower than already-allocated sequences.
   //
-  // last_published_sequence_ is raised first: a reader that loads
-  // last_sequence_ with acquire and then last_published_sequence_, and sees the
-  // new last_sequence_, also sees the new last_published_sequence_, because the
-  // release store of last_sequence_ comes after it.
-  //
-  // REQUIRED: DB mutex is held, and the caller has stopped all write queues
-  // (or found them stalled before allocation), so that no writer can allocate
-  // or publish a sequence number before whatever takes sequence numbers from
-  // last_sequence_ is created. Otherwise this could publish a sequence number
-  // before the write that owns it is ready to be read.
-  void SyncLastAndPublishedSequenceWithAllocated() {
-    const uint64_t alloc_seq =
+  // REQUIRED: DB mutex is held, and callers have reached a recovery fence
+  // where no concurrent writer can advance last_allocated_sequence_ before
+  // the memtable/WAL state that consumes last_sequence_ is created.
+  void SyncLastSequenceWithAllocated() {
+    uint64_t alloc_seq =
         last_allocated_sequence_.load(std::memory_order_seq_cst);
-    if (alloc_seq > last_published_sequence_.load(std::memory_order_acquire)) {
-      last_published_sequence_.store(alloc_seq, std::memory_order_release);
-    }
-    if (alloc_seq > last_sequence_.load(std::memory_order_acquire)) {
+    uint64_t last_seq = last_sequence_.load(std::memory_order_acquire);
+    if (alloc_seq > last_seq) {
       last_sequence_.store(alloc_seq, std::memory_order_release);
     }
   }
@@ -1831,20 +1635,6 @@ class VersionSet {
   // from ::LogAndApply where the global mutex is held.
   void MarkMinLogNumberToKeep(uint64_t number);
 
-  // Sets the number of the WAL that new writes go to. A write not yet in a
-  // memtable is in this WAL or a newer one, because a WAL switch first waits
-  // for pending memtable writes. So a column family with no unflushed data
-  // needs no older WAL. The exception is a transaction commit that adds its
-  // data as memtables (commit_bypass_memtable): it adds them one column family
-  // at a time, can release the DB mutex in between, and its data is in the WAL
-  // of its prepare. The prepared transaction tracker keeps that WAL until the
-  // commit returns. Zero, the initial value, keeps LogAndApplyFlushResults()
-  // from relying on this.
-  // REQUIRES: DB mutex held.
-  void SetCurrentWalNumber(uint64_t wal_number) {
-    cur_wal_number_ = wal_number;
-  }
-
   // Return the log file number for the log file that is currently
   // being compacted, or zero if there is no such log file.
   uint64_t prev_log_number() const { return prev_log_number_; }
@@ -1855,15 +1645,7 @@ class VersionSet {
   // deleted, although we still use `min_log_number_to_keep_` to determine when
   // to delete a WAL file.
   uint64_t MinLogNumberWithUnflushedData() const {
-    uint64_t min_log_num = std::numeric_limits<uint64_t>::max();
-    for (auto cfd : *column_family_set_) {
-      // It's safe to ignore dropped column families here:
-      // cfd->IsDropped() becomes true after the drop is persisted in MANIFEST.
-      if (min_log_num > cfd->GetLogNumber() && !cfd->IsDropped()) {
-        min_log_num = cfd->GetLogNumber();
-      }
-    }
-    return min_log_num;
+    return PreComputeMinLogNumberWithUnflushedData(nullptr);
   }
 
   // Returns the minimum log number which still has data not flushed to any SST
@@ -1880,6 +1662,40 @@ class VersionSet {
           cfd->IsEmpty() ? new_log_number_for_empty_cf : cfd->GetLogNumber();
       if (min_log_num > num && !cfd->IsDropped()) {
         min_log_num = num;
+      }
+    }
+    return min_log_num;
+  }
+  // Returns the minimum log number which still has data not flushed to any SST
+  // file, except data from `cfd_to_skip`.
+  uint64_t PreComputeMinLogNumberWithUnflushedData(
+      const ColumnFamilyData* cfd_to_skip) const {
+    uint64_t min_log_num = std::numeric_limits<uint64_t>::max();
+    for (auto cfd : *column_family_set_) {
+      if (cfd == cfd_to_skip) {
+        continue;
+      }
+      // It's safe to ignore dropped column families here:
+      // cfd->IsDropped() becomes true after the drop is persisted in MANIFEST.
+      if (min_log_num > cfd->GetLogNumber() && !cfd->IsDropped()) {
+        min_log_num = cfd->GetLogNumber();
+      }
+    }
+    return min_log_num;
+  }
+  // Returns the minimum log number which still has data not flushed to any SST
+  // file, except data from `cfds_to_skip`.
+  uint64_t PreComputeMinLogNumberWithUnflushedData(
+      const std::unordered_set<const ColumnFamilyData*>& cfds_to_skip) const {
+    uint64_t min_log_num = std::numeric_limits<uint64_t>::max();
+    for (auto cfd : *column_family_set_) {
+      if (cfds_to_skip.count(cfd)) {
+        continue;
+      }
+      // It's safe to ignore dropped column families here:
+      // cfd->IsDropped() becomes true after the drop is persisted in MANIFEST.
+      if (min_log_num > cfd->GetLogNumber() && !cfd->IsDropped()) {
+        min_log_num = cfd->GetLogNumber();
       }
     }
     return min_log_num;
@@ -1910,36 +1726,14 @@ class VersionSet {
       std::vector<ObsoleteFileInfo>& sst_delete_candidates,
       std::vector<ObsoleteBlobFileInfo>& blob_delete_candidates) const;
 
-  using ReferencedBlobBytesByFile =
-      std::unordered_map<uint64_t, std::optional<uint64_t>>;
-  // Optional blob outputs and their required lookup for one pinned Version.
-  // Before traversal, references must contain one captured property result
-  // (including unknown on failure/absence) for every SST without an engaged
-  // FileMetaData::referenced_blob_bytes. The map and Version must outlive this
-  // context and must not change during traversal. GetReferencedBlobBytes does
-  // no I/O and gives the census and range traversal the same classification.
-  struct BlobSizeAccounting {
-    explicit BlobSizeAccounting(
-        const ReferencedBlobBytesByFile& file_references)
-        : references(file_references) {}
-    std::optional<uint64_t> GetReferencedBlobBytes(
-        const FileMetaData& file) const;
-    const ReferencedBlobBytesByFile& references;
-    uint64_t referenced_blob_bytes = 0;
-    uint64_t unknown_sst_bytes = 0;
-  };
-
   // Return the approximate size of data to be scanned for range [start, end)
-  // in levels [start_level, end_level). If end_level == -1, search all nonempty
-  // levels. A non-null blob_accounting resets and fills both blob outputs;
-  // omit it for the SST-only calculation.
+  // in levels [start_level, end_level). If end_level == -1 it will search
+  // through all non-empty levels
   uint64_t ApproximateSize(const SizeApproximationOptions& options,
                            const ReadOptions& read_options, Version* v,
                            const Slice& start, const Slice& end,
                            int start_level, int end_level,
-                           TableReaderCaller caller,
-                           BlobSizeAccounting* blob_accounting,
-                           Status* out_status);
+                           TableReaderCaller caller);
 
   // Return the size of the current manifest file
   uint64_t manifest_file_size() const { return manifest_file_size_; }
@@ -1980,14 +1774,10 @@ class VersionSet {
     obsolete_blob_files_.emplace_back(blob_file_number, std::move(path));
   }
 
-  // Obsolete blob files numbered at or above `min_pending_output`, and
-  // obsolete SST files numbered at or above `min_listener_pending_output`, are
-  // left for a later call.
   void GetObsoleteFiles(std::vector<ObsoleteFileInfo>* files,
                         std::vector<ObsoleteBlobFileInfo>* blob_files,
                         std::vector<std::string>* manifest_filenames,
-                        uint64_t min_pending_output,
-                        uint64_t min_listener_pending_output);
+                        uint64_t min_pending_output);
 
   // REQUIRES: DB mutex held
   uint64_t GetObsoleteSstFilesSize() const;
@@ -2120,15 +1910,8 @@ class VersionSet {
                            const FdWithKeyRange& f, const Slice& start,
                            const Slice& end, TableReaderCaller caller);
 
-  // Like ApproximateSize(), with sub-block refinement for small ranges when
-  // supported by the table reader.
-  uint64_t ApproximateSizeSubBlock(const ReadOptions& read_options, Version* v,
-                                   const FdWithKeyRange& f, const Slice& start,
-                                   const Slice& end, TableReaderCaller caller,
-                                   bool block_cache_only, Status* out_status);
-
   struct MutableCFState {
-    uint64_t log_number = 0;
+    uint64_t log_number;
     std::string full_history_ts_low;
 
     explicit MutableCFState() = default;
@@ -2153,17 +1936,8 @@ class VersionSet {
 
   // FileOptions for MANIFEST writes -- applies the FS's
   // OptimizeForManifestWrite tuning, then re-applies the user-configured
-  // temperature so a custom FS can't override it. Sets
-  // io_options.type = IOType::kManifest, which WritableFileWriter applies to
-  // each IO it issues.
+  // temperature so a custom FS can't override it.
   FileOptions GetFileOptionsForManifestWrite() const;
-
-  // FileOptions for opening a MANIFEST to read it -- applies the FS's
-  // OptimizeForManifestRead tuning and sets io_options.type =
-  // IOType::kManifest. That type applies only to the open; call
-  // SequentialFileReader::SetIOType(IOType::kManifest) on the reader so that
-  // each read carries it too.
-  FileOptions GetFileOptionsForManifestRead() const;
 
   // Create a log::Writer over the given FSWritableFile with all standard
   // MANIFEST setup applied (preallocation block size, checksum-handoff
@@ -2211,13 +1985,9 @@ class VersionSet {
   PeriodicCompactionPhaser periodic_compaction_phaser_{db_id_};
   const ImmutableDBOptions* const db_options_;
   std::atomic<uint64_t> next_file_number_;
-  // See committed_next_file_number(). Guarded by the DB mutex.
-  uint64_t committed_next_file_number_ = 0;
   // Any WAL number smaller than this should be ignored during recovery,
   // and is qualified for being deleted.
   std::atomic<uint64_t> min_log_number_to_keep_ = {0};
-  // See SetCurrentWalNumber(). Protected by DB mutex.
-  uint64_t cur_wal_number_ = 0;
   uint64_t manifest_file_number_;
   uint64_t options_file_number_;
   uint64_t options_file_size_;
@@ -2241,11 +2011,8 @@ class VersionSet {
   // The last allocated sequence that is also published to the readers. This is
   // applicable only when last_seq_same_as_publish_seq_ is not set. Otherwise
   // last_sequence_ also indicates the last published seq.
-  // We have last_published_sequence_ <= last_allocated_sequence_. It can be
-  // below or above last_sequence_: a write on the main write queue (such as a
-  // WritePrepared prepare) moves last_sequence_ but not
-  // last_published_sequence_, and a commit published by the second write queue
-  // moves last_published_sequence_ but not last_sequence_.
+  // We have last_sequence <= last_published_sequence_ <=
+  // last_allocated_sequence_
   std::atomic<uint64_t> last_published_sequence_;
   uint64_t prev_log_number_;  // 0 or backing store for memtable being compacted
 
@@ -2295,16 +2062,16 @@ class VersionSet {
   uint64_t last_compacted_manifest_file_size_;
 
   // Auto-tuned max allowed size for the current manifest file
-  uint64_t tuned_max_manifest_file_size_ = 0;
+  uint64_t tuned_max_manifest_file_size_;
 
   // Saved copy of max_manifest_file_size in (Mutable)DBOptions
-  uint64_t min_max_manifest_file_size_ = 0;
+  uint64_t min_max_manifest_file_size_;
   // Saved, sanitized copy from (Mutable)DBOptions
-  unsigned max_manifest_space_amp_pct_ = 0;
+  unsigned max_manifest_space_amp_pct_;
   // Saved copy from (Mutable)DBOptions
-  size_t manifest_preallocation_size_ = 0;
+  size_t manifest_preallocation_size_;
   // Saved copy from (Mutable)DBOptions
-  bool verify_manifest_content_on_close_ = false;
+  bool verify_manifest_content_on_close_;
 
   // Obsolete files, or during DB shutdown any files not referenced by what's
   // left of the in-memory LSM state.
@@ -2341,29 +2108,6 @@ class VersionSet {
                                const ReadOptions& read_options,
                                const WriteOptions& write_options);
 
-  // What a MANIFEST write needs to complete the edits of a
-  // LogAndApplyFlushResults() or LogAndApplyMinLogNumberToKeep() call.
-  struct WalEditToFill {
-    VersionEdit* wal_edit;
-    LogsWithPrepTracker* prep_tracker;
-    // Parallel to the column families passed to LogAndApplyImpl()
-    const autovector<const ReadOnlyMemTable*>* newest_committed_memtables;
-  };
-  // Per column family, the log numbers set by the edits so far in the
-  // MANIFEST write being prepared.
-  using BatchLogNumbers =
-      autovector<std::pair<const ColumnFamilyData*, uint64_t>>;
-  // What the edits so far in the MANIFEST write being prepared change for the
-  // WALs that recovery needs.
-  struct BatchUpdates {
-    BatchLogNumbers log_numbers;
-    // Per column family, the newest memtable whose flush is committed.
-    // Memtables commit oldest first, so the older memtables are committed too.
-    autovector<const ReadOnlyMemTable*> newest_committed_memtables;
-    // The largest min_log_number_to_keep filled in so far
-    uint64_t min_log_number_to_keep = 0;
-  };
-
   Status LogAndApplyImpl(
       const autovector<ColumnFamilyData*>& column_family_datas,
       const ReadOptions& read_options, const WriteOptions& write_options,
@@ -2372,29 +2116,7 @@ class VersionSet {
       bool new_descriptor_log, const ColumnFamilyOptions* new_cf_options,
       bool new_cf_options_are_sanitized,
       const std::vector<std::function<void(const Status&)>>& manifest_wcbs,
-      const std::function<Status()>& pre_cb, int max_file_opening_threads,
-      const WalEditToFill* wal_edit_to_fill);
-
-  // The log number of `cfd` after the edits in `batch_log_numbers`.
-  static uint64_t LogNumberAfterBatch(const ColumnFamilyData& cfd,
-                                      const BatchLogNumbers& batch_log_numbers);
-  // The min_log_number_to_keep for recovery after the edits in
-  // `batch_updates`: the minimum, over live column families, of
-  // - the current WAL (see SetCurrentWalNumber()) for a column family whose
-  //   mutable memtable is empty and whose immutable memtables are all
-  //   committed by `batch_updates`, or else
-  // - its log number after `batch_updates`,
-  // and, with allow_2pc, of the WALs of prepares that the prepared
-  // transaction tracker holds or that memtables not committed by
-  // `batch_updates` reference. `prep_tracker` is required with allow_2pc.
-  // REQUIRES: DB mutex held.
-  uint64_t ComputeMinLogNumberToKeep(const BatchUpdates& batch_updates,
-                                     LogsWithPrepTracker* prep_tracker) const;
-  // Sets the WAL fields of `wal_edit_to_fill.wal_edit` for recovery after the
-  // edits in `*batch_updates`, never lower than an earlier record.
-  // REQUIRES: DB mutex held.
-  void FillWalEdit(const WalEditToFill& wal_edit_to_fill,
-                   BatchUpdates* batch_updates) const;
+      const std::function<Status()>& pre_cb, int max_file_opening_threads);
 
   void LogAndApplyCFHelper(VersionEdit* edit,
                            SequenceNumber* max_last_sequence);
@@ -2449,7 +2171,7 @@ class ReactiveVersionSet : public VersionSet {
   // or blob files. Only used by the DB::OpenAndCompact remote-compaction path.
   void SetTrustManifestRecovery(bool v) { trust_manifest_recovery_ = v; }
 
-  // Returns the column family's log number
+  // Returns the column family's log number as of the Version currently
   // installed for it, i.e. the log number that the MANIFEST records that
   // Version was built from had put in effect. Data written to WALs older than
   // the returned number has been flushed by the primary into files the
@@ -2463,13 +2185,6 @@ class ReactiveVersionSet : public VersionSet {
   //
   // REQUIRES: db mutex
   uint64_t GetInstalledVersionLogNumber(uint32_t cf_id) const;
-
-  // Returns whether the newest state that the MANIFEST records read so far
-  // describe lists, for any column family, a file that could not be found or
-  // verified, so that no Version of that state can be installed.
-  //
-  // REQUIRES: db mutex
-  bool NewestStateHasMissingFiles();
 
 #ifndef NDEBUG
   uint64_t TEST_read_edits_in_atomic_group() const;
@@ -2487,21 +2202,6 @@ class ReactiveVersionSet : public VersionSet {
       log::Reader::Reporter* reporter,
       std::unique_ptr<log::FragmentBufferedReader>* manifest_reader);
 
-  // Opens the MANIFEST at `manifest_path` with a new reader that reports to
-  // `reporter`.
-  Status NewManifestReader(
-      const std::string& manifest_path, log::Reader::Reporter* reporter,
-      std::unique_ptr<log::FragmentBufferedReader>* manifest_reader);
-
-  // Replaces `*manifest_reader`, which a failed read stopped, with a new reader
-  // of the same MANIFEST that starts at
-  // ManifestTailer::GetLastValidRecordEnd(). Returns Corruption if the file
-  // now belongs to another DB. On any failure, keeps the old reader, so that
-  // the next call tries again.
-  Status ReopenManifestAfterReadError(
-      std::unique_ptr<log::FragmentBufferedReader>* manifest_reader,
-      Status* manifest_read_status);
-
  private:
   std::unique_ptr<ManifestTailer> manifest_tailer_;
   // When true, MANIFEST recovery trusts the manifest and does not stat/open SST
@@ -2509,20 +2209,6 @@ class ReactiveVersionSet : public VersionSet {
   // VersionEditHandlerPointInTime::trust_manifest_recovery_). Set only for the
   // DB::OpenAndCompact remote-compaction path.
   bool trust_manifest_recovery_ = false;
-  // Resume after a failed MANIFEST read. Any other tailer error is final, and
-  // ReadAndApply() returns it without reading more records. A log reader never
-  // reads again after a failed read, so:
-  // 1. A catch-up that stopped at a failed read sets this flag and returns
-  //    IOError. The tailer has applied every record and every complete atomic
-  //    group before ManifestTailer::GetLastValidRecordEnd(), and none of an
-  //    atomic group that the failed read cut.
-  // 2. The next catch-up uses the reader from MaybeSwitchManifest() if CURRENT
-  //    names another MANIFEST. Otherwise ReopenManifestAfterReadError() makes
-  //    a new reader that starts at that offset. If that fails, the call returns
-  //    the error and keeps this flag.
-  // 3. ManifestTailer::PrepareToResumeAfterReadError() clears the read error
-  //    and the cut atomic group, which the new reader reads again.
-  bool resume_after_manifest_read_error_ = false;
   // Defers initial SecondaryDB SST validation and opening until after
   // OpenAsSecondary returns. Catch-up remains synchronous.
   const bool defer_sst_file_opening_;
@@ -2541,16 +2227,6 @@ class ReactiveVersionSet : public VersionSet {
       const std::vector<std::function<void(const Status&)>>& /*manifest_wcbs*/,
       const std::function<Status()>& /*pre_cb*/,
       int /*max_file_opening_threads*/) override {
-    return Status::NotSupported("not supported in reactive mode");
-  }
-
-  // The column family add path calls LogAndApplyImpl() directly, past the
-  // LogAndApply() override above, so it needs its own refusal.
-  Status LogAndApplyColumnFamilyAddWithSanitizedOptions(
-      const ReadOptions& /*read_options*/,
-      const WriteOptions& /*write_options*/, VersionEdit* /*edit*/,
-      InstrumentedMutex* /*mu*/, FSDirectory* /*dir_contains_current_file*/,
-      const ColumnFamilyOptions& /*sanitized_options*/) override {
     return Status::NotSupported("not supported in reactive mode");
   }
 

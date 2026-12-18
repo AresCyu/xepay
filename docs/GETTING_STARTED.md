@@ -8,7 +8,7 @@ This guide will help you build, configure, and run an XEPAY CHAIN node from sour
 - Git
 - Cargo
 - For fuzzing (`fuzz/`): nightly Rust and `cargo install cargo-fuzz`. For benchmarks (`benches/`): stable Rust only. Both folders are separate crates, so run them from inside the folder.
-- A linker for your system: `gcc` or `clang` on Linux, the Xcode command line tools on macOS, the Visual Studio Build Tools (MSVC) on Windows. The project uses only Rust crates, so no OpenSSL or other system library is needed.
+- A linker for your system: `gcc` or `clang` on Linux, the Xcode command line tools on macOS, the Visual Studio Build Tools (MSVC) on Windows. The node builds its database (RocksDB, `db/src/rocksdb/`) while it compiles, so it also needs **CMake 3.13 or newer** and a **C++20 compiler** (g++ 11 or newer, or clang++ 14 or newer); no OpenSSL or other library has to be installed, and the first build takes a long time (see `docs/NATIVE_ROCKSDB.md`). Windows is not supported at present.
 
 ## 2. Build from Source
 

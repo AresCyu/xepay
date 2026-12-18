@@ -2,7 +2,7 @@
 // Distributed under the Apache License, see the accompanying
 // file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
 
-//! Flat key-value state database backed by LevelDB.
+//! Flat key-value state database backed by RocksDB.
 //!
 //! Each account is stored under its address bytes. The value is the RLP
 //! encoding of the account. On top of the flat store an in-memory Merkle
@@ -11,7 +11,7 @@
 //! Crash safety: a block is applied to an in-memory overlay
 //! (`begin_block`), the post-state root is computed and verified, and
 //! only then everything (accounts, undo data, tip marker) is written in
-//! ONE synced LevelDB WriteBatch (`commit_block`). A crash therefore
+//! ONE synced write batch (`commit_block`). A crash therefore
 //! leaves either the old state or the new one, never a mix.
 //! Keys starting with 0x00 are metadata, never accounts.
 

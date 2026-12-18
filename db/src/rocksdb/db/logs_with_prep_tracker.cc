@@ -5,30 +5,12 @@
 //
 #include "db/logs_with_prep_tracker.h"
 
-#include <cassert>
-#include <utility>
-
 #include "port/likely.h"
 
 namespace ROCKSDB_NAMESPACE {
-void LogsWithPrepTracker::ConfigureSlowHoldLogging(
-    std::shared_ptr<SlowMutexLoggingContext> context) {
-  if (context == nullptr) {
-    return;
-  }
-  logs_with_prep_timer_.reset(
-      new SlowMutexTimer(context, "LogsWithPrepTracker::logs_with_prep_mutex_",
-                         &logs_with_prep_mutex_));
-  prepared_section_completed_timer_.reset(new SlowMutexTimer(
-      std::move(context),
-      "LogsWithPrepTracker::prepared_section_completed_mutex_",
-      &prepared_section_completed_mutex_));
-}
-
 void LogsWithPrepTracker::MarkLogAsHavingPrepSectionFlushed(uint64_t log) {
   assert(log != 0);
-  SlowMutexLock lock(&prepared_section_completed_mutex_,
-                     prepared_section_completed_timer_.get());
+  std::lock_guard<std::mutex> lock(prepared_section_completed_mutex_);
   auto it = prepared_section_completed_.find(log);
   if (UNLIKELY(it == prepared_section_completed_.end())) {
     prepared_section_completed_[log] = 1;
@@ -39,7 +21,7 @@ void LogsWithPrepTracker::MarkLogAsHavingPrepSectionFlushed(uint64_t log) {
 
 void LogsWithPrepTracker::MarkLogAsContainingPrepSection(uint64_t log) {
   assert(log != 0);
-  SlowMutexLock lock(&logs_with_prep_mutex_, logs_with_prep_timer_.get());
+  std::lock_guard<std::mutex> lock(logs_with_prep_mutex_);
 
   auto rit = logs_with_prep_.rbegin();
   bool updated = false;
@@ -59,14 +41,13 @@ void LogsWithPrepTracker::MarkLogAsContainingPrepSection(uint64_t log) {
 }
 
 uint64_t LogsWithPrepTracker::FindMinLogContainingOutstandingPrep() {
-  SlowMutexLock lock(&logs_with_prep_mutex_, logs_with_prep_timer_.get());
+  std::lock_guard<std::mutex> lock(logs_with_prep_mutex_);
   auto it = logs_with_prep_.begin();
   // start with the smallest log
   for (; it != logs_with_prep_.end();) {
     auto min_log = it->log;
     {
-      SlowMutexLock lock2(&prepared_section_completed_mutex_,
-                          prepared_section_completed_timer_.get());
+      std::lock_guard<std::mutex> lock2(prepared_section_completed_mutex_);
       auto completed_it = prepared_section_completed_.find(min_log);
       if (completed_it == prepared_section_completed_.end() ||
           completed_it->second < it->cnt) {

@@ -7,35 +7,28 @@
 #include "table/block_based/block.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <functional>
-#include <initializer_list>
-#include <iterator>
-#include <map>
 #include <memory>
 #include <set>
-#include <sstream>
 #include <string>
-#include <tuple>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include "db/db_test_util.h"
 #include "db/dbformat.h"
-#include "rocksdb/advanced_compression.h"
+#include "db/memtable.h"
+#include "db/write_batch_internal.h"
+#include "rocksdb/db.h"
 #include "rocksdb/env.h"
-#include "rocksdb/options.h"
+#include "rocksdb/iterator.h"
 #include "rocksdb/slice_transform.h"
 #include "rocksdb/table.h"
 #include "table/block_based/block_based_table_reader.h"
 #include "table/block_based/block_builder.h"
-#include "table/block_based/block_cache.h"
 #include "table/block_based/data_block_footer.h"
 #include "table/format.h"
-#include "table/internal_iterator.h"
 #include "test_util/testharness.h"
 #include "test_util/testutil.h"
 #include "util/coding.h"
@@ -423,7 +416,6 @@ TEST_F(BlockTest, BlockReadAmpBitmap) {
 
     // Generate some random entries
     std::vector<size_t> random_entry_offsets;
-    random_entry_offsets.reserve(1000);
     for (int i = 0; i < 1000; i++) {
       random_entry_offsets.push_back(rnd.Next() % block_size);
     }

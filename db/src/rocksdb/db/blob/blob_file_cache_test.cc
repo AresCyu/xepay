@@ -6,10 +6,7 @@
 #include "db/blob/blob_file_cache.h"
 
 #include <cassert>
-#include <functional>
 #include <string>
-#include <utility>
-#include <vector>
 
 #include "db/blob/blob_log_format.h"
 #include "db/blob/blob_log_writer.h"
@@ -19,12 +16,9 @@
 #include "file/writable_file_writer.h"
 #include "options/cf_options.h"
 #include "rocksdb/cache.h"
-#include "rocksdb/compression_type.h"
 #include "rocksdb/env.h"
 #include "rocksdb/file_system.h"
-#include "rocksdb/io_status.h"
 #include "rocksdb/options.h"
-#include "rocksdb/slice.h"
 #include "rocksdb/statistics.h"
 #include "test_util/sync_point.h"
 #include "test_util/testharness.h"
@@ -144,7 +138,7 @@ TEST_F(BlobFileCacheTest, GetBlobFileReader) {
   ASSERT_EQ(first.GetValue(), second.GetValue());
 }
 
-TEST_F(BlobFileCacheTest, GetBlobFileReaderRace) {
+TEST_F(BlobFileCacheTest, GetBlobFileReader_Race) {
   Options options;
   options.env = mock_env_.get();
   options.statistics = CreateDBStatistics();
@@ -295,7 +289,7 @@ TEST_F(BlobFileCacheTest, RefreshBlobFileReaderPrefersLargestObservedFileSize) {
   ASSERT_EQ(stale_reader.get(), nullptr);
 }
 
-TEST_F(BlobFileCacheTest, GetBlobFileReaderIOError) {
+TEST_F(BlobFileCacheTest, GetBlobFileReader_IOError) {
   Options options;
   options.env = mock_env_.get();
   options.statistics = CreateDBStatistics();
@@ -332,7 +326,7 @@ TEST_F(BlobFileCacheTest, GetBlobFileReaderIOError) {
   ASSERT_EQ(options.statistics->getTickerCount(NO_FILE_ERRORS), 1);
 }
 
-TEST_F(BlobFileCacheTest, GetBlobFileReaderCacheFull) {
+TEST_F(BlobFileCacheTest, GetBlobFileReader_CacheFull) {
   Options options;
   options.env = mock_env_.get();
   options.statistics = CreateDBStatistics();

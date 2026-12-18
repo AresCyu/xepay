@@ -120,8 +120,6 @@ class DeleteScheduler {
   // Or delete immediately if sst_file_manager is nullptr
   static Status CleanupDirectory(Env* env, SstFileManagerImpl* sfm,
                                  const std::string& path);
-  // In a separate WAL directory, delete only .log.trash files immediately.
-  static Status CleanupWALDirectory(Env* env, const std::string& path);
 
   void SetStatisticsPtr(const std::shared_ptr<Statistics>& stats) {
     InstrumentedMutexLock l(&mu_);
@@ -165,7 +163,7 @@ class DeleteScheduler {
   std::atomic<int64_t> rate_bytes_per_sec_;
   // Mutex to protect queue_, pending_files_, pending_files_in_directories_,
   // failed_accounted_trash_deletions_, next_trash_bucket_,
-  // pending_files_in_buckets_, bg_errors_, closing_, stats_, bg_thread_
+  // pending_files_in_buckets_, bg_errors_, closing_, stats_
   InstrumentedMutex mu_;
 
   struct FileAndDir {

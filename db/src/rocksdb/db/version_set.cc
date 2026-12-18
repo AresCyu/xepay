@@ -43,7 +43,6 @@
 #include "db/version_builder.h"
 #include "db/version_edit.h"
 #include "db/version_edit_handler.h"
-#include "db/wide/wide_column_serialization.h"
 #include "db/wide/wide_columns_helper.h"
 #include "file/file_util.h"
 #include "file/filename.h"
@@ -58,7 +57,6 @@
 #include "options/options_helper.h"
 #include "options/options_parser.h"
 #include "rocksdb/env.h"
-#include "rocksdb/experimental.h"
 #include "rocksdb/merge_operator.h"
 #include "rocksdb/write_buffer_manager.h"
 #include "table/compaction_merging_iterator.h"
@@ -273,8 +271,7 @@ void AddTableIteratorForLevel(
       TableReaderCaller::kUserIterator, arena, skip_filters, level,
       max_file_size_for_l0_meta_pin,
       /*smallest_compaction_key=*/nullptr,
-      /*largest_compaction_key=*/nullptr, allow_unprepared_value,
-      /*seek_target=*/nullptr, /*prefix_filtered_table=*/nullptr, &read_seq,
+      /*largest_compaction_key=*/nullptr, allow_unprepared_value, &read_seq,
       &tombstone_iter,
       /*maybe_pin_table_handle=*/true);
 #ifndef NDEBUG
@@ -320,16 +317,6 @@ Status OverlapWithIterator(const Comparator* ucmp,
   }
 
   return iter->status();
-}
-
-// The status for a blob index whose blob file is not in `vstorage`.
-Status UnknownBlobFileStatus(const VersionStorageInfo& vstorage,
-                             uint64_t blob_file_number) {
-  if (vstorage.IsDroppedBlobFile(blob_file_number)) {
-    return Status::Corruption("Blob file dropped by best-efforts BlobDB repair",
-                              std::to_string(blob_file_number));
-  }
-  return Status::Corruption("Invalid blob file number");
 }
 
 }  // namespace
@@ -463,8 +450,8 @@ class FilePicker {
   bool search_ended_;
   bool is_hit_file_last_in_level_;
   LevelFilesBrief* curr_file_level_;
-  unsigned int curr_index_in_curr_level_ = 0;
-  unsigned int start_index_in_curr_level_ = 0;
+  unsigned int curr_index_in_curr_level_;
+  unsigned int start_index_in_curr_level_;
   Slice user_key_;
   Slice ikey_;
   FileIndexer* file_indexer_;
@@ -774,7 +761,7 @@ class FilePickerMultiGet {
   MultiGetRange::Iterator batch_iter_prev_;
   MultiGetRange::Iterator upper_key_;
   autovector<LevelFilesBrief>* level_files_brief_;
-  bool search_ended_ = false;
+  bool search_ended_;
   bool is_hit_file_last_in_level_;
   LevelFilesBrief* curr_file_level_;
   FileIndexer* file_indexer_;
@@ -1218,17 +1205,7 @@ class LevelIterator final : public InternalIterator {
         db_statistics_(db_statistics),
         clock_(clock),
         table_cache_open_options_(
-            GetCompactionTableCacheOpenOptions(open_ephemeral_table_reader)),
-        is_prefix_mode_(
-            GetIteratorPrefixMode(read_options, prefix_extractor_ != nullptr) !=
-            IteratorPrefixMode::kTotalOrder),
-        // Same condition under which a block-based table iterator checks the
-        // prefix filter on Seek(). TableCache hands out no reference to an
-        // ephemeral table reader, which a stand-in would need.
-        files_filterable_on_seek_(
-            !skip_filters_ && !table_cache_open_options_.skip_filters &&
-            !table_cache_open_options_.open_ephemeral_table_reader &&
-            is_prefix_mode_) {
+            GetCompactionTableCacheOpenOptions(open_ephemeral_table_reader)) {
     // Empty level is not supported.
     assert(flevel_ != nullptr && flevel_->num_files > 0);
     if (range_tombstone_iter_ptr_) {
@@ -1254,10 +1231,9 @@ class LevelIterator final : public InternalIterator {
 
   // Seek to the first file with a key >= target.
   // If range_tombstone_iter_ is not nullptr, then we pretend that file
-  // boundaries are fake keys (sentinel keys) whenever the current file has
-  // range tombstones or iteration can still advance to a next file. These keys
-  // keep range tombstones alive and let the merging iterator pick up the next
-  // file's tombstones, and are skipped by the merging iterator.
+  // boundaries are fake keys (sentinel keys). These keys are used to keep range
+  // tombstones alive even when all point keys in an SST file are exhausted.
+  // These sentinel keys will be skipped in merging iterator.
   void Seek(const Slice& target) override;
   void SeekForPrev(const Slice& target) override;
   void SeekToFirst() override;
@@ -1398,15 +1374,6 @@ class LevelIterator final : public InternalIterator {
                           file_to_arg.first));
     }
 
-    // A file iterator left by positioning calls before Prepare() lacks its
-    // file's scan ranges, so it would not keep to limits such as
-    // max_prefetch_size. The next positioning call into the file replaces it.
-    // Replacing it here instead would change this level's point and range
-    // tombstone iterators while the merging iterator's heaps may still refer
-    // to them; positioning calls clear those heaps first.
-    file_iter_predates_prepare_ =
-        file_iter_.iter() != nullptr && FileHasMultiScanArg(file_index_);
-
     if (so->use_async_io &&
         (!range_tombstone_iter_required_ || range_tombstone_iter_ != nullptr)) {
       auto before = file_index_;
@@ -1416,8 +1383,7 @@ class LevelIterator final : public InternalIterator {
 
         file_index_ = file_index;
         // Create iterator for this file
-        auto iter = NewFileIterator(/*seek_target=*/nullptr,
-                                    /*prefix_filtered_table=*/nullptr);
+        auto iter = NewFileIterator();
         if (iter != nullptr) {
           // If we have async enabled, lets prepare all our iterators.
           iter->Prepare(&file_to_arg.second);
@@ -1430,66 +1396,27 @@ class LevelIterator final : public InternalIterator {
   }
 
  private:
-  // What SkipEmptyFileForward() may do at the end of the current file.
-  enum class ForwardFileEnd : uint8_t {
-    // file_iter_ was just positioned or advanced. The level may return a
-    // sentinel for the file.
-    kMayReturnSentinel,
-    // The level just passed a sentinel returned for the file's range
-    // tombstones. Whether a next file is reachable is not yet checked.
-    kPastSentinelForTombstones,
-    // The level just passed a sentinel returned because a next file is
-    // reachable.
-    kPastSentinelForNextFile,
-  };
-  ForwardFileEnd PastSentinel() const {
-    return sentinel_next_file_reachable_
-               ? ForwardFileEnd::kPastSentinelForNextFile
-               : ForwardFileEnd::kPastSentinelForTombstones;
-  }
-  // Advances past empty/exhausted files going forward. With
-  // kMayReturnSentinel and range tombstones tracked, pauses on a file boundary
-  // sentinel if the current file has range tombstones or a next file is
-  // reachable. When file_iter_ reaches the end of its file, no next file is
-  // reachable and no sentinel is needed, drops `file_iter_` unless
-  // `keep_file_iter_at_end` is true (so a subsequent prefix seek into the same
-  // file can reuse it or a filtered stand-in). A file_iter_ that stopped at
-  // IterBoundCheck::kOutOfBound before the end of its file is always kept.
-  void SkipEmptyFileForward(ForwardFileEnd file_end,
-                            bool keep_file_iter_at_end);
+  // Return true if at least one invalid file is seen and skipped.
+  bool SkipEmptyFileForward();
   void SkipEmptyFileBackward();
   void SetFileIterator(InternalIterator* iter);
-  void InitFileIterator(size_t new_file_index, const Slice* seek_target);
-  void RetryPrefixFilteredFile(const Slice* seek_target);
+  void InitFileIterator(size_t new_file_index);
 
-  const Slice& file_smallest_key(size_t file_index) const {
+  const Slice& file_smallest_key(size_t file_index) {
     assert(file_index < flevel_->num_files);
     return flevel_->files[file_index].smallest_key;
   }
 
-  const Slice& file_largest_key(size_t file_index) const {
+  const Slice& file_largest_key(size_t file_index) {
     assert(file_index < flevel_->num_files);
     return flevel_->files[file_index].largest_key;
   }
 
-  bool KeyReachedUpperBound(const Slice& internal_key) const {
+  bool KeyReachedUpperBound(const Slice& internal_key) {
     return read_options_.iterate_upper_bound != nullptr &&
            user_comparator_.CompareWithoutTimestamp(
                ExtractUserKey(internal_key), /*a_has_ts=*/true,
                *read_options_.iterate_upper_bound, /*b_has_ts=*/false) >= 0;
-  }
-
-  bool KeyReachedLowerBound(const Slice& internal_key) {
-    return read_options_.iterate_lower_bound != nullptr &&
-           user_comparator_.CompareWithoutTimestamp(
-               ExtractUserKey(internal_key), /*a_has_ts=*/true,
-               *read_options_.iterate_lower_bound, /*b_has_ts=*/false) < 0;
-  }
-
-  void ResetToEmpty() {
-    SetFileIterator(nullptr);
-    ClearRangeTombstoneIter();
-    CheckMayBeOutOfLowerBound();
   }
 
   template <bool IsSeek>
@@ -1521,13 +1448,7 @@ class LevelIterator final : public InternalIterator {
   // Move file_iter_ to the file at file_index_.
   // range_tombstone_iter_ is updated with a range tombstone iterator
   // into the new file. Old range tombstone iterator is cleared.
-  // If seek_target is non-null, the caller seeks the returned iterator to it
-  // next. When the file's prefix filter rules that seek out, the returned
-  // iterator is an empty stand-in and *prefix_filtered_table is set to the
-  // file's table reader, which the stand-in keeps alive. Otherwise
-  // *prefix_filtered_table is left unchanged.
-  InternalIterator* NewFileIterator(const Slice* seek_target,
-                                    TableReader** prefix_filtered_table) {
+  InternalIterator* NewFileIterator() {
     assert(file_index_ < flevel_->num_files);
     auto file_meta = flevel_->files[file_index_];
 
@@ -1537,9 +1458,6 @@ class LevelIterator final : public InternalIterator {
       smallest_compaction_key = (*compaction_boundaries_)[file_index_].smallest;
       largest_compaction_key = (*compaction_boundaries_)[file_index_].largest;
     }
-    // TableCache hands out no reference to an ephemeral table reader.
-    assert(seek_target == nullptr ||
-           !table_cache_open_options_.open_ephemeral_table_reader);
     CheckMayBeOutOfLowerBound();
     ClearRangeTombstoneIter();
     return table_cache_->NewIterator(
@@ -1548,8 +1466,8 @@ class LevelIterator final : public InternalIterator {
         nullptr /* don't need reference to table */, file_read_hist_, caller_,
         /*arena=*/nullptr, skip_filters_, level_,
         /*max_file_size_for_l0_meta_pin=*/0, smallest_compaction_key,
-        largest_compaction_key, allow_unprepared_value_, seek_target,
-        prefix_filtered_table, &read_seq_, range_tombstone_iter_,
+        largest_compaction_key, allow_unprepared_value_, &read_seq_,
+        range_tombstone_iter_,
         /*maybe_pin_table_handle=*/
         !table_cache_open_options_.open_ephemeral_table_reader,
         /*file_open_metadata=*/nullptr, table_cache_open_options_);
@@ -1588,11 +1506,6 @@ class LevelIterator final : public InternalIterator {
   size_t file_index_;
   RangeDelAggregator* range_del_agg_;
   IteratorWrapper file_iter_;  // May be nullptr
-  // Non-null while file_iter_ is an empty stand-in for the file at
-  // file_index_, because that file's prefix filter ruled out the last Seek()
-  // target. Points to the file's table reader so that later seeks into the
-  // same file can check the filter again without the table cache.
-  TableReader* prefix_filtered_table_ = nullptr;
   PinnedIteratorsManager* pinned_iters_mgr_;
 
   // To be propagated to RangeDelAggregator in order to safely truncate range
@@ -1631,23 +1544,11 @@ class LevelIterator final : public InternalIterator {
   bool prefix_exhausted_ = false;
   // Whether next/prev key is a sentinel key.
   bool to_return_sentinel_ = false;
-  // Whether the forward sentinel to return was returned because a next file
-  // is reachable, as opposed to for the current file's range tombstones.
-  bool sentinel_next_file_reachable_ = false;
-  // Whether file_iter_ was built before Prepare() and so lacks the MultiScan
-  // ranges of its file, which then has some.
-  bool file_iter_predates_prepare_ = false;
   const MultiScanArgs* scan_opts_ = nullptr;
 
   Statistics* db_statistics_ = nullptr;
   SystemClock* clock_ = nullptr;
   TableCacheOpenOptions table_cache_open_options_;
-  // Whether ReadOptions and prefix_extractor_ enable prefix seek or
-  // auto_prefix_mode (as opposed to total-order iteration).
-  const bool is_prefix_mode_;
-  // Whether Seek() lets a file's prefix filter rule the seek out before the
-  // file's iterator is built.
-  const bool files_filterable_on_seek_;
 
   // Our stored scan_opts for each prefix
   std::unique_ptr<ScanOptionsMap> file_to_scan_opts_ = nullptr;
@@ -1655,46 +1556,25 @@ class LevelIterator final : public InternalIterator {
   // Map to store pre-created iterators by file index
   std::unordered_map<size_t, InternalIterator*> prepared_iters_;
 
-  // Sets flags for returning `boundary_key` as the next sentinel key.
-  // Caller must ensure range_tombstone_iter_ != nullptr and file_iter_ is at
-  // clean EOF (!Valid() && status().ok()). `next_file_reachable` says that
-  // a forward sentinel is returned because the next file is reachable.
-  void SetDeleteRangeSentinel(const Slice& boundary_key,
-                              bool next_file_reachable);
   // Sets flags for if we should return the sentinel key next.
   // The condition for returning sentinel is reaching the end of current
-  // file_iter_: !Valid() && status().ok().
+  // file_iter_: !Valid() && status.().ok().
   void TrySetDeleteRangeSentinel(const Slice& boundary_key);
   void ClearSentinel() { to_return_sentinel_ = false; }
 };
-
-void LevelIterator::SetDeleteRangeSentinel(const Slice& boundary_key,
-                                           bool next_file_reachable) {
-  assert(range_tombstone_iter_);
-  assert(file_iter_.iter() != nullptr && !file_iter_.Valid() &&
-         file_iter_.status().ok());
-  TEST_SYNC_POINT("LevelIterator::TrySetDeleteRangeSentinel:Set");
-  to_return_sentinel_ = true;
-  sentinel_next_file_reachable_ = next_file_reachable;
-  sentinel_ = boundary_key;
-}
 
 void LevelIterator::TrySetDeleteRangeSentinel(const Slice& boundary_key) {
   assert(range_tombstone_iter_);
   if (file_iter_.iter() != nullptr && !file_iter_.Valid() &&
       file_iter_.status().ok()) {
-    SetDeleteRangeSentinel(boundary_key, /*next_file_reachable=*/false);
+    to_return_sentinel_ = true;
+    sentinel_ = boundary_key;
   }
 }
 
 void LevelIterator::Seek(const Slice& target) {
   prefix_exhausted_ = false;
   ClearSentinel();
-  // A new file iterator is sought to target right away, so its file's prefix
-  // filter can rule the seek out before the iterator is built. MultiScan
-  // positions files through their prepared ranges instead.
-  const Slice* seek_target =
-      files_filterable_on_seek_ && scan_opts_ == nullptr ? &target : nullptr;
   // Check whether the seek key fall under the same file
   bool need_to_reseek = true;
   if (file_iter_.iter() != nullptr && file_index_ < flevel_->num_files) {
@@ -1711,9 +1591,7 @@ void LevelIterator::Seek(const Slice& target) {
   if (need_to_reseek) {
     TEST_SYNC_POINT("LevelIterator::Seek:BeforeFindFile");
     size_t new_file_index = FindFile(icomparator_, *flevel_, target);
-    InitFileIterator(new_file_index, seek_target);
-  } else if (prefix_filtered_table_ != nullptr || file_iter_predates_prepare_) {
-    InitFileIterator(file_index_, seek_target);
+    InitFileIterator(new_file_index);
   }
 
   if (file_iter_.iter() != nullptr) {
@@ -1767,13 +1645,13 @@ void LevelIterator::Seek(const Slice& target) {
         //
         // The flag is cleared in Seek*() calls. There is no need to clear the
         // flag in Prev() since Prev() will not be called when the flag is set
-        // for reasons explained below. If SkipEmptyFileForward() sets no file
-        // boundary sentinel key, then since !file_iter_.Valid() from the if
-        // condition above, this level iterator is !Valid() (even if
-        // file_iter_ is kept for reuse by the next Seek*()), so Prev() will
-        // not be called. If it sets one (because the file has range
-        // tombstones), there are two cases depending on if this level iterator
-        // reaches top of the heap in merging iterator (the upper layer).
+        // for reasons explained below. If range_tombstone_iter_ is nullptr,
+        // then there is no file boundary sentinel key. Since
+        // !file_iter_.Valid() from the if condition above, this level iterator
+        // is !Valid(), so Prev() will not be called. If range_tombstone_iter_
+        // is not nullptr, there are two cases depending on if this level
+        // iterator reaches top of the heap in merging iterator (the upper
+        // layer).
         //  If so, merging iterator will see the sentinel key, call
         //  NextAndGetResult() and the call to NextAndGetResult() will skip the
         //  sentinel key and makes this level iterator invalid. If not, then it
@@ -1786,13 +1664,12 @@ void LevelIterator::Seek(const Slice& target) {
         prefix_exhausted_ = true;
       }
     }
+
+    if (range_tombstone_iter_) {
+      TrySetDeleteRangeSentinel(file_largest_key(file_index_));
+    }
   }
-  // is_prefix_mode_ is the configured mode, so with auto_prefix_mode this
-  // also keeps file_iter_ after a seek that falls back to total order.
-  const bool keep_file_iter_at_end = range_tombstone_iter_ != nullptr &&
-                                     is_prefix_mode_ && scan_opts_ == nullptr;
-  SkipEmptyFileForward(ForwardFileEnd::kMayReturnSentinel,
-                       keep_file_iter_at_end);
+  SkipEmptyFileForward();
   CheckMayBeOutOfLowerBound();
   SampleRead<true>();
 }
@@ -1804,18 +1681,16 @@ void LevelIterator::SeekForPrev(const Slice& target) {
   // Seek beyond this level's smallest key
   if (new_file_index == 0 &&
       icomparator_.Compare(target, file_smallest_key(0)) < 0) {
-    ResetToEmpty();
+    SetFileIterator(nullptr);
+    ClearRangeTombstoneIter();
+    CheckMayBeOutOfLowerBound();
     return;
   }
   if (new_file_index >= flevel_->num_files) {
     new_file_index = flevel_->num_files - 1;
   }
-  if (KeyReachedLowerBound(file_largest_key(new_file_index))) {
-    ResetToEmpty();
-    return;
-  }
 
-  InitFileIterator(new_file_index, /*seek_target=*/nullptr);
+  InitFileIterator(new_file_index);
   if (file_iter_.iter() != nullptr) {
     file_iter_.SeekForPrev(target);
     if (range_tombstone_iter_ &&
@@ -1838,14 +1713,16 @@ void LevelIterator::SeekForPrev(const Slice& target) {
 void LevelIterator::SeekToFirst() {
   prefix_exhausted_ = false;
   ClearSentinel();
-  InitFileIterator(0, /*seek_target=*/nullptr);
+  InitFileIterator(0);
   if (file_iter_.iter() != nullptr) {
     file_iter_.SeekToFirst();
+    if (range_tombstone_iter_) {
+      // We do this in SeekToFirst() and SeekToLast() since
+      // we could have an empty file with only range tombstones.
+      TrySetDeleteRangeSentinel(file_largest_key(file_index_));
+    }
   }
-  // A sentinel may be returned in SeekToFirst() since we could have an empty
-  // file with only range tombstones.
-  SkipEmptyFileForward(ForwardFileEnd::kMayReturnSentinel,
-                       /*keep_file_iter_at_end=*/false);
+  SkipEmptyFileForward();
   CheckMayBeOutOfLowerBound();
   SampleRead<true>();
 }
@@ -1853,11 +1730,7 @@ void LevelIterator::SeekToFirst() {
 void LevelIterator::SeekToLast() {
   prefix_exhausted_ = false;
   ClearSentinel();
-  if (KeyReachedLowerBound(file_largest_key(flevel_->num_files - 1))) {
-    ResetToEmpty();
-    return;
-  }
-  InitFileIterator(flevel_->num_files - 1, /*seek_target=*/nullptr);
+  InitFileIterator(flevel_->num_files - 1);
   if (file_iter_.iter() != nullptr) {
     file_iter_.SeekToLast();
     if (range_tombstone_iter_) {
@@ -1871,15 +1744,16 @@ void LevelIterator::SeekToLast() {
 
 void LevelIterator::Next() {
   assert(Valid());
-  ForwardFileEnd file_end = ForwardFileEnd::kMayReturnSentinel;
   if (to_return_sentinel_) {
     // file_iter_ is at EOF already when to_return_sentinel_
-    file_end = PastSentinel();
     ClearSentinel();
   } else {
     file_iter_.Next();
+    if (range_tombstone_iter_) {
+      TrySetDeleteRangeSentinel(file_largest_key(file_index_));
+    }
   }
-  SkipEmptyFileForward(file_end, /*keep_file_iter_at_end=*/false);
+  SkipEmptyFileForward();
   SampleRead<false>();
 }
 
@@ -1888,17 +1762,18 @@ bool LevelIterator::NextAndGetResult(IterateResult* result) {
   // file_iter_ is at EOF already when to_return_sentinel_
   bool is_valid = !to_return_sentinel_ && file_iter_.NextAndGetResult(result);
   if (!is_valid) {
-    ForwardFileEnd file_end = ForwardFileEnd::kMayReturnSentinel;
     if (to_return_sentinel_) {
-      file_end = PastSentinel();
       ClearSentinel();
+    } else if (range_tombstone_iter_) {
+      TrySetDeleteRangeSentinel(file_largest_key(file_index_));
     }
     is_next_read_sequential_ = true;
-    SkipEmptyFileForward(file_end, /*keep_file_iter_at_end=*/false);
+    SkipEmptyFileForward();
     is_next_read_sequential_ = false;
     is_valid = Valid();
     if (is_valid) {
-      // to_return_sentinel_ may have been set in SkipEmptyFileForward() above.
+      // This could be set in TrySetDeleteRangeSentinel() or
+      // SkipEmptyFileForward() above.
       if (to_return_sentinel_) {
         result->key = sentinel_;
         result->bound_check_result = IterBoundCheck::kUnknown;
@@ -1931,62 +1806,25 @@ void LevelIterator::Prev() {
   SampleRead<false>();
 }
 
-void LevelIterator::SkipEmptyFileForward(ForwardFileEnd file_end,
-                                         bool keep_file_iter_at_end) {
-  assert(!to_return_sentinel_);
-  // A forward sentinel at the end of a file keeps the file's range tombstones
-  // in the merging iterator's heap, and once the merging iterator moves past
-  // it, the level moves on to the next file and the merging iterator adds that
-  // file's range tombstones. With no tombstones in the current file and no
-  // next file to move to, skip the sentinel.
-  while (file_iter_.iter() != nullptr && !file_iter_.Valid() &&
-         file_iter_.status().ok()) {
-    if (file_end == ForwardFileEnd::kMayReturnSentinel &&
-        range_tombstone_iter_ != nullptr && *range_tombstone_iter_ != nullptr) {
-      // The file's range tombstones need the sentinel whether or not a next
-      // file is reachable, which is checked once the sentinel is passed.
-      SetDeleteRangeSentinel(file_largest_key(file_index_),
-                             /*next_file_reachable=*/false);
-      return;
+bool LevelIterator::SkipEmptyFileForward() {
+  bool seen_empty_file = false;
+  // Pause at sentinel key
+  while (!to_return_sentinel_ &&
+         (file_iter_.iter() == nullptr ||
+          (!file_iter_.Valid() && file_iter_.status().ok() &&
+           file_iter_.iter()->UpperBoundCheckResult() !=
+               IterBoundCheck::kOutOfBound))) {
+    seen_empty_file = true;
+    // Move to next file
+    if (file_index_ >= flevel_->num_files - 1 ||
+        KeyReachedUpperBound(file_smallest_key(file_index_ + 1)) ||
+        prefix_exhausted_) {
+      SetFileIterator(nullptr);
+      ClearRangeTombstoneIter();
+      break;
     }
-    // A sentinel returned for a reachable next file was returned after these
-    // checks, and nothing they depend on changes until the sentinel is passed.
-    if (file_end != ForwardFileEnd::kPastSentinelForNextFile) {
-      // Check cheap inline end-of-level conditions before the virtual
-      // UpperBoundCheckResult() call or KeyReachedUpperBound() comparison.
-      if (prefix_exhausted_ || file_index_ >= flevel_->num_files - 1) {
-        if (!keep_file_iter_at_end &&
-            file_iter_.iter()->UpperBoundCheckResult() !=
-                IterBoundCheck::kOutOfBound) {
-          SetFileIterator(nullptr);
-          ClearRangeTombstoneIter();
-        }
-        return;
-      }
-      if (file_iter_.iter()->UpperBoundCheckResult() ==
-          IterBoundCheck::kOutOfBound) {
-        return;
-      }
-      if (KeyReachedUpperBound(file_smallest_key(file_index_ + 1))) {
-        if (!keep_file_iter_at_end) {
-          SetFileIterator(nullptr);
-          ClearRangeTombstoneIter();
-        }
-        return;
-      }
-      if (file_end == ForwardFileEnd::kMayReturnSentinel &&
-          range_tombstone_iter_ != nullptr) {
-        SetDeleteRangeSentinel(file_largest_key(file_index_),
-                               /*next_file_reachable=*/true);
-        return;
-      }
-    }
-
-    // Move to next file.
     // may init a new *range_tombstone_iter
-    InitFileIterator(file_index_ + 1, /*seek_target=*/nullptr);
-    file_end = ForwardFileEnd::kMayReturnSentinel;
-    keep_file_iter_at_end = false;
+    InitFileIterator(file_index_ + 1);
     // We moved to a new SST file
     // Seek range_tombstone_iter_ to reset its !Valid() default state.
     // We do not need to call range_tombstone_iter_.Seek* in
@@ -1996,6 +1834,7 @@ void LevelIterator::SkipEmptyFileForward(ForwardFileEnd file_end,
     if (file_iter_.iter() != nullptr) {
       // If we are doing prepared scan opts then we should seek to the values
       // specified by the scan opts
+
       if (scan_opts_ && FileHasMultiScanArg(file_index_)) {
         const ScanOptions& opts =
             GetMultiScanArgForFile(file_index_).GetScanRanges().front();
@@ -2016,11 +1855,15 @@ void LevelIterator::SkipEmptyFileForward(ForwardFileEnd file_end,
       } else {
         file_iter_.SeekToFirst();
       }
-      if (range_tombstone_iter_ && *range_tombstone_iter_) {
-        (*range_tombstone_iter_)->SeekToFirst();
+      if (range_tombstone_iter_) {
+        if (*range_tombstone_iter_) {
+          (*range_tombstone_iter_)->SeekToFirst();
+        }
+        TrySetDeleteRangeSentinel(file_largest_key(file_index_));
       }
     }
   }
+  return seen_empty_file;
 }
 
 void LevelIterator::SkipEmptyFileBackward() {
@@ -2028,16 +1871,14 @@ void LevelIterator::SkipEmptyFileBackward() {
   while (!to_return_sentinel_ &&
          (file_iter_.iter() == nullptr ||
           (!file_iter_.Valid() && file_iter_.status().ok()))) {
-    // Move to previous file unless already at file 0 or the previous file's
-    // largest key (which bounds both point keys and range tombstones in that
-    // file) is strictly below iterate_lower_bound.
-    if (file_index_ == 0 ||
-        KeyReachedLowerBound(file_largest_key(file_index_ - 1))) {
+    // Move to previous file
+    if (file_index_ == 0) {
+      // Already the first file
       SetFileIterator(nullptr);
       ClearRangeTombstoneIter();
       return;
     }
-    InitFileIterator(file_index_ - 1, /*seek_target=*/nullptr);
+    InitFileIterator(file_index_ - 1);
     // We moved to a new SST file
     // Seek range_tombstone_iter_ to reset its !Valid() default state.
     if (file_iter_.iter() != nullptr) {
@@ -2063,8 +1904,6 @@ bool LevelIterator::OverlapRange(const ScanOptions& opts, size_t file_index) {
 #endif
 
 void LevelIterator::SetFileIterator(InternalIterator* iter) {
-  prefix_filtered_table_ = nullptr;
-  file_iter_predates_prepare_ = false;
   if (pinned_iters_mgr_ && iter) {
     iter->SetPinnedItersMgr(pinned_iters_mgr_);
   }
@@ -2075,20 +1914,14 @@ void LevelIterator::SetFileIterator(InternalIterator* iter) {
     file_iter_.UpdateReadaheadState(old_iter);
   }
 
-  if (pinned_iters_mgr_ && pinned_iters_mgr_->PinningEnabled() &&
-      old_iter != nullptr && !old_iter->IsSafeToDropWhilePinned()) {
-    TEST_SYNC_POINT_CALLBACK("LevelIterator::SetFileIterator:PinIterator",
-                             old_iter);
+  if (pinned_iters_mgr_ && pinned_iters_mgr_->PinningEnabled()) {
     pinned_iters_mgr_->PinIterator(old_iter);
   } else {
-    TEST_SYNC_POINT_CALLBACK("LevelIterator::SetFileIterator:DeleteIterator",
-                             old_iter);
     delete old_iter;
   }
 }
 
-void LevelIterator::InitFileIterator(size_t new_file_index,
-                                     const Slice* seek_target) {
+void LevelIterator::InitFileIterator(size_t new_file_index) {
   if (new_file_index >= flevel_->num_files) {
     file_index_ = new_file_index;
     SetFileIterator(nullptr);
@@ -2099,16 +1932,10 @@ void LevelIterator::InitFileIterator(size_t new_file_index,
     // to the same file, as this time we may go to a different data block
     // which is cached in block cache.
     //
-    // A file iterator built before Prepare() lacks the file's MultiScan
-    // ranges, so it is replaced rather than reused.
-    const bool same_file =
-        file_iter_.iter() != nullptr && !file_iter_.status().IsIncomplete() &&
-        new_file_index == file_index_ && !file_iter_predates_prepare_;
-    if (same_file && prefix_filtered_table_ == nullptr) {
+    if (file_iter_.iter() != nullptr && !file_iter_.status().IsIncomplete() &&
+        new_file_index == file_index_) {
       // file_iter_ is already constructed with this iterator, so
       // no need to change anything
-    } else if (same_file && scan_opts_ == nullptr) {
-      RetryPrefixFilteredFile(seek_target);
     } else {
       file_index_ = new_file_index;
       if (!prepared_iters_.empty()) {
@@ -2121,9 +1948,7 @@ void LevelIterator::InitFileIterator(size_t new_file_index,
         }
       }
 
-      TableReader* prefix_filtered_table = nullptr;
-      InternalIterator* iter =
-          NewFileIterator(seek_target, &prefix_filtered_table);
+      InternalIterator* iter = NewFileIterator();
       if (FileHasMultiScanArg(file_index_)) {
         auto& args = GetMultiScanArgForFile(file_index_);
         assert(OverlapRange(*args.GetScanRanges().begin(), file_index_) &&
@@ -2132,70 +1957,28 @@ void LevelIterator::InitFileIterator(size_t new_file_index,
       }
 
       SetFileIterator(iter);
-      prefix_filtered_table_ = prefix_filtered_table;
     }
   }
-}
-
-// file_iter_ stands in for the file at file_index_ because the file's prefix
-// filter ruled out an earlier seek target. Replaces it with a real iterator
-// for the file, unless the filter rules out seek_target too. Only the point
-// iterator is replaced: TableCache::NewIterator() already set up the file's
-// range tombstones, if any, along with the stand-in.
-void LevelIterator::RetryPrefixFilteredFile(const Slice* seek_target) {
-  TEST_SYNC_POINT("LevelIterator::RetryPrefixFilteredFile");
-  PERF_TIMER_GUARD(new_table_iterator_nanos);
-  const bool skip_filters =
-      skip_filters_ || table_cache_open_options_.skip_filters;
-  InternalIterator* iter =
-      seek_target != nullptr
-          ? prefix_filtered_table_->NewIteratorForSeek(
-                read_options_, prefix_extractor_, /*arena=*/nullptr,
-                skip_filters, caller_, file_options_.compaction_readahead_size,
-                allow_unprepared_value_, *seek_target)
-          : prefix_filtered_table_->NewIterator(
-                read_options_, prefix_extractor_, /*arena=*/nullptr,
-                skip_filters, caller_, file_options_.compaction_readahead_size,
-                allow_unprepared_value_);
-  if (iter == nullptr) {
-    return;
-  }
-  // The stand-in holds the table cache handle that keeps the reader alive.
-  file_iter_.iter()->DelegateCleanupsTo(iter);
-  SetFileIterator(iter);
 }
 
 }  // anonymous namespace
 
 Status Version::GetTableProperties(const ReadOptions& read_options,
                                    std::shared_ptr<const TableProperties>* tp,
-                                   const FileMetaData* file_meta, int level,
-                                   bool allow_table_open,
+                                   const FileMetaData* file_meta,
                                    const std::string* fname) const {
   auto* table_cache = cfd_->table_cache();
   const auto& ioptions = cfd_->ioptions();
-  // With an unbounded table cache, files are normally opened anyway, so open
-  // this one now (coalesced with any concurrent open) rather than reading its
-  // metadata an extra time.
-  const bool open_table =
-      allow_table_open &&
-      vset_->GetColumnFamilySet()->get_table_cache()->GetCapacity() ==
-          TableCache::kInfiniteCapacity;
-  assert(level >= 0 || !allow_table_open);
   Status s = table_cache->GetTableProperties(
       file_options_, read_options, cfd_->internal_comparator(), *file_meta, tp,
-      mutable_cf_options_, /*no_io=*/!open_table, level,
-      open_table ? cfd_->internal_stats()->GetFileReadHist(level) : nullptr,
-      /*prefetch_index_and_filter_in_cache=*/false);
+      mutable_cf_options_, true /* no io */);
   if (s.ok()) {
     return s;
   }
 
   // We only ignore error type `Incomplete` since it's by design that we
-  // disallow table when it's not in table cache. A failed open also falls
-  // through, because the properties block might still be readable, as when
-  // the same open failed during DB::Open with paranoid_checks = false.
-  if (!open_table && !s.IsIncomplete()) {
+  // disallow table when it's not in table cache.
+  if (!s.IsIncomplete()) {
     return s;
   }
 
@@ -2239,12 +2022,11 @@ Status Version::GetTableProperties(const ReadOptions& read_options,
   return s;
 }
 
-Status Version::GetPropertiesOfAllTables(const ReadOptions& read_options,
-                                         TablePropertiesCollection* props,
-                                         bool allow_table_open) const {
+Status Version::GetPropertiesOfAllTables(
+    const ReadOptions& read_options, TablePropertiesCollection* props) const {
   Status s;
   for (int level = 0; level < storage_info_.num_levels_; level++) {
-    s = GetPropertiesOfAllTables(read_options, props, level, allow_table_open);
+    s = GetPropertiesOfAllTables(read_options, props, level);
     if (!s.ok()) {
       return s;
     }
@@ -2312,8 +2094,7 @@ Status Version::TablesRangeTombstoneSummary(int max_entries_to_print,
 
 Status Version::GetPropertiesOfAllTables(const ReadOptions& read_options,
                                          TablePropertiesCollection* props,
-                                         int level,
-                                         bool allow_table_open) const {
+                                         int level) const {
   for (const auto& file_meta : storage_info_.files_[level]) {
     auto fname =
         TableFileName(cfd_->ioptions().cf_paths, file_meta->fd.GetNumber(),
@@ -2321,8 +2102,8 @@ Status Version::GetPropertiesOfAllTables(const ReadOptions& read_options,
     // 1. If the table is already present in table cache, load table
     // properties from there.
     std::shared_ptr<const TableProperties> table_properties;
-    Status s = GetTableProperties(read_options, &table_properties, file_meta,
-                                  level, allow_table_open, &fname);
+    Status s =
+        GetTableProperties(read_options, &table_properties, file_meta, &fname);
     if (s.ok()) {
       props->insert({fname, table_properties});
     } else {
@@ -2335,7 +2116,7 @@ Status Version::GetPropertiesOfAllTables(const ReadOptions& read_options,
 
 Status Version::GetPropertiesOfTablesInRange(
     const ReadOptions& read_options, const autovector<UserKeyRange>& ranges,
-    TablePropertiesCollection* props, bool allow_table_open) const {
+    TablePropertiesCollection* props) const {
   for (int level = 0; level < storage_info_.num_non_empty_levels(); level++) {
     for (const auto& range : ranges) {
       // Convert user_key into a corresponding internal key.
@@ -2352,9 +2133,8 @@ Status Version::GetPropertiesOfTablesInRange(
           // 1. If the table is already present in table cache, load table
           // properties from there.
           std::shared_ptr<const TableProperties> table_properties;
-          Status s =
-              GetTableProperties(read_options, &table_properties, file_meta,
-                                 level, allow_table_open, &fname);
+          Status s = GetTableProperties(read_options, &table_properties,
+                                        file_meta, &fname);
           if (s.ok()) {
             props->insert({fname, table_properties});
           } else {
@@ -2370,15 +2150,15 @@ Status Version::GetPropertiesOfTablesInRange(
 
 Status Version::GetPropertiesOfTablesByLevel(
     const ReadOptions& read_options,
-    std::vector<std::unique_ptr<TablePropertiesCollection>>* props_by_level,
-    bool allow_table_open) const {
+    std::vector<std::unique_ptr<TablePropertiesCollection>>* props_by_level)
+    const {
   Status s;
 
   props_by_level->reserve(storage_info_.num_levels_);
   for (int level = 0; level < storage_info_.num_levels_; level++) {
     props_by_level->push_back(std::make_unique<TablePropertiesCollection>());
     s = GetPropertiesOfAllTables(read_options, props_by_level->back().get(),
-                                 level, allow_table_open);
+                                 level);
     if (!s.ok()) {
       return s;
     }
@@ -2391,12 +2171,10 @@ Status Version::GetAggregatedTableProperties(
     int level) {
   TablePropertiesCollection props;
   Status s;
-  // The DB mutex is held.
-  constexpr bool kAllowTableOpen = false;
   if (level < 0) {
-    s = GetPropertiesOfAllTables(read_options, &props, kAllowTableOpen);
+    s = GetPropertiesOfAllTables(read_options, &props);
   } else {
-    s = GetPropertiesOfAllTables(read_options, &props, level, kAllowTableOpen);
+    s = GetPropertiesOfAllTables(read_options, &props, level);
   }
   if (!s.ok()) {
     return s;
@@ -2464,8 +2242,6 @@ void Version::GetColumnFamilyMetaData(ColumnFamilyMetaData* cf_meta) {
           file->file_checksum, file->file_checksum_func_name);
       files.back().num_entries = file->num_entries;
       files.back().num_deletions = file->num_deletions;
-      files.back().db_ownership_start_time = file->db_ownership_start_time;
-      files.back().data_file_provenance = file->data_file_provenance;
       files.back().smallest = file->smallest.Encode().ToString();
       files.back().largest = file->largest.Encode().ToString();
       level_size += file->fd.GetFileSize();
@@ -2549,8 +2325,6 @@ void Version::GetColumnFamilyMetaData(
           file->file_checksum, file->file_checksum_func_name);
       files.back().num_entries = file->num_entries;
       files.back().num_deletions = file->num_deletions;
-      files.back().db_ownership_start_time = file->db_ownership_start_time;
-      files.back().data_file_provenance = file->data_file_provenance;
       files.back().smallest = file->smallest.Encode().ToString();
       files.back().largest = file->largest.Encode().ToString();
       level_size += file->fd.GetFileSize();
@@ -2891,8 +2665,7 @@ Status Version::OverlapWithLevelIterator(const ReadOptions& read_options,
           /*skip_filters=*/false, /*level=*/0, max_file_size_for_l0_meta_pin_,
           /*smallest_compaction_key=*/nullptr,
           /*largest_compaction_key=*/nullptr,
-          /*allow_unprepared_value=*/false, /*seek_target=*/nullptr,
-          /*prefix_filtered_table=*/nullptr));
+          /*allow_unprepared_value=*/false));
       status = OverlapWithIterator(ucmp, smallest_user_key, largest_user_key,
                                    iter.get(), overlap);
       if (!status.ok() || *overlap) {
@@ -3044,7 +2817,7 @@ Status Version::GetBlob(const ReadOptions& read_options, const Slice& user_key,
     // index, or a same-file reference that should have been resolved by
     // EmbeddedBlobResolvingIterator before reaching the integrated-BlobDB read
     // path. See FileMetaData::UpdateBoundaries for the write-side tripwire.
-    return UnknownBlobFileStatus(storage_info_, blob_file_number);
+    return Status::Corruption("Invalid blob file number");
   }
 
   assert(blob_source_);
@@ -3083,7 +2856,7 @@ Status Version::GetBlobRange(const ReadOptions& read_options,
     // INTEGRITY CHECK -- see Version::GetBlob. No metadata (including
     // file_number 0, the same-file "embedded" sentinel) means a corrupt index
     // or a same-file reference that the lazy caller must not route here.
-    return UnknownBlobFileStatus(storage_info_, blob_file_number);
+    return Status::Corruption("Invalid blob file number");
   }
 
   assert(blob_source_);
@@ -3133,7 +2906,7 @@ void Version::MultiGetBlobLazy(const ReadOptions& read_options,
     if (!blob_file_meta) {
       // INTEGRITY CHECK -- see Version::GetBlob. A same-file/embedded reference
       // (file_number 0) must be resolved via SameFileBlobReader, not here.
-      *req.status = UnknownBlobFileStatus(storage_info_, file_number);
+      *req.status = Status::Corruption("Invalid blob file number");
       continue;
     }
     const uint64_t file_size = blob_file_meta->GetBlobFileSize();
@@ -3232,7 +3005,7 @@ void Version::MultiGetBlob(
         // INTEGRITY CHECK -- do not weaken; see Version::GetBlob and
         // FileMetaData::UpdateBoundaries. A same-file/embedded reference must
         // be resolved before reaching the integrated-BlobDB read path.
-        *key_context->s = UnknownBlobFileStatus(storage_info_, file_number);
+        *key_context->s = Status::Corruption("Invalid blob file number");
         continue;
       }
 
@@ -3572,18 +3345,12 @@ void Version::PrepareAppend(const ReadOptions& read_options,
 }
 
 bool Version::MaybeInitializeFileMetaData(const ReadOptions& read_options,
-                                          FileMetaData* file_meta,
-                                          bool populate_referenced_blob_bytes) {
+                                          FileMetaData* file_meta) {
   if (file_meta->init_stats_from_file || file_meta->compensated_file_size > 0) {
     return false;
   }
   std::shared_ptr<const TableProperties> tp;
-  // PrepareAppend() can run with the DB mutex held. With an unbounded table
-  // cache, files reaching here are normally already open: files recovered at
-  // DB open have compensated_file_size set, and files added later are opened
-  // when added.
-  Status s = GetTableProperties(read_options, &tp, file_meta, /*level=*/-1,
-                                /*allow_table_open=*/false);
+  Status s = GetTableProperties(read_options, &tp, file_meta);
   file_meta->init_stats_from_file = true;
   if (!s.ok()) {
     ROCKS_LOG_ERROR(vset_->db_options_->info_log,
@@ -3599,9 +3366,6 @@ bool Version::MaybeInitializeFileMetaData(const ReadOptions& read_options,
   file_meta->num_deletions = tp->num_deletions;
   file_meta->raw_value_size = tp->raw_value_size;
   file_meta->raw_key_size = tp->raw_key_size;
-  if (populate_referenced_blob_bytes) {
-    file_meta->referenced_blob_bytes = tp->referenced_blob_bytes;
-  }
   file_meta->num_range_deletions = tp->num_range_deletions;
   // Ensure new invariants on old files
   file_meta->num_deletions =
@@ -3656,9 +3420,7 @@ void Version::UpdateAccumulatedStats(const ReadOptions& read_options) {
        level < storage_info_.num_levels_ && init_count < kMaxInitCount;
        ++level) {
     for (auto* file_meta : storage_info_.files_[level]) {
-      if (MaybeInitializeFileMetaData(
-              read_options, file_meta,
-              /*populate_referenced_blob_bytes=*/true)) {
+      if (MaybeInitializeFileMetaData(read_options, file_meta)) {
         // each FileMeta will be initialized only once.
         storage_info_.UpdateAccumulatedStats(file_meta);
         // when option "max_open_files" is -1, all the file metadata has
@@ -3683,9 +3445,8 @@ void Version::UpdateAccumulatedStats(const ReadOptions& read_options) {
        storage_info_.accumulated_raw_value_size_ == 0 && level >= 0; --level) {
     for (int i = static_cast<int>(storage_info_.files_[level].size()) - 1;
          storage_info_.accumulated_raw_value_size_ == 0 && i >= 0; --i) {
-      if (MaybeInitializeFileMetaData(
-              read_options, storage_info_.files_[level][i],
-              /*populate_referenced_blob_bytes=*/true)) {
+      if (MaybeInitializeFileMetaData(read_options,
+                                      storage_info_.files_[level][i])) {
         storage_info_.UpdateAccumulatedStats(storage_info_.files_[level][i]);
       }
     }
@@ -4124,29 +3885,6 @@ void VersionStorageInfo::ComputeCompactionScore(
   EstimateCompactionBytesNeeded(mutable_cf_options);
 }
 
-void VersionStorageInfo::RemoveFilesBeingCompactedFromCompactionCandidates() {
-  for (auto* candidates :
-       {&files_marked_for_compaction_, &bottommost_files_marked_for_compaction_,
-        &expired_ttl_files_, &files_marked_for_periodic_compaction_,
-        &files_marked_for_forced_blob_gc_, &read_triggered_compaction_files_}) {
-    const size_t remaining =
-        std::remove_if(candidates->begin(), candidates->end(),
-                       [](const auto& level_file) {
-                         return level_file.second->being_compacted;
-                       }) -
-        candidates->begin();
-    candidates->resize(remaining);
-  }
-  standalone_range_tombstone_files_mark_threshold_ = kMaxSequenceNumber;
-  for (const auto& level_file : files_marked_for_compaction_) {
-    if (level_file.second->FileIsStandAloneRangeTombstone()) {
-      standalone_range_tombstone_files_mark_threshold_ =
-          std::min(standalone_range_tombstone_files_mark_threshold_,
-                   level_file.second->fd.smallest_seqno);
-    }
-  }
-}
-
 void VersionStorageInfo::ComputeFilesMarkedForCompaction(int last_level) {
   files_marked_for_compaction_.clear();
   int last_qualify_level = 0;
@@ -4245,12 +3983,9 @@ void VersionStorageInfo::ComputeFilesMarkedForPeriodicCompaction(
     for (auto f : files_[level]) {
       if (!f->being_compacted) {
         // Compute a file's modification time in the following order:
-        // 1. Use file_creation_time if it is known (> 0).
-        // 2. Use oldest_ancestor_time if it is known (> 0).
-        // 3. Use file's mtime metadata if neither is known.
-        // The first two come from the MANIFEST, or else from the table
-        // properties of a pinned table reader, which only block-based tables
-        // write.
+        // 1. Use file_creation_time table property if it is > 0.
+        // 2. Use oldest_ancestor_time table property if it is > 0.
+        // 3. Use file's mtime metadata if the above two table properties are 0.
         // Don't consider the file at all if the modification time cannot be
         // correctly determined based on the above conditions.
         uint64_t file_modification_time = f->TryGetFileCreationTime();
@@ -4281,43 +4016,6 @@ void VersionStorageInfo::ComputeFilesMarkedForPeriodicCompaction(
       }
     }
   }
-}
-
-VersionStorageInfo::DroppedBlobRead
-VersionStorageInfo::CheckDroppedBlobReferences(
-    const std::vector<uint64_t>& dropped_blob_files, ValueType type,
-    const Slice& value, std::string* remaining_columns) {
-  if (type == kTypeBlobIndex) {
-    BlobIndex blob_index;
-    return blob_index.DecodeFrom(value).ok() &&
-                   IsDroppedBlobIndex(dropped_blob_files, blob_index)
-               ? DroppedBlobRead::kDeleted
-               : DroppedBlobRead::kUnaffected;
-  }
-  if (type != kTypeWideColumnEntity) {
-    return DroppedBlobRead::kUnaffected;
-  }
-
-  WideColumnSerialization::BlobColumnRemoval removal;
-  const Status s = WideColumnSerialization::RemoveBlobColumns(
-      value,
-      [&dropped_blob_files](const BlobIndex& blob_index) {
-        return IsDroppedBlobIndex(dropped_blob_files, blob_index);
-      },
-      remaining_columns, removal);
-  if (!s.ok()) {
-    return DroppedBlobRead::kUnaffected;
-  }
-  switch (removal) {
-    case WideColumnSerialization::BlobColumnRemoval::kNone:
-      return DroppedBlobRead::kUnaffected;
-    case WideColumnSerialization::BlobColumnRemoval::kSome:
-      return DroppedBlobRead::kRemainingColumns;
-    case WideColumnSerialization::BlobColumnRemoval::kAll:
-      return DroppedBlobRead::kDeleted;
-  }
-  assert(false);
-  return DroppedBlobRead::kUnaffected;
 }
 
 void VersionStorageInfo::ComputeFilesMarkedForForcedBlobGC(
@@ -4374,12 +4072,7 @@ void VersionStorageInfo::ComputeFilesMarkedForForcedBlobGC(
   assert(oldest_meta);
 
   const auto& linked_ssts = oldest_meta->GetLinkedSsts();
-  if (linked_ssts.empty()) {
-    // SST files that reference the oldest blob file are linked to an older,
-    // dropped blob file instead, so the SST files to compact are unknown.
-    assert(!dropped_blob_files_.empty());
-    return;
-  }
+  assert(!linked_ssts.empty());
 
   size_t count = 1;
   uint64_t sum_total_blob_bytes = oldest_meta->GetTotalBlobBytes();
@@ -4857,11 +4550,9 @@ void VersionStorageInfo::ComputeBottommostFilesMarkedForCompaction(
   if (allow_ingest_behind) {
     return;
   }
-  // If this DB began holding a file later than ownership_start_time_ub, it is
-  // too new to be marked for compaction. (Measuring from when the DB took the
-  // file rather than from file creation means a file ingested with old
-  // contents still gets the delay.)
-  int64_t ownership_start_time_ub = 0;
+  // If a file's creation time is larger than creation_time_ub,
+  // it is too new to be marked for compaction.
+  int64_t creation_time_ub = 0;
   bool needs_delay = bottommost_file_compaction_delay_ > 0;
   if (needs_delay) {
     int64_t current_time = 0;
@@ -4870,7 +4561,7 @@ void VersionStorageInfo::ComputeBottommostFilesMarkedForCompaction(
     // We will treat it as is and treat all files as too new.
     // The subtraction will not underflow since
     // bottommost_file_compaction_delay_ is of type uint32_t.
-    ownership_start_time_ub =
+    creation_time_ub =
         current_time - static_cast<int64_t>(bottommost_file_compaction_delay_);
   }
 
@@ -4927,11 +4618,11 @@ void VersionStorageInfo::ComputeBottommostFilesMarkedForCompaction(
 
         if (!needs_delay) {
           bottommost_files_marked_for_compaction_.push_back(level_and_file);
-        } else if (ownership_start_time_ub > 0) {
-          int64_t ownership_start_time = static_cast<int64_t>(
-              level_and_file.second->TryGetDbOwnershipStartTime());
-          if (ownership_start_time == kUnknownDbOwnershipStartTime ||
-              ownership_start_time <= ownership_start_time_ub) {
+        } else if (creation_time_ub > 0) {
+          int64_t creation_time = static_cast<int64_t>(
+              level_and_file.second->TryGetFileCreationTime());
+          if (creation_time == kUnknownFileCreationTime ||
+              creation_time <= creation_time_ub) {
             bottommost_files_marked_for_compaction_.push_back(level_and_file);
           } else {
             // Just ignore this file for both
@@ -4943,8 +4634,8 @@ void VersionStorageInfo::ComputeBottommostFilesMarkedForCompaction(
             // bottommost_files_mark_threshold_ is released.
           }
         } else {
-          // ownership_start_time_ub <= 0, all files are too new to be marked
-          // for compaction.
+          // creation_time_ub <= 0, all files are too new to be marked for
+          // compaction.
         }
       } else {
         bottommost_files_mark_threshold_ =
@@ -5629,8 +5320,6 @@ Env::WriteLifeTimeHint VersionStorageInfo::CalculateSSTWriteHint(
         return Env::WLTH_MEDIUM;
       }
       return Env::WLTH_LONG;
-    case kCompactionStyleFIFO:
-    case kCompactionStyleNone:
     default:
       return Env::WLTH_NOT_SET;
   }
@@ -5752,9 +5441,6 @@ struct VersionSet::ManifestWriter {
   const autovector<VersionEdit*>& edit_list;
   const std::function<void(const Status&)> manifest_write_callback;
   int max_file_opening_threads;
-  // Set for the writers of a LogAndApplyFlushResults() call
-  const WalEditToFill* wal_edit_to_fill = nullptr;
-  const ReadOnlyMemTable* newest_committed_memtable = nullptr;
 
   explicit ManifestWriter(
       InstrumentedMutex* mu, ColumnFamilyData* _cfd,
@@ -5776,10 +5462,6 @@ struct VersionSet::ManifestWriter {
 
   bool IsAllVersionIndependentEdits() const {
     for (const auto& e : edit_list) {
-      if (wal_edit_to_fill != nullptr && e == wal_edit_to_fill->wal_edit) {
-        // Filled in later, with WAL fields only
-        continue;
-      }
       if (!e->IsWalManipulation() && !e->IsOptionsFileManipulation()) {
         return false;
       }
@@ -5894,10 +5576,7 @@ Status VersionSet::Close(FSDirectory* db_dir, InstrumentedMutex* mu) {
   descriptor_log_.reset();
   TEST_SYNC_POINT("VersionSet::Close:AfterClose");
   if (io_s.ok()) {
-    IOOptions manifest_io_opts;
-    manifest_io_opts.type = IOType::kManifest;
-    io_s =
-        fs_->GetFileSize(manifest_file_name, manifest_io_opts, &size, nullptr);
+    io_s = fs_->GetFileSize(manifest_file_name, IOOptions(), &size, nullptr);
   }
   if (!io_s.ok() || size != manifest_file_size_) {
     if (io_s.ok()) {
@@ -5940,7 +5619,7 @@ Status VersionSet::Close(FSDirectory* db_dir, InstrumentedMutex* mu) {
           DescriptorFileName(dbname_, manifest_file_number_);
       std::unique_ptr<FSSequentialFile> manifest_file;
       IOStatus content_io_s = fs_->NewSequentialFile(
-          content_manifest_name, GetFileOptionsForManifestRead(),
+          content_manifest_name, fs_->OptimizeForManifestRead(file_options_),
           &manifest_file, nullptr);
       if (!content_io_s.ok()) {
         // Surface I/O errors to the caller -- users who call DB::Close() and
@@ -5958,7 +5637,6 @@ Status VersionSet::Close(FSDirectory* db_dir, InstrumentedMutex* mu) {
                                    content_manifest_name,
                                    db_options_->log_readahead_size, io_tracer_,
                                    db_options_->listeners));
-      manifest_file_reader->SetIOType(IOType::kManifest);
       LogReporter reporter;
       Status log_read_status;
       reporter.status = &log_read_status;
@@ -6077,7 +5755,7 @@ void VersionSet::Reset() {
     }
 
     // db_id becomes the source of truth after DBImpl::Recover():
-    // https://github.com/meta/rocksdb/blob/v7.3.1/db/db_impl/db_impl_open.cc#L527
+    // https://github.com/facebook/rocksdb/blob/v7.3.1/db/db_impl/db_impl_open.cc#L527
     // Note: we may not be able to recover db_id from MANIFEST if
     // options.write_dbid_to_manifest is false (default).
     column_family_set_.reset(
@@ -6088,7 +5766,6 @@ void VersionSet::Reset() {
   }
   db_id_.clear();
   next_file_number_.store(2);
-  committed_next_file_number_ = 0;
   min_log_number_to_keep_.store(0);
   manifest_file_number_ = 0;
   options_file_number_ = 0;
@@ -6310,7 +5987,6 @@ Status VersionSet::ProcessManifestWrites(
     auto it = manifest_writers_.cbegin();
     size_t group_start = std::numeric_limits<size_t>::max();
     Status batch_apply_status;
-    BatchUpdates batch_updates;
     for (;;) {
       assert(!(*it)->edit_list.front()->IsColumnFamilyManipulation());
       last_writer = *it;
@@ -6361,12 +6037,7 @@ Status VersionSet::ProcessManifestWrites(
         // TODO(yanqin) maybe consider unordered_map
         Version* version = nullptr;
         VersionBuilder* builder = nullptr;
-        // WAL and OPTIONS protocol manipulations do not change LSM Versions.
-        const bool version_independent =
-            last_writer->IsAllVersionIndependentEdits();
-        for (int i = 0;
-             !version_independent && i != static_cast<int>(versions.size());
-             ++i) {
+        for (int i = 0; i != static_cast<int>(versions.size()); ++i) {
           uint32_t cf_id = last_writer->cfd->GetID();
           if (versions[i]->cfd()->GetID() == cf_id) {
             version = versions[i];
@@ -6379,36 +6050,27 @@ Status VersionSet::ProcessManifestWrites(
           }
         }
         if (version == nullptr) {
-          if (!version_independent) {
+          // WAL and OPTIONS protocol manipulations do not change LSM Versions.
+          if (!last_writer->IsAllVersionIndependentEdits()) {
             version = new Version(
                 last_writer->cfd, this, file_options_,
                 last_writer->cfd ? last_writer->cfd->GetLatestMutableCFOptions()
                                  : MutableCFOptions(*new_cf_options),
                 io_tracer_, current_version_number_++);
             versions.push_back(version);
-            builder_guards.emplace_back(new BaseReferencedVersionBuilder(
-                last_writer->cfd, last_writer->cfd->current()));
+            builder_guards.emplace_back(
+                new BaseReferencedVersionBuilder(last_writer->cfd));
             builder = builder_guards.back()->version_builder();
           }
-          assert(version_independent || builder);
-          assert(version_independent || version);
+          assert(last_writer->IsAllVersionIndependentEdits() || builder);
+          assert(last_writer->IsAllVersionIndependentEdits() || version);
           TEST_SYNC_POINT_CALLBACK(
               "VersionSet::ProcessManifestWrites:NewVersion", version);
-        }
-        const WalEditToFill* wal_edit_to_fill = last_writer->wal_edit_to_fill;
-        if (last_writer->newest_committed_memtable != nullptr) {
-          batch_updates.newest_committed_memtables.push_back(
-              last_writer->newest_committed_memtable);
         }
         const Comparator* ucmp = last_writer->cfd->user_comparator();
         assert(ucmp);
         std::optional<size_t> edit_ts_sz = ucmp->timestamp_size();
         for (const auto& e : last_writer->edit_list) {
-          if (wal_edit_to_fill != nullptr && e == wal_edit_to_fill->wal_edit) {
-            // A crash can leave a prefix of the batch in the MANIFEST, so this
-            // reflects only the edits before it.
-            FillWalEdit(*wal_edit_to_fill, &batch_updates);
-          }
           if (e->IsInAtomicGroup()) {
             if (batch_edits.empty() || !batch_edits.back()->IsInAtomicGroup() ||
                 (batch_edits.back()->IsInAtomicGroup() &&
@@ -6423,10 +6085,6 @@ Status VersionSet::ProcessManifestWrites(
           if (!batch_apply_status.ok()) {
             break;  // inner for-`e` loop
           }
-          if (e->HasLogNumber()) {
-            batch_updates.log_numbers.emplace_back(last_writer->cfd,
-                                                   e->GetLogNumber());
-          }
           batch_edits.push_back(e);
           batch_edits_ts_sz.push_back(edit_ts_sz);
         }
@@ -6440,20 +6098,11 @@ Status VersionSet::ProcessManifestWrites(
         // no grouping when skipping manifest write
         break;
       }
-      if (last_writer->edit_list.front()->IsNoGroupCommit()) {
-        // An edit marked with MarkNoGroupCommit() commits alone. It is the
-        // only edit of its LogAndApply() call (LogAndApply() asserts this),
-        // so no writer of that call is left queued.
-        assert(last_writer->edit_list.size() == 1);
-        assert(last_writer->edit_list.front()->NumEntries() == 0);
-        break;
-      }
       const auto* next = (*it)->edit_list.front();
       if (next->IsColumnFamilyManipulation() ||
-          next->IsNoManifestWriteDummy() || next->IsNoGroupCommit()) {
+          next->IsNoManifestWriteDummy()) {
         // no group commits for column family add or drop
         // nor for dummy skipping manifest write
-        // nor for an edit marked with MarkNoGroupCommit()
         break;
       }
     }
@@ -6565,11 +6214,9 @@ Status VersionSet::ProcessManifestWrites(
     batch_edits.back()->SetNextFile(next_file_number_.load());
 
     // if we are writing out new snapshot make sure to persist max column
-    // family. Set it on the first edit that the batch writes. The first
-    // writer's edits are not written if its column family was dropped while
-    // it waited.
+    // family.
     if (column_family_set_->GetMaxColumnFamily() > 0) {
-      batch_edits.front()->SetMaxColumnFamily(
+      first_writer.edit_list.front()->SetMaxColumnFamily(
           column_family_set_->GetMaxColumnFamily());
     }
     for (const auto* cfd : *column_family_set_) {
@@ -6774,23 +6421,14 @@ Status VersionSet::ProcessManifestWrites(
   }
 
   if (!io_s.ok()) {
-    // The failed edits may already be in the MANIFEST that CURRENT names (a
-    // record synced before the error, or CURRENT renamed before a failed
-    // directory sync), so quarantine their files on every failure. io_status_
-    // keeps the first error.
     if (io_status_.ok()) {
       io_status_ = io_s;
+      if (error_handler_) {
+        error_handler_->AddFilesToQuarantine(
+            files_to_quarantine_if_commit_fail);
+      }
     }
-    if (error_handler_) {
-      error_handler_->AddFilesToQuarantine(files_to_quarantine_if_commit_fail);
-    }
-  } else if (!io_status_.ok() && s.ok() && new_descriptor_log) {
-    // A batch that skips the MANIFEST write never starts a new MANIFEST.
-    assert(!skip_manifest_write);
-    // Only a new MANIFEST that CURRENT names replaces the one that may hold
-    // failed edits. Any failure resets descriptor_log_, so the next batch that
-    // writes the MANIFEST starts a new one. An OK io_s is not enough: batches
-    // that skip the MANIFEST write or fail before it also have one.
+  } else if (!io_status_.ok()) {
     io_status_ = io_s;
     if (error_handler_) {
       error_handler_->ClearFilesToQuarantine();
@@ -6863,10 +6501,6 @@ Status VersionSet::ProcessManifestWrites(
         if (edit->HasCommittedOptionsFileNumber()) {
           ApplyCommittedOptionsFileNumber(
               edit->GetCommittedOptionsFileNumber());
-        }
-        if (edit->HasNextFile()) {
-          committed_next_file_number_ =
-              std::max(committed_next_file_number_, edit->GetNextFile());
         }
       }
       assert(max_last_sequence >= descriptor_last_sequence_);
@@ -6980,70 +6614,7 @@ Status VersionSet::LogAndApply(
                          edit_lists, mu, dir_contains_current_file,
                          new_descriptor_log, new_cf_options,
                          /*new_cf_options_are_sanitized=*/false, manifest_wcbs,
-                         pre_cb, max_file_opening_threads,
-                         /*wal_edit_to_fill=*/nullptr);
-}
-
-Status VersionSet::LogAndApplyFlushResults(
-    const autovector<ColumnFamilyData*>& cfds,
-    const autovector<autovector<VersionEdit*>>& edit_lists,
-    const autovector<const ReadOnlyMemTable*>& newest_committed_memtables,
-    LogsWithPrepTracker* prep_tracker, const ReadOptions& read_options,
-    const WriteOptions& write_options, InstrumentedMutex* mu,
-    FSDirectory* dir_contains_current_file,
-    const std::vector<std::function<void(const Status&)>>& manifest_wcbs) {
-  assert(cfds.size() == edit_lists.size());
-  assert(cfds.size() == newest_committed_memtables.size());
-  assert(manifest_wcbs.empty() || manifest_wcbs.size() == cfds.size());
-  assert(prep_tracker != nullptr || !db_options_->allow_2pc);
-  VersionEdit wal_edit;
-  autovector<ColumnFamilyData*> all_cfds = cfds;
-  all_cfds.push_back(column_family_set_->GetDefault());
-  autovector<autovector<VersionEdit*>> all_edit_lists = edit_lists;
-  all_edit_lists.push_back({&wal_edit});
-  autovector<const ReadOnlyMemTable*> all_newest_committed_memtables =
-      newest_committed_memtables;
-  all_newest_committed_memtables.push_back(nullptr);
-  std::vector<std::function<void(const Status&)>> all_manifest_wcbs =
-      manifest_wcbs;
-  if (!all_manifest_wcbs.empty()) {
-    all_manifest_wcbs.emplace_back();
-  }
-  // As LogAndApply() does when all of its column families are dropped,
-  // without counting the default column family of the WAL edit
-  const auto pre_cb = [&cfds]() {
-    const bool all_dropped =
-        !cfds.empty() &&
-        std::all_of(cfds.begin(), cfds.end(), [](const ColumnFamilyData* cfd) {
-          return cfd->IsDropped();
-        });
-    return all_dropped ? Status::ColumnFamilyDropped() : Status::OK();
-  };
-  const WalEditToFill wal_edit_to_fill{&wal_edit, prep_tracker,
-                                       &all_newest_committed_memtables};
-  return LogAndApplyImpl(all_cfds, read_options, write_options, all_edit_lists,
-                         mu, dir_contains_current_file,
-                         /*new_descriptor_log=*/false,
-                         /*new_cf_options=*/nullptr,
-                         /*new_cf_options_are_sanitized=*/false,
-                         all_manifest_wcbs, pre_cb,
-                         /*max_file_opening_threads=*/1, &wal_edit_to_fill);
-}
-
-Status VersionSet::LogAndApplyMinLogNumberToKeep(
-    LogsWithPrepTracker* prep_tracker, const ReadOptions& read_options,
-    const WriteOptions& write_options, InstrumentedMutex* mu,
-    FSDirectory* dir_contains_current_file) {
-  mu->AssertHeld();
-  assert(prep_tracker != nullptr || !db_options_->allow_2pc);
-  if (ComputeMinLogNumberToKeep(/*batch_updates=*/{}, prep_tracker) <=
-      min_log_number_to_keep()) {
-    return Status::OK();
-  }
-  return LogAndApplyFlushResults(
-      /*cfds=*/{}, /*edit_lists=*/{}, /*newest_committed_memtables=*/{},
-      prep_tracker, read_options, write_options, mu, dir_contains_current_file,
-      /*manifest_wcbs=*/{});
+                         pre_cb, max_file_opening_threads);
 }
 
 Status VersionSet::LogAndApplyColumnFamilyAddWithSanitizedOptions(
@@ -7061,8 +6632,7 @@ Status VersionSet::LogAndApplyColumnFamilyAddWithSanitizedOptions(
                          /*new_descriptor_log=*/false, &sanitized_options,
                          /*new_cf_options_are_sanitized=*/true,
                          /*manifest_wcbs=*/{}, /*pre_cb=*/{},
-                         /*max_file_opening_threads=*/1,
-                         /*wal_edit_to_fill=*/nullptr);
+                         /*max_file_opening_threads=*/1);
 }
 
 Status VersionSet::LogAndApplyImpl(
@@ -7073,8 +6643,7 @@ Status VersionSet::LogAndApplyImpl(
     bool new_descriptor_log, const ColumnFamilyOptions* new_cf_options,
     bool new_cf_options_are_sanitized,
     const std::vector<std::function<void(const Status&)>>& manifest_wcbs,
-    const std::function<Status()>& pre_cb, int max_file_opening_threads,
-    const WalEditToFill* wal_edit_to_fill) {
+    const std::function<Status()>& pre_cb, int max_file_opening_threads) {
   mu->AssertHeld();
   int num_edits = 0;
   for (const auto& elist : edit_lists) {
@@ -7088,7 +6657,6 @@ Status VersionSet::LogAndApplyImpl(
       for (const auto& edit : edit_list) {
         assert(!edit->IsColumnFamilyManipulation());
         assert(!edit->IsNoManifestWriteDummy());
-        assert(!edit->IsNoGroupCommit());
       }
     }
 #endif /* ! NDEBUG */
@@ -7109,11 +6677,6 @@ Status VersionSet::LogAndApplyImpl(
         manifest_wcbs.empty() ? [](const Status&) {} : manifest_wcbs[i];
     writers.emplace_back(mu, column_family_datas[i], edit_lists[i], wcb,
                          max_file_opening_threads);
-    if (wal_edit_to_fill != nullptr) {
-      writers.back().wal_edit_to_fill = wal_edit_to_fill;
-      writers.back().newest_committed_memtable =
-          (*wal_edit_to_fill->newest_committed_memtables)[i];
-    }
     manifest_writers_.push_back(&writers[i]);
   }
   assert(!writers.empty());
@@ -7214,109 +6777,10 @@ Status VersionSet::LogAndApplyHelper(ColumnFamilyData* cfd,
   }
 
   // WAL and OPTIONS protocol edits update DB-wide metadata without changing an
-  // LSM Version, so they do not need a VersionBuilder. That includes the WAL
-  // edit of LogAndApplyFlushResults(), which can have no entries.
+  // LSM Version, so they do not need a VersionBuilder.
   assert(builder || edit->IsWalManipulation() ||
-         edit->IsOptionsFileManipulation() ||
-         (edit->NumEntries() == 0 && edit->HasMinLogNumberToKeep()));
-  return builder ? builder->ApplyForManifestWrite(edit) : Status::OK();
-}
-
-uint64_t VersionSet::LogNumberAfterBatch(
-    const ColumnFamilyData& cfd, const BatchLogNumbers& batch_log_numbers) {
-  uint64_t log_number = cfd.GetLogNumber();
-  for (const std::pair<const ColumnFamilyData*, uint64_t>& entry :
-       batch_log_numbers) {
-    if (entry.first == &cfd) {
-      log_number = std::max(log_number, entry.second);
-    }
-  }
-  return log_number;
-}
-
-namespace {
-// Whether the mutable memtable of `cfd` is empty and its immutable memtables
-// are all committed, up to and including one in `newest_committed_memtables`.
-// A write still on its way into the mutable memtable is in the current WAL or
-// a newer one (see VersionSet::SetCurrentWalNumber()).
-// REQUIRES: DB mutex held.
-bool AllMemTablesEmptyOrCommitted(
-    ColumnFamilyData* cfd,
-    const autovector<const ReadOnlyMemTable*>& newest_committed_memtables) {
-  return cfd->mem()->IsEmpty() &&
-         !cfd->imm()->HasMemTableNotCommitted(newest_committed_memtables);
-}
-}  // namespace
-
-uint64_t VersionSet::ComputeMinLogNumberToKeep(
-    const BatchUpdates& batch_updates,
-    LogsWithPrepTracker* prep_tracker) const {
-  const bool allow_2pc = db_options_->allow_2pc;
-  // Check the WALs of outstanding prepared transactions before the memtables,
-  // because a committing transaction moves from the former to the latter
-  // without the DB mutex.
-  const uint64_t min_log_in_prep_tracker =
-      allow_2pc ? prep_tracker->FindMinLogContainingOutstandingPrep() : 0;
-  uint64_t min_log_number_to_keep = std::numeric_limits<uint64_t>::max();
-  // For prepared sections, 0 means none
-  const auto update_min_with_prep_log =
-      [&min_log_number_to_keep](uint64_t prep_log) {
-        if (prep_log != 0 && prep_log < min_log_number_to_keep) {
-          min_log_number_to_keep = prep_log;
-        }
-      };
-  for (ColumnFamilyData* cfd : *column_family_set_) {
-    // It's safe to ignore dropped column families here:
-    // cfd->IsDropped() becomes true after the drop is persisted in MANIFEST.
-    if (cfd->IsDropped()) {
-      continue;
-    }
-    const uint64_t log_number =
-        LogNumberAfterBatch(*cfd, batch_updates.log_numbers);
-    // Not persisted as the column family's log number: point-in-time recovery
-    // treats a column family log number past the WAL where replay stopped as
-    // an inconsistency, so a persisted log number must not pass a WAL that
-    // might not be synced. min_log_number_to_keep can, because recovery does
-    // not read the WALs below it.
-    const uint64_t log_number_to_keep =
-        cur_wal_number_ != 0 &&
-                AllMemTablesEmptyOrCommitted(
-                    cfd, batch_updates.newest_committed_memtables)
-            ? std::max(log_number, cur_wal_number_)
-            : log_number;
-    min_log_number_to_keep =
-        std::min(min_log_number_to_keep, log_number_to_keep);
-    if (allow_2pc) {
-      // Unflushed data of a committed transaction needs the WAL of its
-      // prepared section
-      update_min_with_prep_log(
-          cfd->imm()->PrecomputeMinLogContainingPrepSection(
-              batch_updates.newest_committed_memtables));
-      update_min_with_prep_log(cfd->mem()->GetMinLogContainingPrepSection());
-    }
-  }
-  update_min_with_prep_log(min_log_in_prep_tracker);
-  return min_log_number_to_keep;
-}
-
-void VersionSet::FillWalEdit(const WalEditToFill& wal_edit_to_fill,
-                             BatchUpdates* batch_updates) const {
-  // Never lower than an earlier record, in this MANIFEST write or an earlier
-  // one, although every reader keeps the maximum: a column family counted as
-  // needing only the current WAL can get a write, and then counts with its
-  // older log number again.
-  const uint64_t earlier_in_batch = batch_updates->min_log_number_to_keep;
-  const uint64_t new_min_log_number_to_keep = std::max(
-      {ComputeMinLogNumberToKeep(*batch_updates, wal_edit_to_fill.prep_tracker),
-       min_log_number_to_keep(), earlier_in_batch});
-  batch_updates->min_log_number_to_keep = new_min_log_number_to_keep;
-  VersionEdit* wal_edit = wal_edit_to_fill.wal_edit;
-  wal_edit->SetMinLogNumberToKeep(new_min_log_number_to_keep);
-  if (db_options_->track_and_verify_wals_in_manifest &&
-      new_min_log_number_to_keep >
-          std::max(wals_.GetMinWalNumberToKeep(), earlier_in_batch)) {
-    wal_edit->DeleteWalsBefore(new_min_log_number_to_keep);
-  }
+         edit->IsOptionsFileManipulation());
+  return builder ? builder->Apply(edit) : Status::OK();
 }
 
 FileOptions VersionSet::GetFileOptionsForManifestWrite() const {
@@ -7325,13 +6789,6 @@ FileOptions VersionSet::GetFileOptionsForManifestWrite() const {
   if (file_options_.temperature != Temperature::kUnknown) {
     opt_file_opts.temperature = file_options_.temperature;
   }
-  opt_file_opts.io_options.type = IOType::kManifest;
-  return opt_file_opts;
-}
-
-FileOptions VersionSet::GetFileOptionsForManifestRead() const {
-  FileOptions opt_file_opts = fs_->OptimizeForManifestRead(file_options_);
-  opt_file_opts.io_options.type = IOType::kManifest;
   return opt_file_opts;
 }
 
@@ -7377,7 +6834,7 @@ Status VersionSet::ReopenManifestForAppend(const std::string& manifest_path) {
   // MANIFEST + CURRENT from scratch via the side-effect of
   // LogAndApplyForRecovery emitting an edit. Reusing the (possibly
   // stale) prior MANIFEST contradicts the salvage contract.
-  if (db_options_->UsesBestEffortsRecoveryPath()) {
+  if (db_options_->best_efforts_recovery) {
     return Status::OK();
   }
 
@@ -7391,8 +6848,8 @@ Status VersionSet::ReopenManifestForAppend(const std::string& manifest_path) {
   // consumed -- likely a torn tail from a prior crash; mid-block append
   // would mis-frame the record stream.
   uint64_t physical_size = 0;
-  IOStatus stat_s = fs_->GetFileSize(manifest_path, opt_file_opts.io_options,
-                                     &physical_size, /*dbg=*/nullptr);
+  IOStatus stat_s = fs_->GetFileSize(manifest_path, IOOptions(), &physical_size,
+                                     /*dbg=*/nullptr);
   if (!stat_s.ok() ||
       physical_size != manifest_recovery_last_valid_record_end_) {
     ROCKS_LOG_WARN(db_options_->info_log,
@@ -7472,25 +6929,23 @@ Status VersionSet::AppendColumnFamilyDropsToManifest(
   // memory (which can reach ~1GB depending on configuration).
   const std::string tmp_path = manifest_path + ".tmp";
 
-  FileOptions opt_file_opts = GetFileOptionsForManifestWrite();
-  // Buffered writes only: direct writes would need alignment / tail-pad
-  // reasoning that isn't worth the complexity for a checkpoint MANIFEST.
-  opt_file_opts.use_direct_writes = false;
-
   // Best-effort cleanup of any stale .tmp left by a prior aborted run.
-  fs_->DeleteFile(tmp_path, opt_file_opts.io_options, /*dbg=*/nullptr)
+  fs_->DeleteFile(tmp_path, IOOptions(), /*dbg=*/nullptr)
       .PermitUncheckedError();
 
   std::unique_ptr<FSSequentialFile> src_file;
   {
-    FileOptions src_file_opts;
-    src_file_opts.io_options.type = IOType::kManifest;
-    IOStatus io_s = fs_->NewSequentialFile(manifest_path, src_file_opts,
+    IOStatus io_s = fs_->NewSequentialFile(manifest_path, FileOptions(),
                                            &src_file, /*dbg=*/nullptr);
     if (!io_s.ok()) {
       return io_s;
     }
   }
+
+  FileOptions opt_file_opts = GetFileOptionsForManifestWrite();
+  // Buffered writes only: direct writes would need alignment / tail-pad
+  // reasoning that isn't worth the complexity for a checkpoint MANIFEST.
+  opt_file_opts.use_direct_writes = false;
 
   std::unique_ptr<FSWritableFile> dst_file;
   {
@@ -7609,8 +7064,7 @@ Status VersionSet::AppendColumnFamilyDropsToManifest(
 
   // Replace the original with the rewritten .tmp.
   IOStatus rename_s =
-      fs_->RenameFile(tmp_path, manifest_path, opt_file_opts.io_options,
-                      /*dbg=*/nullptr);
+      fs_->RenameFile(tmp_path, manifest_path, IOOptions(), /*dbg=*/nullptr);
   if (!rename_s.ok()) {
     return rename_s;
   }
@@ -7618,13 +7072,12 @@ Status VersionSet::AppendColumnFamilyDropsToManifest(
   const std::string manifest_dir =
       slash == std::string::npos ? "." : manifest_path.substr(0, slash);
   std::unique_ptr<FSDirectory> dir;
-  IOStatus dir_s =
-      fs_->NewDirectory(manifest_dir, opt_file_opts.io_options, &dir, nullptr);
+  IOStatus dir_s = fs_->NewDirectory(manifest_dir, IOOptions(), &dir, nullptr);
   if (!dir_s.ok()) {
     return dir_s;
   }
   assert(dir != nullptr);
-  dir_s = dir->FsyncWithDirOptions(opt_file_opts.io_options, nullptr,
+  dir_s = dir->FsyncWithDirOptions(IOOptions(), nullptr,
                                    DirFsyncOptions(manifest_path));
   if (!dir_s.ok()) {
     return dir_s;
@@ -7652,7 +7105,8 @@ Status VersionSet::Recover(
   std::unique_ptr<SequentialFileReader> manifest_file_reader;
   {
     std::unique_ptr<FSSequentialFile> manifest_file;
-    s = fs_->NewSequentialFile(manifest_path, GetFileOptionsForManifestRead(),
+    s = fs_->NewSequentialFile(manifest_path,
+                               fs_->OptimizeForManifestRead(file_options_),
                                &manifest_file, nullptr);
     if (!s.ok()) {
       return s;
@@ -7661,7 +7115,6 @@ Status VersionSet::Recover(
         std::move(manifest_file), manifest_path,
         db_options_->log_readahead_size, io_tracer_, db_options_->listeners,
         /*rate_limiter=*/nullptr, is_retry));
-    manifest_file_reader->SetIOType(IOType::kManifest);
   }
   TEST_SYNC_POINT("VersionSet::Recover:StartManifestRead");
 
@@ -7842,7 +7295,8 @@ Status VersionSet::TryRecoverFromOneManifest(
   Status s;
   {
     std::unique_ptr<FSSequentialFile> manifest_file;
-    s = fs_->NewSequentialFile(manifest_path, GetFileOptionsForManifestRead(),
+    s = fs_->NewSequentialFile(manifest_path,
+                               fs_->OptimizeForManifestRead(file_options_),
                                &manifest_file, nullptr);
     if (!s.ok()) {
       return s;
@@ -7850,7 +7304,6 @@ Status VersionSet::TryRecoverFromOneManifest(
     manifest_file_reader.reset(new SequentialFileReader(
         std::move(manifest_file), manifest_path,
         db_options_->log_readahead_size, io_tracer_, db_options_->listeners));
-    manifest_file_reader->SetIOType(IOType::kManifest);
   }
 
   assert(s.ok());
@@ -7861,8 +7314,6 @@ Status VersionSet::TryRecoverFromOneManifest(
   VersionEditHandlerPointInTime handler_pit(
       read_only, column_families, const_cast<VersionSet*>(this), io_tracer_,
       read_options, /*allow_incomplete_valid_version=*/true,
-      /*record_missing_blob_files_as_dropped=*/
-      db_options_->best_efforts_blob_db_repair,
       /*trust_manifest_recovery=*/false,
       /*defer_sst_file_opening=*/false, EpochNumberRequirement::kMightMissing);
 
@@ -7876,35 +7327,8 @@ Status VersionSet::TryRecoverFromOneManifest(
   s = handler_pit.status();
   if (s.ok()) {
     RecoverEpochNumbers();
-    if (db_options_->best_efforts_blob_db_repair) {
-      LogDroppedBlobFiles();
-    }
   }
   return s;
-}
-
-void VersionSet::LogDroppedBlobFiles() const {
-  for (ColumnFamilyData* cfd : *column_family_set_) {
-    if (cfd->IsDropped()) {
-      continue;
-    }
-    const std::vector<uint64_t>& dropped_blob_files =
-        cfd->current()->storage_info()->GetDroppedBlobFiles();
-    if (dropped_blob_files.empty()) {
-      continue;
-    }
-    std::string numbers;
-    for (const uint64_t blob_file_number : dropped_blob_files) {
-      numbers.append(" #");
-      AppendNumberTo(&numbers, blob_file_number);
-    }
-    ROCKS_LOG_WARN(db_options_->info_log,
-                   "[%s] %" ROCKSDB_PRIszt
-                   " dropped blob files are in effect after best-efforts "
-                   "BlobDB repair:%s",
-                   cfd->GetName().c_str(), dropped_blob_files.size(),
-                   numbers.c_str());
-  }
 }
 
 void VersionSet::RecoverEpochNumbers() {
@@ -7943,15 +7367,12 @@ Status VersionSet::ListColumnFamiliesFromManifest(
     std::unique_ptr<FSSequentialFile> file;
     // these are just for performance reasons, not correctness,
     // so we're fine using the defaults
-    FileOptions file_opts;
-    file_opts.io_options.type = IOType::kManifest;
-    s = fs->NewSequentialFile(manifest_path, file_opts, &file, nullptr);
+    s = fs->NewSequentialFile(manifest_path, FileOptions(), &file, nullptr);
     if (!s.ok()) {
       return s;
     }
     file_reader = std::make_unique<SequentialFileReader>(
         std::move(file), manifest_path, /*io_tracer=*/nullptr);
-    file_reader->SetIOType(IOType::kManifest);
   }
 
   VersionSet::LogReporter reporter;
@@ -8012,9 +7433,7 @@ Status VersionSet::GetOptionsFileManifestState(
     }
 
     std::unique_ptr<FSSequentialFile> file;
-    FileOptions file_opts;
-    file_opts.io_options.type = IOType::kManifest;
-    s = fs->NewSequentialFile(manifest_path, file_opts, &file, nullptr);
+    s = fs->NewSequentialFile(manifest_path, FileOptions(), &file, nullptr);
     if (s.IsNotFound() || s.IsPathNotFound()) {
       if (attempt + 1 == kMaxAttempts) {
         return s;
@@ -8026,7 +7445,6 @@ Status VersionSet::GetOptionsFileManifestState(
     }
     auto file_reader = std::make_unique<SequentialFileReader>(
         std::move(file), manifest_path, /*io_tracer=*/nullptr);
-    file_reader->SetIOType(IOType::kManifest);
     LogReporter reporter;
     reporter.status = &s;
     log::Reader reader(nullptr, std::move(file_reader), &reporter,
@@ -8128,16 +7546,13 @@ Status VersionSet::ResolveOptionsFileNumber(
     TEST_SYNC_POINT(
         "VersionSet::ResolveOptionsFileNumber:InspectTrackingMarker");
     std::unique_ptr<FSSequentialFile> file;
-    FileOptions file_opts;
-    file_opts.io_options.type = IOType::kMetadata;
-    Status s = fs->NewSequentialFile(path, file_opts, &file, nullptr);
+    Status s = fs->NewSequentialFile(path, FileOptions(), &file, nullptr);
     if (!s.ok()) {
       return s;
     }
     LineFileReader reader(std::move(file), path, /*io_tracer=*/nullptr,
                           std::vector<std::shared_ptr<EventListener>>{},
                           /*rate_limiter=*/nullptr);
-    reader.SetIOType(IOType::kMetadata);
     bool in_db_options = false;
     std::string line;
     while (reader.ReadLine(&line, Env::IO_TOTAL)) {
@@ -8416,15 +7831,13 @@ Status VersionSet::DumpManifest(
   {
     std::unique_ptr<FSSequentialFile> file;
     const std::shared_ptr<FileSystem>& fs = options.env->GetFileSystem();
-    FileOptions file_opts = fs->OptimizeForManifestRead(file_options_);
-    file_opts.io_options.type = IOType::kManifest;
-    s = fs->NewSequentialFile(dscname, file_opts, &file, nullptr);
+    s = fs->NewSequentialFile(
+        dscname, fs->OptimizeForManifestRead(file_options_), &file, nullptr);
     if (!s.ok()) {
       return s;
     }
     file_reader = std::make_unique<SequentialFileReader>(
         std::move(file), dscname, db_options_->log_readahead_size, io_tracer_);
-    file_reader->SetIOType(IOType::kManifest);
   }
 
   std::map<std::string, const ColumnFamilyDescriptor*> cf_name_to_desc;
@@ -8577,10 +7990,21 @@ Status VersionSet::WriteCurrentStateToManifest(
 
         for (const auto& f : level_files) {
           assert(f);
-          // Preserves all persisted metadata, including file_open_metadata
-          // so live SSTs still benefit from fast_sst_open after a MANIFEST
-          // rotation.
-          edit.AddExistingFile(level, *f, /*provenance_flags_to_set=*/0);
+          // Preserve file_open_metadata so live SSTs still benefit from
+          // fast_sst_open after a MANIFEST rotation. Without this, the
+          // rotated MANIFEST snapshot drops kFileOpenMetadata for unchanged
+          // files and their fast-open advantage is lost until they are
+          // rewritten.
+          edit.AddFile(level, f->fd.GetNumber(), f->fd.GetPathId(),
+                       f->fd.GetFileSize(), f->smallest, f->largest,
+                       f->fd.smallest_seqno, f->fd.largest_seqno,
+                       f->marked_for_compaction, f->temperature,
+                       f->oldest_blob_file_number, f->oldest_ancestor_time,
+                       f->file_creation_time, f->epoch_number, f->file_checksum,
+                       f->file_checksum_func_name, f->unique_id,
+                       f->compensated_range_deletion_size, f->tail_size,
+                       f->user_defined_timestamps_persisted, f->min_timestamp,
+                       f->max_timestamp, f->file_open_metadata);
         }
       }
 
@@ -8599,10 +8023,6 @@ Status VersionSet::WriteCurrentStateToManifest(
           edit.AddBlobFileGarbage(blob_file_number, meta->GetGarbageBlobCount(),
                                   meta->GetGarbageBlobBytes());
         }
-      }
-
-      for (const uint64_t blob_file_number : vstorage->GetDroppedBlobFiles()) {
-        edit.AddDroppedBlobFile(blob_file_number);
       }
 
       const auto iter = curr_state.find(cfd->GetID());
@@ -8688,63 +8108,12 @@ Status VersionSet::WriteCurrentStateToManifest(
 // (a,b) then (b,c) then (c,d). Knowing this, an optimization is possible
 // where we avoid doing binary search for the keys b and c twice and instead
 // somehow maintain state of where they first appear in the files.
-std::optional<uint64_t> VersionSet::BlobSizeAccounting::GetReferencedBlobBytes(
-    const FileMetaData& file) const {
-  if (file.referenced_blob_bytes.has_value()) {
-    return file.referenced_blob_bytes;
-  }
-  const auto captured = references.find(file.fd.GetNumber());
-  assert(captured != references.end());
-  return captured == references.end() ? std::nullopt : captured->second;
-}
-
 uint64_t VersionSet::ApproximateSize(const SizeApproximationOptions& options,
                                      const ReadOptions& read_options,
                                      Version* v, const Slice& start,
                                      const Slice& end, int start_level,
-                                     int end_level, TableReaderCaller caller,
-                                     BlobSizeAccounting* blob_accounting,
-                                     Status* out_status) {
+                                     int end_level, TableReaderCaller caller) {
   const auto& icmp = v->cfd_->internal_comparator();
-
-  if (blob_accounting != nullptr) {
-    blob_accounting->referenced_blob_bytes = 0;
-    blob_accounting->unknown_sst_bytes = 0;
-  }
-
-  const auto get_referenced_blob_bytes =
-      [&](const FdWithKeyRange& file) -> std::optional<uint64_t> {
-    assert(blob_accounting != nullptr);
-    assert(file.file_metadata != nullptr);
-    return blob_accounting->GetReferencedBlobBytes(*file.file_metadata);
-  };
-
-  auto account_file = [&](const FdWithKeyRange& file, uint64_t sst_bytes) {
-    if (blob_accounting == nullptr) {
-      return;
-    }
-    if (icmp.Compare(file.largest_key, start) <= 0 ||
-        icmp.Compare(file.smallest_key, end) > 0) {
-      return;
-    }
-    const std::optional<uint64_t> file_referenced_blob_bytes =
-        get_referenced_blob_bytes(file);
-    if (!file_referenced_blob_bytes.has_value()) {
-      blob_accounting->unknown_sst_bytes += sst_bytes;
-      return;
-    }
-    if (sst_bytes == 0) {
-      return;
-    }
-    const uint64_t file_size = file.fd.GetFileSize();
-    if (sst_bytes == file_size) {
-      blob_accounting->referenced_blob_bytes += *file_referenced_blob_bytes;
-    } else if (file_size > 0) {
-      blob_accounting->referenced_blob_bytes += static_cast<uint64_t>(
-          static_cast<double>(*file_referenced_blob_bytes) *
-          static_cast<double>(sst_bytes) / static_cast<double>(file_size));
-    }
-  };
 
   // pre-condition
   assert(icmp.Compare(start, end) <= 0);
@@ -8774,14 +8143,8 @@ uint64_t VersionSet::ApproximateSize(const SizeApproximationOptions& options,
   // searching the intersecting files that is required only for a more precise
   // calculation of the total size.
 
-  struct IntersectingFile {
-    const FdWithKeyRange* file;
-    // kNone uses this to call the cheaper ApproximateOffsetOf(end) on a
-    // level's distinct last file. Sub-block mode ignores it because refinement
-    // needs both bounds.
-    bool is_last_file;
-  };
-  autovector<IntersectingFile, 48> intersecting_files;
+  autovector<FdWithKeyRange*, 32> first_files;
+  autovector<FdWithKeyRange*, 16> last_files;
 
   // scan all the levels
   for (int level = start_level; level < end_level; ++level) {
@@ -8793,12 +8156,10 @@ uint64_t VersionSet::ApproximateSize(const SizeApproximationOptions& options,
 
     if (level == 0) {
       // level 0 files are not in sorted order, we need to iterate through
-      // the list to compute the total bytes that require scanning, so handle
-      // the case explicitly (the same as the first intersecting file of other
-      // levels)
+      // the list to compute the total bytes that require scanning,
+      // so handle the case explicitly (similarly to first_files case)
       for (size_t i = 0; i < files_brief.num_files; i++) {
-        intersecting_files.push_back(
-            {&files_brief.files[i], /*is_last_file=*/false});
+        first_files.push_back(&files_brief.files[i]);
       }
       continue;
     }
@@ -8832,48 +8193,25 @@ uint64_t VersionSet::ApproximateSize(const SizeApproximationOptions& options,
       assert(file_size == ApproximateSize(read_options, v, files_brief.files[i],
                                           start, end, caller));
       total_full_size += file_size;
-      account_file(files_brief.files[i], file_size);
     }
 
     // save the first and the last files (which may be the same file), so we
     // can scan them later.
-    intersecting_files.push_back(
-        {&files_brief.files[idx_start], /*is_last_file=*/false});
+    first_files.push_back(&files_brief.files[idx_start]);
     if (idx_start != idx_end) {
       // we need to estimate size for both files, only if they are different
-      intersecting_files.push_back(
-          {&files_brief.files[idx_end], /*is_last_file=*/true});
+      last_files.push_back(&files_brief.files[idx_end]);
     }
   }
 
   // The sum of all file sizes that intersect the [start, end] keys range.
   uint64_t total_intersecting_size = 0;
-  uint64_t intersecting_referenced_blob_bytes = 0;
-  uint64_t intersecting_unknown_sst_bytes = 0;
-  auto account_intersecting_file = [&](const FdWithKeyRange& file) {
-    const uint64_t file_size = file.fd.GetFileSize();
-    total_intersecting_size += file_size;
-    if (blob_accounting == nullptr) {
-      return;
-    }
-    if (icmp.Compare(file.largest_key, start) <= 0 ||
-        icmp.Compare(file.smallest_key, end) > 0) {
-      return;
-    }
-    const std::optional<uint64_t> file_referenced_blob_bytes =
-        get_referenced_blob_bytes(file);
-    if (file_referenced_blob_bytes.has_value()) {
-      intersecting_referenced_blob_bytes += *file_referenced_blob_bytes;
-    } else {
-      intersecting_unknown_sst_bytes += file_size;
-    }
-  };
-  for (const IntersectingFile& entry : intersecting_files) {
-    account_intersecting_file(*entry.file);
+  for (const auto* file_ptr : first_files) {
+    total_intersecting_size += file_ptr->fd.GetFileSize();
   }
-  TEST_SYNC_POINT_CALLBACK(
-      "VersionSet::ApproximateSize:IntersectingReferencedBlobBytes",
-      &intersecting_referenced_blob_bytes);
+  for (const auto* file_ptr : last_files) {
+    total_intersecting_size += file_ptr->fd.GetFileSize();
+  }
 
   // Now scan all the first & last files at each level, and estimate their
   // size. If the total_intersecting_size is less than X% of the
@@ -8885,40 +8223,20 @@ uint64_t VersionSet::ApproximateSize(const SizeApproximationOptions& options,
   if (margin > 0 && total_intersecting_size <
                         static_cast<uint64_t>(total_full_size * margin)) {
     total_full_size += total_intersecting_size / 2;
-    if (blob_accounting != nullptr) {
-      blob_accounting->referenced_blob_bytes +=
-          intersecting_referenced_blob_bytes / 2;
-      blob_accounting->unknown_sst_bytes += intersecting_unknown_sst_bytes / 2;
-    }
-  } else if (options.sub_block_estimation_mode ==
-             SizeApproximationOptions::SubBlockEstimationMode::kNone) {
-    for (const IntersectingFile& entry : intersecting_files) {
-      // For a level's distinct last file, ApproximateOffsetOf is more
-      // efficient than ApproximateSize.
-      const uint64_t file_size =
-          entry.is_last_file
-              ? ApproximateOffsetOf(read_options, v, *entry.file, end, caller)
-              : ApproximateSize(read_options, v, *entry.file, start, end,
-                                caller);
-      total_full_size += file_size;
-      account_file(*entry.file, file_size);
-    }
   } else {
-    const bool block_cache_only =
-        options.sub_block_estimation_mode ==
-        SizeApproximationOptions::SubBlockEstimationMode::kBlockCacheOnly;
-    // Each intersecting file decides independently whether its overlap needs
-    // sub-block refinement so widening [start, end) cannot disable refinement
-    // on another file and shrink the total estimate.
-    for (const IntersectingFile& entry : intersecting_files) {
-      const uint64_t file_size =
-          ApproximateSizeSubBlock(read_options, v, *entry.file, start, end,
-                                  caller, block_cache_only, out_status);
-      if (out_status != nullptr && !out_status->ok()) {
-        return 0;
-      }
-      total_full_size += file_size;
-      account_file(*entry.file, file_size);
+    // Estimate for all the first files (might also be last files), at each
+    // level
+    for (const auto file_ptr : first_files) {
+      total_full_size +=
+          ApproximateSize(read_options, v, *file_ptr, start, end, caller);
+    }
+
+    // Estimate for all the last files, at each level
+    for (const auto file_ptr : last_files) {
+      // We could use ApproximateSize here, but calling ApproximateOffsetOf
+      // directly is just more efficient.
+      total_full_size +=
+          ApproximateOffsetOf(read_options, v, *file_ptr, end, caller);
     }
   }
 
@@ -8990,42 +8308,6 @@ uint64_t VersionSet::ApproximateSize(const ReadOptions& read_options,
   const MutableCFOptions& cf_opts = v->GetMutableCFOptions();
   return table_cache->ApproximateSize(read_options, start, end,
                                       *f.file_metadata, caller, icmp, cf_opts);
-}
-
-uint64_t VersionSet::ApproximateSizeSubBlock(
-    const ReadOptions& read_options, Version* v, const FdWithKeyRange& f,
-    const Slice& start, const Slice& end, TableReaderCaller caller,
-    bool block_cache_only, Status* out_status) {
-  assert(v);
-  const InternalKeyComparator& icmp = v->cfd_->internal_comparator();
-  assert(icmp.Compare(start, end) <= 0);
-
-  if (icmp.Compare(f.largest_key, start) <= 0 ||
-      icmp.Compare(f.smallest_key, end) > 0) {
-    return 0;
-  }
-
-  if (icmp.Compare(f.smallest_key, start) >= 0 &&
-      icmp.Compare(f.largest_key, end) <= 0) {
-    return f.fd.GetFileSize();
-  }
-
-  const bool end_past_file = icmp.Compare(f.largest_key, end) < 0;
-  TableCache* table_cache = v->cfd_->table_cache();
-  if (table_cache == nullptr) {
-    return 0;
-  }
-  const MutableCFOptions& cf_opts = v->GetMutableCFOptions();
-  uint64_t result = 0;
-  if (table_cache->ApproximateSizeSubBlock(
-          read_options, start, end, *f.file_metadata, caller, icmp, cf_opts,
-          block_cache_only, end_past_file, &result, out_status)) {
-    return result;
-  }
-  // Table format does not support sub-block refinement (e.g. PlainTable,
-  // CuckooTable) or table open / index read failed; fall back to the kNone
-  // per-file estimate.
-  return ApproximateSize(read_options, v, f, start, end, caller);
 }
 
 void VersionSet::RemoveLiveFiles(
@@ -9188,8 +8470,7 @@ InternalIterator* VersionSet::MakeInputIterator(
               MaxFileSizeForL0MetaPin(c->mutable_cf_options()),
               /*smallest_compaction_key=*/nullptr,
               /*largest_compaction_key=*/nullptr,
-              /*allow_unprepared_value=*/false, /*seek_target=*/nullptr,
-              /*prefix_filtered_table=*/nullptr,
+              /*allow_unprepared_value=*/false,
               /*range_del_read_seqno=*/nullptr,
               /*range_del_iter=*/&range_tombstone_iter,
               /*maybe_pin_table_handle=*/false,
@@ -9302,8 +8583,6 @@ void VersionSet::GetLiveFilesMetaData(std::vector<LiveFileMetaData>* metadata) {
         filemetadata.temperature = file->temperature;
         filemetadata.oldest_ancestor_time = file->TryGetOldestAncestorTime();
         filemetadata.file_creation_time = file->TryGetFileCreationTime();
-        filemetadata.db_ownership_start_time = file->db_ownership_start_time;
-        filemetadata.data_file_provenance = file->data_file_provenance;
         filemetadata.epoch_number = file->epoch_number;
         metadata->push_back(filemetadata);
       }
@@ -9314,8 +8593,7 @@ void VersionSet::GetLiveFilesMetaData(std::vector<LiveFileMetaData>* metadata) {
 void VersionSet::GetObsoleteFiles(std::vector<ObsoleteFileInfo>* files,
                                   std::vector<ObsoleteBlobFileInfo>* blob_files,
                                   std::vector<std::string>* manifest_filenames,
-                                  uint64_t min_pending_output,
-                                  uint64_t min_listener_pending_output) {
+                                  uint64_t min_pending_output) {
   assert(files);
   assert(blob_files);
   assert(manifest_filenames);
@@ -9323,14 +8601,9 @@ void VersionSet::GetObsoleteFiles(std::vector<ObsoleteFileInfo>* files,
   assert(blob_files->empty());
   assert(manifest_filenames->empty());
 
-  // Every SST in obsolete_files_ was part of an installed Version (see
-  // ~Version()), so none is an unfinished output of a running job and none
-  // needs min_pending_output protection. Those at or above
-  // min_listener_pending_output might still be reported to event listeners,
-  // so they stay for a later call (see DBImpl::listener_pending_outputs_).
   std::vector<ObsoleteFileInfo> pending_files;
   for (auto& f : obsolete_files_) {
-    if (f.metadata->fd.GetNumber() < min_listener_pending_output) {
+    if (f.metadata->fd.GetNumber() < min_pending_output) {
       files->emplace_back(std::move(f));
     } else {
       pending_files.emplace_back(std::move(f));
@@ -9338,9 +8611,6 @@ void VersionSet::GetObsoleteFiles(std::vector<ObsoleteFileInfo>* files,
   }
   obsolete_files_.swap(pending_files);
 
-  // min_pending_output still holds back blob files: VersionBuilder can report
-  // one obsolete without it having been part of an installed Version, so the
-  // reasoning above does not apply to them.
   std::vector<ObsoleteBlobFileInfo> pending_blob_files;
   for (auto& blob_file : obsolete_blob_files_) {
     if (blob_file.GetBlobFileNumber() < min_pending_output) {
@@ -9482,11 +8752,13 @@ Status VersionSet::VerifyFileMetadata(const ReadOptions& read_options,
 
     TableCache::TypedHandle* handle = nullptr;
     TableReader* table_reader = nullptr;
+    FileMetaData meta_copy = meta;
     status = table_cache->FindTable(
-        read_options, file_opts, *icmp, meta, &handle, cf_opts, &table_reader,
-        /*no_io=*/false, internal_stats->GetFileReadHist(level), false, level,
+        read_options, file_opts, *icmp, meta_copy, &handle, cf_opts,
+        &table_reader, /*no_io=*/false, internal_stats->GetFileReadHist(level),
+        false, level,
         /*prefetch_index_and_filter_in_cache*/ false, max_sz_for_l0_meta_pin,
-        meta.temperature);
+        meta_copy.temperature);
     if (handle) {
       table_cache->get_cache().Release(handle);
     }
@@ -9554,13 +8826,6 @@ Status ReactiveVersionSet::ReadAndApply(
   assert(cfds_changed != nullptr);
   mu->AssertHeld();
 
-  // An error from applying a MANIFEST record is final. The tailer can have
-  // applied that record in part, and the records after it can belong to
-  // another DB, so return the error without reading more records. A failed
-  // read is not final: the next call resumes after it.
-  if (!resume_after_manifest_read_error_ && !manifest_tailer_->status().ok()) {
-    return manifest_tailer_->status();
-  }
   Status s;
   log::Reader* reader = manifest_reader->get();
   assert(reader);
@@ -9568,37 +8833,8 @@ Status ReactiveVersionSet::ReadAndApply(
   if (!s.ok()) {
     return s;
   }
-  // See resume_after_manifest_read_error_ for the steps of a resume. Every
-  // MANIFEST reader reports into *manifest_read_status, which can still hold
-  // the error of the failed read. If MaybeSwitchManifest() opened another
-  // MANIFEST, its new reader starts at the beginning of that MANIFEST, so only
-  // that old error needs to be cleared.
-  if (resume_after_manifest_read_error_) {
-    if (manifest_reader->get() == reader) {
-      s = ReopenManifestAfterReadError(manifest_reader, manifest_read_status);
-      if (!s.ok()) {
-        return s;
-      }
-    } else {
-      *manifest_read_status = Status::OK();
-    }
-    manifest_tailer_->PrepareToResumeAfterReadError();
-    resume_after_manifest_read_error_ = false;
-  }
-  assert(manifest_tailer_->status().ok());
   manifest_tailer_->Iterate(*(manifest_reader->get()), manifest_read_status);
   s = manifest_tailer_->status();
-  if (manifest_reader->get()->hasReadError()) {
-    resume_after_manifest_read_error_ = true;
-    if (s.ok()) {
-      // The reader can set its read error flag without a report. This happens
-      // in Reader::UnmarkEOFInternal(): the last call stopped at EOF in the
-      // middle of a log block, and this call reads the rest of that block. If
-      // that read fails and returns no data, nothing is reported.
-      s = Status::IOError("Failed to read MANIFEST",
-                          manifest_reader->get()->file()->file_name());
-    }
-  }
   if (s.ok()) {
     *cfds_changed = std::move(manifest_tailer_->GetUpdatedColumnFamilies());
   }
@@ -9609,97 +8845,10 @@ Status ReactiveVersionSet::ReadAndApply(
   return s;
 }
 
-Status ReactiveVersionSet::NewManifestReader(
-    const std::string& manifest_path, log::Reader::Reporter* reporter,
-    std::unique_ptr<log::FragmentBufferedReader>* manifest_reader) {
-  std::unique_ptr<FSSequentialFile> manifest_file;
-  Status s = fs_->NewSequentialFile(
-      manifest_path, GetFileOptionsForManifestRead(), &manifest_file, nullptr);
-  if (!s.ok()) {
-    return s;
-  }
-  std::unique_ptr<SequentialFileReader> manifest_file_reader(
-      new SequentialFileReader(std::move(manifest_file), manifest_path,
-                               db_options_->log_readahead_size, io_tracer_,
-                               db_options_->listeners));
-  manifest_file_reader->SetIOType(IOType::kManifest);
-  manifest_reader->reset(new log::FragmentBufferedReader(
-      nullptr, std::move(manifest_file_reader), reporter, true /* checksum */,
-      0 /* log_number */));
-  return Status::OK();
-}
-
-Status ReactiveVersionSet::ReopenManifestAfterReadError(
-    std::unique_ptr<log::FragmentBufferedReader>* manifest_reader,
-    Status* manifest_read_status) {
-  assert(manifest_reader != nullptr && manifest_reader->get() != nullptr);
-  log::FragmentBufferedReader* const old_reader = manifest_reader->get();
-  const std::string manifest_path = old_reader->file()->file_name();
-  const uint64_t resume_offset = manifest_tailer_->GetLastValidRecordEnd();
-
-  // The name of the MANIFEST can now name a file of another DB, for example
-  // after the DB was destroyed and created again at the same path. RocksDB
-  // writes the DB ID in the first record of each MANIFEST while
-  // write_dbid_to_manifest is true, so a check reads one record. There is no
-  // check when either MANIFEST has no DB ID.
-  const VersionEditParams& params = manifest_tailer_->GetVersionEditParams();
-  if (params.HasDbId()) {
-    std::string db_id;
-    Status id_status = experimental::GetDbIdentityFromManifest(
-        fs_.get(), manifest_path, &db_id);
-    if (id_status.ok() && db_id != params.GetDbId()) {
-      return Status::Corruption("MANIFEST " + manifest_path + " has DB ID " +
-                                db_id + ", but this instance opened DB ID " +
-                                params.GetDbId());
-    }
-    if (!id_status.ok() && !id_status.IsNotFound()) {
-      return id_status;
-    }
-  }
-
-  // The old reader read the file up to `resume_offset`. A shorter file can be
-  // a short-lived view of a remote file system, so return a retryable error.
-  uint64_t file_size = 0;
-  Status s = fs_->GetFileSize(manifest_path, IOOptions(), &file_size, nullptr);
-  if (!s.ok()) {
-    return s;
-  }
-  if (file_size < resume_offset) {
-    return Status::IOError("MANIFEST " + manifest_path + " has " +
-                           std::to_string(file_size) +
-                           " bytes, but this instance applied records up to "
-                           "offset " +
-                           std::to_string(resume_offset));
-  }
-
-  std::unique_ptr<log::FragmentBufferedReader> new_reader;
-  s = NewManifestReader(manifest_path, old_reader->GetReporter(), &new_reader);
-  if (!s.ok()) {
-    return s;
-  }
-  s = new_reader->file()->Skip(resume_offset);
-  if (!s.ok()) {
-    return s;
-  }
-  new_reader->StartAtRecordEnd(resume_offset);
-  *manifest_read_status = Status::OK();
-  *manifest_reader = std::move(new_reader);
-  ROCKS_LOG_INFO(db_options_->info_log,
-                 "Reopened MANIFEST %s at offset %" PRIu64
-                 " after a failed read\n",
-                 manifest_path.c_str(), resume_offset);
-  return Status::OK();
-}
-
 uint64_t ReactiveVersionSet::GetInstalledVersionLogNumber(
     uint32_t cf_id) const {
   assert(manifest_tailer_ != nullptr);
   return manifest_tailer_->GetInstalledVersionLogNumber(cf_id);
-}
-
-bool ReactiveVersionSet::NewestStateHasMissingFiles() {
-  assert(manifest_tailer_ != nullptr);
-  return manifest_tailer_->NewestStateHasMissingFiles();
 }
 
 Status ReactiveVersionSet::MaybeSwitchManifest(
@@ -9713,6 +8862,7 @@ Status ReactiveVersionSet::MaybeSwitchManifest(
   if (!s.ok()) {
     return s;
   }
+  std::unique_ptr<FSSequentialFile> manifest_file;
   if (manifest_reader->get() != nullptr &&
       manifest_reader->get()->file()->file_name() == manifest_path) {
     // CURRENT points to the same MANIFEST as before, no need to switch
@@ -9721,9 +8871,7 @@ Status ReactiveVersionSet::MaybeSwitchManifest(
   }
   assert(nullptr == manifest_reader->get() ||
          manifest_reader->get()->file()->file_name() != manifest_path);
-  IOOptions manifest_io_opts;
-  manifest_io_opts.type = IOType::kManifest;
-  s = fs_->FileExists(manifest_path, manifest_io_opts, nullptr);
+  s = fs_->FileExists(manifest_path, IOOptions(), nullptr);
   if (s.IsNotFound()) {
     return Status::TryAgain(
         "The primary may have switched to a new MANIFEST and deleted the old "
@@ -9740,8 +8888,17 @@ Status ReactiveVersionSet::MaybeSwitchManifest(
   // The primary can also delete the MANIFEST while the secondary is reading
   // it. This is OK on POSIX. For other file systems, maybe create a hard link
   // to MANIFEST. The hard link should be cleaned up later by the secondary.
-  s = NewManifestReader(manifest_path, reporter, manifest_reader);
+  s = fs_->NewSequentialFile(manifest_path,
+                             fs_->OptimizeForManifestRead(file_options_),
+                             &manifest_file, nullptr);
+  std::unique_ptr<SequentialFileReader> manifest_file_reader;
   if (s.ok()) {
+    manifest_file_reader.reset(new SequentialFileReader(
+        std::move(manifest_file), manifest_path,
+        db_options_->log_readahead_size, io_tracer_, db_options_->listeners));
+    manifest_reader->reset(new log::FragmentBufferedReader(
+        nullptr, std::move(manifest_file_reader), reporter, true /* checksum */,
+        0 /* log_number */));
     ROCKS_LOG_INFO(db_options_->info_log, "Switched to new manifest: %s\n",
                    manifest_path.c_str());
     if (manifest_tailer_) {

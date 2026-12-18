@@ -4,9 +4,6 @@
 //  (found in the LICENSE.Apache file in the root directory).
 #include "db_stress_compression_manager.h"
 
-#include <mutex>
-#include <string>
-
 #include "rocksdb/utilities/object_registry.h"
 
 namespace ROCKSDB_NAMESPACE {

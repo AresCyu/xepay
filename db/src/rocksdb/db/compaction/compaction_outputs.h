@@ -10,40 +10,11 @@
 
 #pragma once
 
-#include <cassert>
-#include <cstddef>
-#include <cstdint>
-#include <functional>
-#include <memory>
-#include <optional>
-#include <string>
-#include <utility>
-#include <vector>
-
-#include "db/blob/blob_file_addition.h"
 #include "db/blob/blob_garbage_meter.h"
-#include "db/column_family.h"
 #include "db/compaction/compaction.h"
-#include "db/compaction/compaction_iteration_stats.h"
 #include "db/compaction/compaction_iterator.h"
-#include "db/dbformat.h"
 #include "db/internal_stats.h"
 #include "db/output_validator.h"
-#include "db/range_del_aggregator.h"
-#include "db/seqno_to_time_mapping.h"
-#include "db/version_edit.h"
-#include "file/writable_file_writer.h"
-#include "rocksdb/comparator.h"
-#include "rocksdb/io_status.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
-#include "rocksdb/sst_partitioner.h"
-#include "rocksdb/statistics.h"
-#include "rocksdb/status.h"
-#include "rocksdb/system_clock.h"
-#include "rocksdb/table_properties.h"
-#include "rocksdb/types.h"
-#include "table/table_builder.h"
 
 namespace ROCKSDB_NAMESPACE {
 
@@ -51,7 +22,7 @@ class CompactionOutputs;
 using CompactionFileOpenFunc = std::function<Status(CompactionOutputs&)>;
 using CompactionFileCloseFunc =
     std::function<Status(const Status&, const ParsedInternalKey&, const Slice&,
-                         const CompactionIterator*, bool, CompactionOutputs&)>;
+                         const CompactionIterator*, CompactionOutputs&)>;
 
 // Files produced by subcompaction, most of the functions are used by
 // compaction_job Open/Close compaction file functions.
@@ -208,11 +179,6 @@ class CompactionOutputs {
 
   bool HasBuilder() const { return builder_ != nullptr; }
 
-  // Returns true if the last output file is still open.
-  bool HasUnfinishedOutput() const {
-    return !outputs_.empty() && !outputs_.back().finished;
-  }
-
   FileMetaData* GetMetaData() { return &current_output().meta; }
 
   bool HasOutput() const { return !outputs_.empty(); }
@@ -250,12 +216,6 @@ class CompactionOutputs {
     stats_.num_output_records = num_output_records;
   }
 
-  // Counts the bytes of output files that an earlier run of this compaction
-  // wrote and this run restored.
-  void AddRestoredBytesWritten(uint64_t bytes) {
-    stats_.bytes_written += bytes;
-  }
-
  private:
   friend class SubcompactionState;
 
@@ -284,15 +244,6 @@ class CompactionOutputs {
   // Returns true iff we should stop building the current output
   // before processing the current key in compaction iterator.
   bool ShouldStopBefore(const CompactionIterator& c_iter);
-
-  // Returns true iff the SST partitioner requires a new output file to start
-  // at the current key. Only meaningful while an output file is open: the
-  // partitioner state describes the current file.
-  bool PartitionerRequiresCut(const CompactionIterator& c_iter) const;
-
-  // Returns true iff the current output file has a largest key and its user
-  // key equals `user_key`, ignoring timestamps.
-  bool LargestUserKeyEquals(const Slice& user_key);
 
   // Re-establishes per-file state that depends on the first key accepted by a
   // freshly opened builder. This keeps caller-requested file cuts equivalent to
@@ -327,7 +278,7 @@ class CompactionOutputs {
 
   // Add current key from compaction_iterator to the output file. If needed
   // close and open new compaction output with the functions provided.
-  Status AddToOutput(CompactionIterator& c_iter,
+  Status AddToOutput(const CompactionIterator& c_iter,
                      const CompactionFileOpenFunc& open_file_func,
                      const CompactionFileCloseFunc& close_file_func,
                      const ParsedInternalKey& prev_iter_output_internal_key);
@@ -351,8 +302,7 @@ class CompactionOutputs {
       const ParsedInternalKey empty_internal_key{};
       const Slice empty_key{};
       Status s = close_file_func(status, empty_internal_key, empty_key,
-                                 nullptr /* c_iter */,
-                                 /*post_prepare_retry=*/false, *this);
+                                 nullptr /* c_iter */, *this);
       if (!s.ok() && status.ok()) {
         status = s;
       }

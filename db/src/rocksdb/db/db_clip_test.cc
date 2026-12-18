@@ -4,28 +4,10 @@
 //  (found in the LICENSE.Apache file in the root directory).
 
 #include <atomic>
-#include <cstdint>
-#include <functional>
-#include <initializer_list>
-#include <map>
-#include <memory>
-#include <string>
-#include <vector>
 
-#include "db/db_impl/db_impl.h"
 #include "db/db_test_util.h"
-#include "gtest/gtest.h"
 #include "port/port.h"
-#include "rocksdb/comparator.h"
-#include "rocksdb/db.h"
-#include "rocksdb/metadata.h"
-#include "rocksdb/options.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
-#include "rocksdb/statistics.h"
-#include "rocksdb/status.h"
 #include "test_util/sync_point.h"
-#include "test_util/testharness.h"
 #include "util/random.h"
 
 namespace ROCKSDB_NAMESPACE {
@@ -210,49 +192,6 @@ TEST_F(DBClipTest, TestClipRange) {
       in_range = true;
     }
     ASSERT_TRUE(in_range);
-  }
-}
-
-TEST_F(DBClipTest, SingleEmptyUserKey) {
-  struct TestCase {
-    const Comparator* comparator;
-    const char* begin_key;
-    const char* end_key;
-    bool keep_empty_key;
-  };
-  const TestCase cases[] = {
-      {BytewiseComparator(), "b", "d", false},
-      {BytewiseComparator(), "", "z", true},
-      {ReverseBytewiseComparator(), "d", "", false},
-  };
-  for (const TestCase& test_case : cases) {
-    for (int level : {0, 1}) {
-      SCOPED_TRACE(test_case.comparator->Name());
-      SCOPED_TRACE(test_case.begin_key);
-      SCOPED_TRACE(level);
-      Options options = CurrentOptions();
-      options.comparator = test_case.comparator;
-      options.disable_auto_compactions = true;
-      DestroyAndReopen(options);
-
-      ASSERT_OK(db_->ClipColumnFamily(db_->DefaultColumnFamily(),
-                                      test_case.begin_key, test_case.end_key));
-      ASSERT_EQ("NOT_FOUND", Get(""));
-      ASSERT_OK(Put("", "empty-key-value"));
-      ASSERT_OK(Flush());
-      if (level != 0) {
-        MoveFilesToLevel(level);
-      }
-      ASSERT_EQ(1, NumTableFilesAtLevel(level));
-
-      ASSERT_OK(db_->ClipColumnFamily(db_->DefaultColumnFamily(),
-                                      test_case.begin_key, test_case.end_key));
-      const std::string expected =
-          test_case.keep_empty_key ? "empty-key-value" : "NOT_FOUND";
-      ASSERT_EQ(expected, Get(""));
-      Reopen(options);
-      ASSERT_EQ(expected, Get(""));
-    }
   }
 }
 

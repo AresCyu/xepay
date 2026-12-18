@@ -5,12 +5,8 @@
 
 #include "db/blob/blob_source.h"
 
-#include <algorithm>
 #include <cassert>
-#include <map>
 #include <string>
-#include <tuple>
-#include <utility>
 #include <vector>
 
 #include "cache/cache_reservation_manager.h"
@@ -21,13 +17,9 @@
 #include "db/blob/blob_log_format.h"
 #include "file/random_access_file_reader.h"
 #include "memory/memory_allocator_impl.h"
-#include "monitoring/perf_context_imp.h"
 #include "monitoring/statistics_impl.h"
 #include "options/cf_options.h"
-#include "rocksdb/cache.h"
-#include "rocksdb/cleanable.h"
-#include "rocksdb/env.h"
-#include "rocksdb/perf_context.h"
+#include "table/get_context.h"
 #include "table/multiget_context.h"
 
 namespace ROCKSDB_NAMESPACE {
@@ -986,73 +978,70 @@ void BlobSource::MultiGetBlobFromOneFile(const ReadOptions& read_options,
       blob_file_cache_->Evict(file_number);
 
       std::unique_ptr<BlobFileReader> fresh_reader;
-      const Status open_status = blob_file_cache_->OpenBlobFileReaderUncached(
+      s = blob_file_cache_->OpenBlobFileReaderUncached(
           read_options, blob_file, &fresh_reader,
           /*allow_footer_skip_retry=*/false);
-      if (!open_status.ok()) {
-        // Only the corrupted requests fail. The other requests in the batch
-        // already read their blobs, so fall through to pin them and update
-        // the stats below.
+      if (!s.ok()) {
         for (const auto& blob_req : _blob_reqs) {
           BlobReadRequest* const req = blob_req.first;
           assert(req != nullptr);
           assert(req->status != nullptr);
           if (req->status->IsCorruption()) {
-            *req->status =
-                AppendBlobRefreshRetryFailure(*req->status, open_status);
+            *req->status = AppendBlobRefreshRetryFailure(*req->status, s);
           }
         }
-      } else {
-        autovector<std::pair<BlobReadRequest*, std::unique_ptr<BlobContents>>>
-            retry_blob_reqs;
-        autovector<Status> stale_statuses;
+        return;
+      }
+
+      autovector<std::pair<BlobReadRequest*, std::unique_ptr<BlobContents>>>
+          retry_blob_reqs;
+      autovector<Status> stale_statuses;
+      for (auto& blob_req : _blob_reqs) {
+        BlobReadRequest* const req = blob_req.first;
+        assert(req != nullptr);
+        assert(req->status != nullptr);
+        if (!req->status->IsCorruption()) {
+          continue;
+        }
+
+        stale_statuses.emplace_back(*req->status);
+        *req->status = Status::OK();
+        blob_req.second.reset();
+        retry_blob_reqs.emplace_back(req, std::unique_ptr<BlobContents>());
+      }
+
+      uint64_t refreshed_bytes_read = 0;
+      fresh_reader->MultiGetBlob(read_options, allocator, retry_blob_reqs,
+                                 &refreshed_bytes_read);
+      _bytes_read += refreshed_bytes_read;
+
+      bool install_fresh_reader = false;
+      for (size_t i = 0; i < retry_blob_reqs.size(); ++i) {
+        auto& retried_blob_req = retry_blob_reqs[i];
+        BlobReadRequest* const retried_req = retried_blob_req.first;
+        assert(retried_req != nullptr);
+        if (retried_req->status->ok()) {
+          install_fresh_reader = true;
+        } else {
+          *retried_req->status = AppendBlobRefreshRetryFailure(
+              stale_statuses[i], *retried_req->status);
+        }
+
         for (auto& blob_req : _blob_reqs) {
-          BlobReadRequest* const req = blob_req.first;
-          assert(req != nullptr);
-          assert(req->status != nullptr);
-          if (!req->status->IsCorruption()) {
+          if (blob_req.first != retried_req) {
             continue;
           }
 
-          stale_statuses.emplace_back(*req->status);
-          *req->status = Status::OK();
-          blob_req.second.reset();
-          retry_blob_reqs.emplace_back(req, std::unique_ptr<BlobContents>());
+          blob_req.second = std::move(retried_blob_req.second);
+          break;
         }
+      }
 
-        uint64_t refreshed_bytes_read = 0;
-        fresh_reader->MultiGetBlob(read_options, allocator, retry_blob_reqs,
-                                   &refreshed_bytes_read);
-        _bytes_read += refreshed_bytes_read;
-
-        bool install_fresh_reader = false;
-        for (size_t i = 0; i < retry_blob_reqs.size(); ++i) {
-          auto& retried_blob_req = retry_blob_reqs[i];
-          BlobReadRequest* const retried_req = retried_blob_req.first;
-          assert(retried_req != nullptr);
-          if (retried_req->status->ok()) {
-            install_fresh_reader = true;
-          } else {
-            *retried_req->status = AppendBlobRefreshRetryFailure(
-                stale_statuses[i], *retried_req->status);
-          }
-
-          for (auto& blob_req : _blob_reqs) {
-            if (blob_req.first != retried_req) {
-              continue;
-            }
-
-            blob_req.second = std::move(retried_blob_req.second);
-            break;
-          }
-        }
-
-        if (install_fresh_reader) {
-          CacheHandleGuard<BlobFileReader> ignored_reader;
-          blob_file_cache_
-              ->RefreshBlobFileReader(blob_file, &fresh_reader, &ignored_reader)
-              .PermitUncheckedError();
-        }
+      if (install_fresh_reader) {
+        CacheHandleGuard<BlobFileReader> ignored_reader;
+        blob_file_cache_
+            ->RefreshBlobFileReader(blob_file, &fresh_reader, &ignored_reader)
+            .PermitUncheckedError();
       }
     }
 

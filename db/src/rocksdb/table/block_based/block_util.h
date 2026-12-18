@@ -13,7 +13,6 @@
 #include "db/dbformat.h"
 #include "port/likely.h"
 #include "port/port.h"
-#include "rocksdb/rocksdb_namespace.h"
 #include "rocksdb/slice.h"
 #include "util/coding.h"
 #include "util/math.h"

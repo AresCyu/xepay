@@ -9,45 +9,28 @@
 
 #include "rocksdb/customizable.h"
 
-#include <cstddef>
-#include <cstdio>
+#include <cctype>
+#include <cinttypes>
 #include <cstring>
-#include <functional>
-#include <memory>
-#include <sstream>
 #include <unordered_map>
 #include <unordered_set>
-#include <vector>
 
 #include "db/db_test_util.h"
 #include "memory/jemalloc_nodump_allocator.h"
 #include "memory/memkind_kmem_allocator.h"
-#include "monitoring/statistics_impl.h"
+#include "options/options_helper.h"
 #include "options/options_parser.h"
 #include "port/stack_trace.h"
-#include "rocksdb/advanced_cache.h"
-#include "rocksdb/cache.h"
-#include "rocksdb/compaction_filter.h"
-#include "rocksdb/comparator.h"
 #include "rocksdb/convenience.h"
 #include "rocksdb/env_encryption.h"
 #include "rocksdb/file_checksum.h"
-#include "rocksdb/file_system.h"
 #include "rocksdb/filter_policy.h"
 #include "rocksdb/flush_block_policy.h"
-#include "rocksdb/listener.h"
 #include "rocksdb/memory_allocator.h"
-#include "rocksdb/memtablerep.h"
-#include "rocksdb/merge_operator.h"
-#include "rocksdb/options.h"
 #include "rocksdb/secondary_cache.h"
-#include "rocksdb/slice.h"
 #include "rocksdb/slice_transform.h"
 #include "rocksdb/sst_partitioner.h"
 #include "rocksdb/statistics.h"
-#include "rocksdb/system_clock.h"
-#include "rocksdb/table.h"
-#include "rocksdb/table_properties.h"
 #include "rocksdb/utilities/customizable_util.h"
 #include "rocksdb/utilities/object_registry.h"
 #include "rocksdb/utilities/options_type.h"
@@ -57,7 +40,9 @@
 #include "test_util/mock_time_env.h"
 #include "test_util/testharness.h"
 #include "test_util/testutil.h"
+#include "util/file_checksum_helper.h"
 #include "util/string_util.h"
+#include "utilities/compaction_filters/remove_emptyvalue_compactionfilter.h"
 #include "utilities/memory_allocators.h"
 #include "utilities/merge_operators/bytesxor.h"
 #include "utilities/merge_operators/sortlist.h"
@@ -74,9 +59,24 @@ DEFINE_bool(enable_print, false, "Print options generated to console.");
 
 namespace ROCKSDB_NAMESPACE {
 namespace {
+class StringLogger : public Logger {
+ public:
+  using Logger::Logv;
+  void Logv(const char* format, va_list ap) override {
+    char buffer[1000];
+    vsnprintf(buffer, sizeof(buffer), format, ap);
+    string_.append(buffer);
+  }
+  const std::string& str() const { return string_; }
+  void clear() { string_.clear(); }
+
+ private:
+  std::string string_;
+};
+
 class TestCustomizable : public Customizable {
  public:
-  explicit TestCustomizable(const std::string& name) : name_(name) {}
+  TestCustomizable(const std::string& name) : name_(name) {}
   // Method to allow CheckedCast to work for this class
   static const char* kClassName() { return "TestCustomizable"; }
 
@@ -216,6 +216,11 @@ class SimpleConfigurable : public Configurable {
 
  public:
   SimpleConfigurable() { RegisterOptions(&simple_, &simple_option_info); }
+
+  explicit SimpleConfigurable(
+      const std::unordered_map<std::string, OptionTypeInfo>* map) {
+    RegisterOptions(&simple_, map);
+  }
 };
 
 static void GetMapFromProperties(
@@ -515,7 +520,7 @@ TEST_F(CustomizableTest, IsInstanceOfTest) {
   ASSERT_EQ(tc->CheckedCast<TestCustomizable>(), tc.get());
   ASSERT_EQ(tc->CheckedCast<BCustomizable>(), nullptr);
 
-  tc = std::make_shared<BCustomizable>("B");
+  tc.reset(new BCustomizable("B"));
   ASSERT_TRUE(tc->IsInstanceOf("B"));
   ASSERT_TRUE(tc->IsInstanceOf("TestCustomizable"));
   ASSERT_FALSE(tc->IsInstanceOf("A"));
@@ -840,24 +845,24 @@ TEST_F(CustomizableTest, NewEmptySharedTest) {
   SimpleOptions* simple = base->GetOptions<SimpleOptions>();
   ASSERT_NE(simple, nullptr);
   ASSERT_EQ(simple->cs, nullptr);
-  simple->cs = std::make_shared<BCustomizable>("B");
+  simple->cs.reset(new BCustomizable("B"));
 
   ASSERT_OK(base->ConfigureFromString(config_options_, "shared={id=}"));
   ASSERT_NE(simple, nullptr);
   ASSERT_EQ(simple->cs, nullptr);
-  simple->cs = std::make_shared<BCustomizable>("B");
+  simple->cs.reset(new BCustomizable("B"));
 
   ASSERT_OK(base->ConfigureFromString(config_options_, "shared={id=nullptr}"));
   ASSERT_EQ(simple->cs, nullptr);
-  simple->cs = std::make_shared<BCustomizable>("B");
+  simple->cs.reset(new BCustomizable("B"));
 
   ASSERT_OK(base->ConfigureFromString(config_options_, "shared.id="));
   ASSERT_EQ(simple->cs, nullptr);
-  simple->cs = std::make_shared<BCustomizable>("B");
+  simple->cs.reset(new BCustomizable("B"));
 
   ASSERT_OK(base->ConfigureFromString(config_options_, "shared.id=nullptr"));
   ASSERT_EQ(simple->cs, nullptr);
-  simple->cs = std::make_shared<BCustomizable>("B");
+  simple->cs.reset(new BCustomizable("B"));
 
   ASSERT_OK(base->ConfigureFromString(config_options_, "shared=nullptr"));
   ASSERT_EQ(simple->cs, nullptr);

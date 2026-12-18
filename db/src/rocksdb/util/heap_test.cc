@@ -8,10 +8,8 @@
 #include <gtest/gtest.h>
 
 #include <climits>
-#include <cstdint>
 #include <queue>
 #include <random>
-#include <tuple>
 #include <utility>
 
 #include "port/stack_trace.h"

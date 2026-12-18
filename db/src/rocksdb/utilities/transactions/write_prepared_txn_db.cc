@@ -109,11 +109,6 @@ Status WritePreparedTxnDB::VerifyCFOptions(
         "memtable_factory->CanHandleDuplicatedKey() cannot be false with "
         "WritePrepared transactions");
   }
-  if (cf_options.inplace_update_support) {
-    return Status::NotSupported(
-        "inplace_update_support is not supported with WritePrepared or "
-        "WriteUnprepared transactions");
-  }
   return Status::OK();
 }
 
@@ -260,14 +255,6 @@ Status WritePreparedTxnDB::GetWithMetadata(const ReadOptions& options,
                              output_metadata);
 }
 
-Status WritePreparedTxnDB::GetEntityWithMetadata(
-    const ReadOptions& options, ColumnFamilyHandle* column_family,
-    const Slice& key, PinnableWideColumns* columns,
-    OutputMetadata* output_metadata) {
-  return DB::GetEntityWithMetadata(options, column_family, key, columns,
-                                   output_metadata);
-}
-
 void WritePreparedTxnDB::UpdateCFComparatorMap(
     const std::vector<ColumnFamilyHandle*>& handles) {
   auto cf_map = new std::map<uint32_t, const Comparator*>();
@@ -311,23 +298,6 @@ void WritePreparedTxnDB::MultiGetWithMetadata(
     MultiGetOutputMetadata* output_metadata, const bool sorted_input) {
   DB::MultiGetWithMetadata(options, num_keys, column_families, keys, values,
                            statuses, output_metadata, sorted_input);
-}
-
-void WritePreparedTxnDB::MultiGetEntityWithMetadata(
-    const ReadOptions& options, size_t num_keys,
-    ColumnFamilyHandle* const* column_families, const Slice* keys,
-    PinnableWideColumns* results, Status* statuses,
-    MultiGetOutputMetadata* output_metadata, bool sorted_input) {
-  DB::MultiGetEntityWithMetadata(options, num_keys, column_families, keys,
-                                 results, statuses, output_metadata,
-                                 sorted_input);
-}
-
-void WritePreparedTxnDB::MultiGetEntityWithMetadata(
-    const ReadOptions& options, size_t num_keys, const Slice* keys,
-    PinnableAttributeGroups* results, MultiGetOutputMetadata* output_metadata) {
-  DB::MultiGetEntityWithMetadata(options, num_keys, keys, results,
-                                 output_metadata);
 }
 
 // Struct to hold ownership of snapshot and read callback for iterator cleanup.
@@ -792,17 +762,6 @@ void WritePreparedTxnDB::AdvanceMaxEvictedSeq(const SequenceNumber& prev_max,
   };
 }
 
-void WritePreparedTxnDB::WaitForIngestionInstall() {
-  InstrumentedMutexLock l(db_impl_->mutex());
-  // DBImpl signals bg_cv_ after ingestion_state_counter_ becomes even.
-  while (db_impl_->ingestion_state_counter_.load(std::memory_order_acquire) %
-             2 !=
-         0) {
-    TEST_SYNC_POINT("WritePreparedTxnDB::WaitForIngestionInstall:Wait");
-    db_impl_->bg_cv_.Wait();
-  }
-}
-
 const Snapshot* WritePreparedTxnDB::GetSnapshot() {
   const bool kForWWConflictCheck = true;
   return GetSnapshotInternal(!kForWWConflictCheck);
@@ -810,15 +769,6 @@ const Snapshot* WritePreparedTxnDB::GetSnapshot() {
 
 SnapshotImpl* WritePreparedTxnDB::GetSnapshotInternal(
     bool for_ww_conflict_check) {
-  return GetSnapshotInternal(for_ww_conflict_check,
-                             /*read_only_status=*/nullptr,
-                             /*ignored_by_ingestion=*/false);
-}
-
-SnapshotImpl* WritePreparedTxnDB::GetSnapshotInternal(
-    bool for_ww_conflict_check, Status* read_only_status,
-    bool ignored_by_ingestion) {
-  assert(!ignored_by_ingestion || read_only_status != nullptr);
   // Note: for this optimization setting the last sequence number and obtaining
   // the smallest uncommitted seq should be done atomically. However to avoid
   // the mutex overhead, we call SmallestUnCommittedSeq BEFORE taking the
@@ -829,31 +779,13 @@ SnapshotImpl* WritePreparedTxnDB::GetSnapshotInternal(
   // this optimization works as long as min_uncommitted is less than or equal
   // than the smallest uncommitted seq when the snapshot was taken.
   auto min_uncommitted = WritePreparedTxnDB::SmallestUnCommittedSeq();
-  TEST_SYNC_POINT_CALLBACK(
-      "WritePreparedTxnDB::GetSnapshotInternal:AfterMinUncommitted",
-      read_only_status);
-  SnapshotImpl* snap_impl = db_impl_->GetSnapshotImpl(
-      for_ww_conflict_check, DBImpl::SnapshotLockMode::kTryWithoutDBMutex,
-      ignored_by_ingestion);
+  SnapshotImpl* snap_impl = db_impl_->GetSnapshotImpl(for_ww_conflict_check);
   TEST_SYNC_POINT("WritePreparedTxnDB::GetSnapshotInternal:first");
-  if (read_only_status != nullptr && snap_impl == nullptr) {
-    *read_only_status = Status::NotSupported(
-        "A snapshot is needed, but a memtable of this DB does not support "
-        "snapshots");
-    return nullptr;
-  }
   assert(snap_impl);
   SequenceNumber snap_seq = snap_impl->GetSequenceNumber();
   // Note: Check against future_max_evicted_seq_ (in contrast with
   // max_evicted_seq_) in case there is a concurrent AdvanceMaxEvictedSeq.
   if (UNLIKELY(snap_seq != 0 && snap_seq <= future_max_evicted_seq_)) {
-    if (read_only_status != nullptr) {
-      // The retry loop below writes to the DB, so a read-only caller gets
-      // TryAgain instead.
-      ReleaseSnapshot(snap_impl);
-      *read_only_status = Status::TryAgain();
-      return nullptr;
-    }
     // There is a very rare case in which the commit entry evicts another commit
     // entry that is not published yet thus advancing max evicted seq beyond the
     // last published seq. This case is not likely in real-world setup so we
@@ -870,9 +802,7 @@ SnapshotImpl* WritePreparedTxnDB::GetSnapshotInternal(
       // Wait for last visible seq to catch up with max, and also go beyond it
       // by one.
       AdvanceSeqByOne();
-      snap_impl = db_impl_->GetSnapshotImpl(
-          for_ww_conflict_check, DBImpl::SnapshotLockMode::kTryWithoutDBMutex,
-          /*ignored_by_ingestion=*/false);
+      snap_impl = db_impl_->GetSnapshotImpl(for_ww_conflict_check);
       assert(snap_impl);
       retry++;
     }
@@ -923,19 +853,9 @@ void WritePreparedTxnDB::AdvanceSeqByOne() {
 const std::vector<SequenceNumber> WritePreparedTxnDB::GetSnapshotListFromDB(
     SequenceNumber max) {
   ROCKS_LOG_DETAILS(info_log_, "GetSnapshotListFromDB with max %" PRIu64, max);
-  // Hold the DB mutex to serialize with timestamped snapshot creation. Regular
-  // snapshots can still be created concurrently, but future_max_evicted_seq_
-  // keeps their visibility checks complete if this scan misses them.
   InstrumentedMutexLock dblock(db_impl_->mutex());
   db_impl_->mutex()->AssertHeld();
-  std::vector<SequenceNumber> snapshots;
-  uint64_t snapshot_release_count = 0;
-  const SequenceNumber oldest_snapshot = db_impl_->LoadSnapshots(
-      &snapshots, nullptr, max, &snapshot_release_count);
-  db_impl_->UpdateOldestSnapshotAndScheduleWork(oldest_snapshot,
-                                                snapshot_release_count,
-                                                /*installed_cfd=*/nullptr);
-  return snapshots;
+  return db_impl_->snapshots().GetAll(nullptr, max);
 }
 
 void WritePreparedTxnDB::ReleaseSnapshotInternal(

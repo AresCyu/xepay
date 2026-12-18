@@ -5,16 +5,7 @@
 
 #pragma once
 
-#include <cstddef>
-#include <cstdint>
-#include <memory>
-#include <string>
-
-#include "rocksdb/env.h"
 #include "rocksdb/env_encryption.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
-#include "rocksdb/status.h"
 
 namespace ROCKSDB_NAMESPACE {
 // CTRCipherStream implements BlockAccessCipherStream using an

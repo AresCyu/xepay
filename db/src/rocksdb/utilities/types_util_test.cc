@@ -6,16 +6,10 @@
 
 #include "rocksdb/utilities/types_util.h"
 
-#include <gtest/gtest.h>
-
-#include <initializer_list>
-#include <optional>
-
 #include "db/dbformat.h"
 #include "port/stack_trace.h"
 #include "rocksdb/types.h"
 #include "test_util/testharness.h"
-#include "util/coding.h"
 
 namespace ROCKSDB_NAMESPACE {
 namespace {
@@ -138,13 +132,6 @@ TEST(EncodeEntryTest, RoundTrip) {
     ASSERT_EQ(parsed.sequence, entry.sequence);
     ASSERT_EQ(parsed.type, entry.type);
   }
-}
-
-TEST(EncodeEntryTest, Buffer) {
-  const ParsedEntryInfo entry{"foo", Slice(), 42, kEntryPut};
-  std::string buffer(GetEncodedEntrySize(entry), '\0');
-  ASSERT_OK(EncodeEntry(entry, buffer.data()));
-  ASSERT_EQ(buffer, IKey("foo", 42, kTypeValue, std::nullopt));
 }
 
 TEST(EncodeEntryTest, InvalidEntry) {

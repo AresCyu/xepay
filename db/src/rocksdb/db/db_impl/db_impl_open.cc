@@ -6,9 +6,7 @@
 // Copyright (c) 2011 The LevelDB Authors. All rights reserved.
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file. See the AUTHORS file for names of contributors.
-#include <algorithm>
 #include <cinttypes>
-#include <memory>
 
 #include "db/blob/blob_file_partition_manager.h"
 #include "db/builder.h"
@@ -76,8 +74,8 @@ DBOptions SanitizeOptions(const std::string& dbname, const DBOptions& src,
   }
 
   if (!result.write_buffer_manager) {
-    result.write_buffer_manager =
-        std::make_shared<WriteBufferManager>(result.db_write_buffer_size);
+    result.write_buffer_manager.reset(
+        new WriteBufferManager(result.db_write_buffer_size));
   }
   auto bg_job_limits = DBImpl::GetBGJobLimits(
       result.max_background_flushes, result.max_background_compactions,
@@ -120,7 +118,7 @@ DBOptions SanitizeOptions(const std::string& dbname, const DBOptions& src,
     // - kPointInTimeRecovery and kAbsoluteConsistency are incompatible with
     //   recycle log file feature temporarily due to a bug found introducing a
     //   hole in the recovered data
-    //   (https://github.com/meta/rocksdb/pull/7252#issuecomment-673766236).
+    //   (https://github.com/facebook/rocksdb/pull/7252#issuecomment-673766236).
     //   Besides this bug, we believe the features are fundamentally compatible.
     result.recycle_log_file_num = 0;
   }
@@ -167,10 +165,28 @@ DBOptions SanitizeOptions(const std::string& dbname, const DBOptions& src,
   }
 
   ImmutableDBOptions immutable_db_options(result);
-  if (!read_only && !immutable_db_options.IsWalDirSameAsDBPath()) {
-    DeleteScheduler::CleanupWALDirectory(result.env,
-                                         immutable_db_options.GetWalDir())
-        .PermitUncheckedError();
+  if (!immutable_db_options.IsWalDirSameAsDBPath()) {
+    // Either the WAL dir and db_paths[0]/db_name are not the same, or we
+    // cannot tell for sure. In either case, assume they're different and
+    // explicitly cleanup the trash log files (bypass DeleteScheduler)
+    // Do this first so even if we end up calling
+    // DeleteScheduler::CleanupDirectory on the same dir later, it will be
+    // safe
+    std::vector<std::string> filenames;
+    IOOptions io_opts;
+    io_opts.do_not_recurse = true;
+    auto wal_dir = immutable_db_options.GetWalDir();
+    Status s = immutable_db_options.fs->GetChildren(
+        wal_dir, io_opts, &filenames, /*IODebugContext*=*/nullptr);
+    s.PermitUncheckedError();  //**TODO: What to do on error?
+    for (std::string& filename : filenames) {
+      if (filename.find(".log.trash", filename.length() -
+                                          std::string(".log.trash").length()) !=
+          std::string::npos) {
+        std::string trash_file = wal_dir + "/" + filename;
+        result.env->DeleteFile(trash_file).PermitUncheckedError();
+      }
+    }
   }
 
   // Create a default SstFileManager for purposes of tracking compaction size
@@ -222,23 +238,14 @@ Status DBImpl::ValidateOptions(
       }
     }
   }
-  if (db_options.best_efforts_blob_db_repair &&
-      std::none_of(column_families.begin(), column_families.end(),
-                   [](const ColumnFamilyDescriptor& cf) {
-                     return cf.options.enable_blob_files;
-                   })) {
-    return Status::InvalidArgument(
-        "best_efforts_blob_db_repair requires enable_blob_files on at least "
-        "one column family");
-  }
   s = ValidateOptions(db_options);
   return s;
 }
 
 Status DBImpl::ValidateOptions(const DBOptions& db_options) {
-  if (db_options.read_io_executor_threads < 0) {
+  if (db_options.read_io_executor_threads <= 0) {
     return Status::InvalidArgument(
-        "read_io_executor_threads must not be negative");
+        "read_io_executor_threads must be greater than zero");
   }
 
   if (db_options.db_paths.size() > 4) {
@@ -293,11 +300,6 @@ Status DBImpl::ValidateOptions(const DBOptions& db_options) {
         "atomic_flush is incompatible with enable_pipelined_write");
   }
 
-  if (db_options.two_write_queues && db_options.enable_pipelined_write) {
-    return Status::InvalidArgument(
-        "two_write_queues is incompatible with enable_pipelined_write");
-  }
-
   if (db_options.use_direct_io_for_flush_and_compaction &&
       0 == db_options.writable_file_max_buffer_size) {
     return Status::InvalidArgument(
@@ -339,12 +341,9 @@ Status DBImpl::NewDB(std::vector<std::string>* new_filenames) {
 
   ROCKS_LOG_INFO(immutable_db_options_.info_log, "Creating manifest 1 \n");
   const std::string manifest = DescriptorFileName(dbname_, 1);
-  IOOptions manifest_io_opts;
-  manifest_io_opts.type = IOType::kManifest;
   {
-    if (fs_->FileExists(manifest, manifest_io_opts, nullptr).ok()) {
-      fs_->DeleteFile(manifest, manifest_io_opts, nullptr)
-          .PermitUncheckedError();
+    if (fs_->FileExists(manifest, IOOptions(), nullptr).ok()) {
+      fs_->DeleteFile(manifest, IOOptions(), nullptr).PermitUncheckedError();
     }
     std::unique_ptr<FSWritableFile> file;
     FileOptions file_options = fs_->OptimizeForManifestWrite(file_options_);
@@ -354,7 +353,6 @@ Status DBImpl::NewDB(std::vector<std::string>* new_filenames) {
       file_options.temperature =
           immutable_db_options_.metadata_write_temperature;
     }
-    file_options.io_options.type = IOType::kManifest;
     s = NewWritableFile(fs_.get(), manifest, &file, file_options);
     if (!s.ok()) {
       return s;
@@ -387,7 +385,7 @@ Status DBImpl::NewDB(std::vector<std::string>* new_filenames) {
           manifest.substr(manifest.find_last_of("/\\") + 1));
     }
   } else {
-    fs_->DeleteFile(manifest, manifest_io_opts, nullptr).PermitUncheckedError();
+    fs_->DeleteFile(manifest, IOOptions(), nullptr).PermitUncheckedError();
   }
   return s;
 }
@@ -472,7 +470,7 @@ Status DBImpl::Recover(
     // MANIFEST indicates the recovery to recover existing db. If no MANIFEST
     // can be found, a new db will be created.
     std::string manifest_path;
-    if (!immutable_db_options_.UsesBestEffortsRecoveryPath()) {
+    if (!immutable_db_options_.best_efforts_recovery) {
       s = env_->FileExists(current_fname);
     } else {
       s = Status::NotFound();
@@ -529,10 +527,6 @@ Status DBImpl::Recover(
           immutable_db_options_.use_direct_io_for_compaction_reads;
       const std::string& fname =
           manifest_path.empty() ? current_fname : manifest_path;
-      // This probe opens CURRENT, or under best-efforts recovery the MANIFEST
-      // in manifest_path; tag the open with the type of the file it opens.
-      customized_fs.io_options.type =
-          manifest_path.empty() ? IOType::kMetadata : IOType::kManifest;
       s = fs_->NewRandomAccessFile(fname, customized_fs, &idfile, nullptr);
       if (!s.ok()) {
         std::string error_str = s.ToString();
@@ -548,7 +542,7 @@ Status DBImpl::Recover(
         }
       }
     }
-  } else if (immutable_db_options_.UsesBestEffortsRecoveryPath()) {
+  } else if (immutable_db_options_.best_efforts_recovery) {
     assert(files_in_dbname.empty());
     IOOptions io_opts;
     io_opts.do_not_recurse = true;
@@ -565,7 +559,7 @@ Status DBImpl::Recover(
   assert(is_new_db || db_id_.empty());
   Status s;
   bool missing_table_file = false;
-  if (!immutable_db_options_.UsesBestEffortsRecoveryPath()) {
+  if (!immutable_db_options_.best_efforts_recovery) {
     // Status of reading the descriptor file
     Status desc_status;
     s = versions_->Recover(column_families, read_only, &db_id_,
@@ -685,9 +679,19 @@ Status DBImpl::Recover(
             edit.SetColumnFamily(cfd->GetID());
             for (const FileMetaData* f : level_files) {
               edit.DeleteFile(from_level, f->fd.GetNumber());
-              // Keeps f->temperature, which can be different from
-              // `last_level_temperature`
-              edit.AddExistingFile(to_level, *f, kProvenanceMovedBetweenLevels);
+              edit.AddFile(to_level, f->fd.GetNumber(), f->fd.GetPathId(),
+                           f->fd.GetFileSize(), f->smallest, f->largest,
+                           f->fd.smallest_seqno, f->fd.largest_seqno,
+                           f->marked_for_compaction,
+                           f->temperature,  // this can be different from
+                           // `last_level_temperature`
+                           f->oldest_blob_file_number, f->oldest_ancestor_time,
+                           f->file_creation_time, f->epoch_number,
+                           f->file_checksum, f->file_checksum_func_name,
+                           f->unique_id, f->compensated_range_deletion_size,
+                           f->tail_size, f->user_defined_timestamps_persisted,
+                           f->min_timestamp, f->max_timestamp,
+                           f->file_open_metadata);
               ROCKS_LOG_WARN(immutable_db_options_.info_log,
                              "[%s] Moving #%" PRIu64
                              " from from_level-%d to from_level-%d %" PRIu64
@@ -712,7 +716,7 @@ Status DBImpl::Recover(
     // disabled there (see optimize_manifest_for_recovery doc).
     const bool optimize_manifest_for_recovery =
         mutable_db_options_.optimize_manifest_for_recovery &&
-        !immutable_db_options_.UsesBestEffortsRecoveryPath();
+        !immutable_db_options_.best_efforts_recovery;
     if (!optimize_manifest_for_recovery || edit.HasDbId()) {
       recovery_ctx->UpdateVersionEdits(
           versions_->GetColumnFamilySet()->GetDefault(), edit);
@@ -793,7 +797,7 @@ Status DBImpl::Recover(
     // attention to it in case we are recovering a database
     // produced by an older version of rocksdb.
     auto wal_dir = immutable_db_options_.GetWalDir();
-    if (!immutable_db_options_.UsesBestEffortsRecoveryPath()) {
+    if (!immutable_db_options_.best_efforts_recovery) {
       IOOptions io_opts;
       io_opts.do_not_recurse = true;
       s = immutable_db_options_.fs->GetChildren(
@@ -822,13 +826,12 @@ Status DBImpl::Recover(
     }
 
     if (immutable_db_options_.track_and_verify_wals && !is_new_db &&
-        !immutable_db_options_.UsesBestEffortsRecoveryPath() &&
-        wal_files.empty()) {
+        !immutable_db_options_.best_efforts_recovery && wal_files.empty()) {
       return Status::Corruption("Opening an existing DB with no WAL files");
     }
 
     if (immutable_db_options_.track_and_verify_wals_in_manifest) {
-      if (!immutable_db_options_.UsesBestEffortsRecoveryPath()) {
+      if (!immutable_db_options_.best_efforts_recovery) {
         // Verify WALs in MANIFEST.
         s = versions_->GetWalSet().CheckWals(env_, wal_files);
       }  // else since best effort recovery does not recover from WALs, no need
@@ -916,7 +919,7 @@ Status DBImpl::Recover(
       const std::string normalized_dbname = NormalizePath(dbname_);
       const std::string normalized_wal_dir =
           NormalizePath(immutable_db_options_.GetWalDir());
-      if (immutable_db_options_.UsesBestEffortsRecoveryPath()) {
+      if (immutable_db_options_.best_efforts_recovery) {
         filenames = std::move(files_in_dbname);
       } else if (normalized_dbname == normalized_wal_dir) {
         filenames = std::move(files_in_wal_dir);
@@ -1162,7 +1165,6 @@ bool DBImpl::InvokeWalFilterIfNeededOnWalRecord(uint64_t wal_number,
       }
       break;
     }
-    case WalFilter::WalProcessingOption::kWalProcessingOptionMax:
     default: {
       // logical error which should not happen. If RocksDB throws, we would
       // just do `throw std::logic_error`.
@@ -1172,8 +1174,7 @@ bool DBImpl::InvokeWalFilterIfNeededOnWalRecord(uint64_t wal_number,
           wal_filter.Name());
       MaybeIgnoreError(&status);
       if (!status.ok()) {
-        // Skip current record and stop replay. The error fails the recovery.
-        process_current_record = false;
+        // Ignore the error with current record processing.
         stop_replay = true;
       }
       break;
@@ -1397,17 +1398,18 @@ Status DBImpl::ProcessLogFile(
       wal_number, is_retry, fname, *stop_replay_for_corruption, min_wal_number,
       predecessor_wal_info, &old_log_record, &status, &reporter, reader);
 
+  // FIXME(hx235): Consolidate `!init_status.ok()` and `reader == nullptr` cases
   if (!init_status.ok()) {
-    assert(reader == nullptr);
-    // `reader` was not created so nothing could have updated `status`
     assert(status.ok());
     status.PermitUncheckedError();
-    // With `paranoid_checks == false`, a WAL that cannot be opened is skipped
-    // and recovery continues with the next WAL
-    MaybeIgnoreError(&init_status);
     return init_status;
+  } else if (reader == nullptr) {
+    // TODO(hx235): remove this case since it's confusing
+    assert(status.ok());
+    // Fail initializing log reader for one log file with an ok status.
+    // Try next one.
+    return status;
   }
-  assert(reader != nullptr);
 
   TEST_SYNC_POINT_CALLBACK("DBImpl::RecoverLogFiles:BeforeReadWal",
                            /*cb_arg=*/nullptr);
@@ -1497,6 +1499,7 @@ Status DBImpl::InitializeLogReader(
     status = fs_->NewSequentialFile(
         fname, fs_->OptimizeForLogRead(file_options_), &file, nullptr);
     if (!status.ok()) {
+      MaybeIgnoreError(&status);
       return status;
     }
     file_reader.reset(new SequentialFileReader(
@@ -1592,10 +1595,11 @@ Status DBImpl::ProcessLogRecord(
                                           *batch_to_use)) {
     assert(process_status.ok());
     return process_status;
+  } else {
+    // FIXME(hx235): Handle the potential non-okay `status` when
+    // `InvokeWalFilterIfNeededOnWalRecord()` returns true
+    status->PermitUncheckedError();
   }
-  // The read loop stops on a non-OK `status`, and the WAL filter returns true
-  // only with an OK `status`.
-  assert(status->ok());
 
   assert(process_status.ok());
   process_status = InsertLogRecordToMemtable(
@@ -1604,6 +1608,8 @@ Status DBImpl::ProcessLogRecord(
   // We are treating this as a failure while reading since we read valid
   // blocks that do not form coherent data
   if (!process_status.ok()) {
+    // FIXME(hx235): `reporter->Corruption()` will override the non-ok status
+    // set in `InvokeWalFilterIfNeededOnWalRecord` through passing `*status`
     reporter->Corruption(record.size(), process_status);
     process_status = Status::OK();
     return process_status;
@@ -1974,7 +1980,7 @@ Status DBImpl::MaybeFlushFinalMemtableOrRestoreActiveLogFiles(
 
       const bool optimize_manifest_for_recovery =
           mutable_db_options_.optimize_manifest_for_recovery &&
-          !immutable_db_options_.UsesBestEffortsRecoveryPath();
+          !immutable_db_options_.best_efforts_recovery;
       for (auto* cfd : *versions_->GetColumnFamilySet()) {
         auto iter = version_edits->find(cfd->GetID());
         assert(iter != version_edits->end());
@@ -2180,10 +2186,6 @@ Status DBImpl::WriteLevel0TableForRecovery(int job_id, ColumnFamilyData* cfd,
         .PermitUncheckedError();  // ignore error
     const uint64_t current_time = static_cast<uint64_t>(_current_time);
     meta.oldest_ancestor_time = current_time;
-    meta.file_creation_time = current_time;
-    meta.db_ownership_start_time = current_time;
-    meta.data_file_provenance =
-        DataFileProvenanceForOrigin(DataFileProvenance::Origin::kFlush);
     meta.epoch_number = cfd->NewEpochNumber();
     {
       auto write_hint = cfd->current()->storage_info()->CalculateSSTWriteHint(
@@ -2192,9 +2194,8 @@ Status DBImpl::WriteLevel0TableForRecovery(int job_id, ColumnFamilyData* cfd,
       mutex_.Unlock();
 
       SequenceNumber earliest_write_conflict_snapshot;
-      std::vector<SequenceNumber> snapshot_seqs;
-      LoadSnapshots(&snapshot_seqs, &earliest_write_conflict_snapshot,
-                    kMaxSequenceNumber, /*snapshot_release_count=*/nullptr);
+      std::vector<SequenceNumber> snapshot_seqs =
+          snapshots_.GetAll(&earliest_write_conflict_snapshot);
       SequenceNumber earliest_snapshot =
           (snapshot_seqs.empty() ? kMaxSequenceNumber : snapshot_seqs.at(0));
       auto snapshot_checker = snapshot_checker_.get();
@@ -2227,9 +2228,9 @@ Status DBImpl::WriteLevel0TableForRecovery(int job_id, ColumnFamilyData* cfd,
           mutable_cf_options_copy.compression_opts, cfd->GetID(),
           cfd->GetName(), 0 /* level */, current_time /* newest_key_time */,
           false /* is_bottommost */, TableFileCreationReason::kRecovery,
-          0 /* oldest_key_time */, db_id_, db_session_id_,
-          0 /* target_file_size */, meta.fd.GetNumber(), kMaxSequenceNumber,
-          dbname_ /* db_name */);
+          0 /* oldest_key_time */, 0 /* file_creation_time */, db_id_,
+          db_session_id_, 0 /* target_file_size */, meta.fd.GetNumber(),
+          kMaxSequenceNumber, dbname_ /* db_name */);
       Version* version = cfd->current();
       version->Ref();
       TableProperties temp_table_proerties;
@@ -2272,9 +2273,13 @@ Status DBImpl::WriteLevel0TableForRecovery(int job_id, ColumnFamilyData* cfd,
           s = Status::Corruption(msg);
         }
       }
+      // Only verify on table with format collects table properties
       const auto& mutable_cf_options = cfd->GetLatestMutableCFOptions();
       if (s.ok() &&
-          mutable_cf_options.table_factory->IsRecordCountSupported() &&
+          (mutable_cf_options.table_factory->IsInstanceOf(
+               TableFactory::kBlockBasedTableName()) ||
+           mutable_cf_options.table_factory->IsInstanceOf(
+               TableFactory::kPlainTableName())) &&
           flush_stats.num_output_records != temp_table_proerties.num_entries) {
         std::string msg =
             "Number of keys in flush output SST files does not match "
@@ -2310,7 +2315,15 @@ Status DBImpl::WriteLevel0TableForRecovery(int job_id, ColumnFamilyData* cfd,
   }
 
   if (s.ok() && has_output) {
-    edit->AddFile(level, meta);
+    edit->AddFile(level, meta.fd.GetNumber(), meta.fd.GetPathId(),
+                  meta.fd.GetFileSize(), meta.smallest, meta.largest,
+                  meta.fd.smallest_seqno, meta.fd.largest_seqno,
+                  meta.marked_for_compaction, meta.temperature,
+                  meta.oldest_blob_file_number, meta.oldest_ancestor_time,
+                  meta.file_creation_time, meta.epoch_number,
+                  meta.file_checksum, meta.file_checksum_func_name,
+                  meta.unique_id, meta.compensated_range_deletion_size,
+                  meta.tail_size, meta.user_defined_timestamps_persisted);
 
     for (const auto& blob : blob_file_additions) {
       edit->AddBlobFile(blob);
@@ -2320,7 +2333,7 @@ Status DBImpl::WriteLevel0TableForRecovery(int job_id, ColumnFamilyData* cfd,
     // a flush happens.
     if (logical_strip_timestamp) {
       Slice mem_newest_udt = mem->GetNewestUDT();
-      const std::string& full_history_ts_low = cfd->GetFullHistoryTsLow();
+      std::string full_history_ts_low = cfd->GetFullHistoryTsLow();
       if (full_history_ts_low.empty() ||
           ucmp->CompareTimestamp(mem_newest_udt, full_history_ts_low) >= 0) {
         std::string new_full_history_ts_low;
@@ -2683,17 +2696,7 @@ Status DBImpl::Open(const DBOptions& db_options, const std::string& dbname,
   const WriteOptions write_options(Env::IOActivity::kDBOpen);
   const ReadOptions read_options(Env::IOActivity::kDBOpen);
 
-  Status s;
-  for (const ColumnFamilyDescriptor& cf : column_families) {
-    s = ValidateCompactionFilterOptions(cf.options);
-    if (!s.ok()) {
-      return s;
-    }
-    if (seq_per_batch && DeclaresMergeBeforeFilter(cf.options)) {
-      return MergeBeforeFilterTransactionError();
-    }
-  }
-  s = ValidateOptionsByTable(db_options, column_families);
+  Status s = ValidateOptionsByTable(db_options, column_families);
   if (!s.ok()) {
     return s;
   }
@@ -2701,11 +2704,6 @@ Status DBImpl::Open(const DBOptions& db_options, const std::string& dbname,
   s = ValidateOptions(db_options, column_families);
   if (!s.ok()) {
     return s;
-  }
-  if (seq_per_batch && db_options.enable_pipelined_write) {
-    return Status::NotSupported(
-        "enable_pipelined_write is incompatible with seq_per_batch "
-        "(WritePrepared and WriteUnprepared transactions)");
   }
 
   *dbptr = nullptr;
@@ -2767,10 +2765,7 @@ Status DBImpl::Open(const DBOptions& db_options, const std::string& dbname,
 
   impl->wal_in_db_path_ = impl->immutable_db_options_.IsWalDirSameAsDBPath();
   RecoveryContext recovery_ctx;
-  DeferredInstrumentedMutexLock options_lock(
-      &impl->options_mutex_,
-      impl->stats_ != nullptr &&
-          impl->immutable_db_options_.info_log != nullptr);
+  impl->options_mutex_.Lock();
   impl->mutex_.Lock();
 
   // Handles create_if_missing, error_if_exists
@@ -2802,7 +2797,6 @@ Status DBImpl::Open(const DBOptions& db_options, const std::string& dbname,
     if (s.ok()) {
       InstrumentedMutexLock wl(&impl->wal_write_mutex_);
       impl->cur_wal_number_ = new_log_number;
-      impl->versions_->SetCurrentWalNumber(new_log_number);
       assert(new_log != nullptr);
       assert(impl->logs_.empty());
       impl->logs_.emplace_back(new_log_number, new_log);
@@ -2818,10 +2812,7 @@ Status DBImpl::Open(const DBOptions& db_options, const std::string& dbname,
       // In non-WritePrepared case also the new log after recovery could be
       // empty, and thus missing the consecutive seq hint to distinguish
       // middle-log corruption to corrupted-log-remained-after-recovery. This
-      // case also will be addressed by a dummy write. GetUpdatesSince() also
-      // relies on this write: it gives the new WAL a real start sequence, so
-      // WalManager::RetainProbableWalFiles() can skip the WALs that recovery
-      // did not replay.
+      // case also will be addressed by a dummy write.
       if (recovered_seq != kMaxSequenceNumber) {
         WriteBatch empty_batch;
         WriteBatchInternal::SetSequence(&empty_batch, recovered_seq);
@@ -2833,8 +2824,7 @@ Status DBImpl::Open(const DBOptions& db_options, const std::string& dbname,
         assert(log_writer->get_log_number() == wal_file_number_size.number);
         impl->mutex_.AssertHeld();
         s = impl->WriteToWAL(empty_batch, write_options, log_writer, &wal_used,
-                             &log_size, wal_file_number_size, recovered_seq,
-                             /*seq_inc=*/0);
+                             &log_size, wal_file_number_size, recovered_seq);
         if (s.ok()) {
           // Need to fsync, otherwise it might get lost after a power reset.
           s = impl->FlushWAL(write_options, false);
@@ -3077,7 +3067,7 @@ Status DBImpl::Open(const DBOptions& db_options, const std::string& dbname,
   if (s.ok()) {
     s = impl->RegisterRecordSeqnoTimeWorker();
   }
-  options_lock.Unlock();
+  impl->options_mutex_.Unlock();
   if (cleanup_obsolete_options_files) {
     Status obsolete_options_status =
         impl->DeleteObsoleteOptionsFiles(/*schedule_only=*/s.ok());

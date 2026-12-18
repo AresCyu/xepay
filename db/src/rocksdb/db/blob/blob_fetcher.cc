@@ -5,15 +5,10 @@
 
 #include "db/blob/blob_fetcher.h"
 
-#include <cassert>
-#include <vector>
-
 #include "db/blob/blob_file_partition_manager.h"
 #include "db/blob/blob_index.h"
 #include "db/blob/same_file_blob_reader.h"
 #include "db/version_set.h"
-#include "file/file_prefetch_buffer.h"
-#include "port/likely.h"
 
 namespace ROCKSDB_NAMESPACE {
 
@@ -29,18 +24,6 @@ Status BlobFetcher::FetchBlob(const Slice& user_key,
                        bytes_read);
   }
   return status;
-}
-
-VersionBlobFetcherBase::VersionBlobFetcherBase(const Version* version,
-                                               BlobFileCache* blob_file_cache,
-                                               bool allow_write_path_fallback)
-    : version_(version),
-      blob_file_cache_(blob_file_cache),
-      allow_write_path_fallback_(allow_write_path_fallback) {
-  if (version_ != nullptr &&
-      UNLIKELY(!version_->storage_info()->GetDroppedBlobFiles().empty())) {
-    storage_with_dropped_blob_files_ = version_->storage_info();
-  }
 }
 
 Status VersionBlobFetcherBase::FetchBlob(const Slice& user_key,

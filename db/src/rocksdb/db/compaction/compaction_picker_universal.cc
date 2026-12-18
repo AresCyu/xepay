@@ -9,40 +9,20 @@
 
 #include "db/compaction/compaction_picker_universal.h"
 
-#include <algorithm>
-#include <cassert>
-#include <cinttypes>
-#include <climits>
 #include <cstdint>
-#include <cstdio>
 #include <limits>
-#include <map>
-#include <optional>
 #include <queue>
-#include <set>
 #include <string>
 #include <utility>
-#include <vector>
 
 #include "db/column_family.h"
-#include "db/compaction/compaction.h"
-#include "db/snapshot_checker.h"
-#include "db/version_edit.h"
-#include "db/version_set.h"
 #include "file/filename.h"
 #include "logging/log_buffer.h"
 #include "logging/logging.h"
 #include "monitoring/statistics_impl.h"
-#include "options/db_options.h"
-#include "port/port.h"
-#include "rocksdb/advanced_options.h"
-#include "rocksdb/comparator.h"
-#include "rocksdb/listener.h"
-#include "rocksdb/options.h"
-#include "rocksdb/statistics.h"
-#include "rocksdb/universal_compaction.h"
 #include "test_util/sync_point.h"
-#include "util/autovector.h"
+#include "util/random.h"
+#include "util/string_util.h"
 
 namespace ROCKSDB_NAMESPACE {
 namespace {
@@ -473,9 +453,9 @@ class UniversalCompactionBuilder {
 
   const ImmutableOptions& ioptions_;
   const InternalKeyComparator* icmp_;
-  double score_ = 0;
+  double score_;
   std::vector<SortedRun> sorted_runs_;
-  uint64_t max_run_size_ = 0;
+  uint64_t max_run_size_;
   const std::string& cf_name_;
   const MutableCFOptions& mutable_cf_options_;
   const MutableDBOptions& mutable_db_options_;
@@ -487,7 +467,7 @@ class UniversalCompactionBuilder {
   // And this information is only passed to `Compaction` picked by deletion
   // triggered compaction for possible optimizations.
   std::optional<SequenceNumber> earliest_snapshot_;
-  const SnapshotChecker* snapshot_checker_ = nullptr;
+  const SnapshotChecker* snapshot_checker_;
   // Mapping from file id to its index in the sorted run for the files that are
   // marked for compaction. This is only populated when snapshot info is
   // populated.
@@ -815,7 +795,7 @@ Compaction* UniversalCompactionBuilder::PickCompaction() {
     return nullptr;
   }
 
-  VersionStorageInfo::LevelSummaryStorage tmp{};
+  VersionStorageInfo::LevelSummaryStorage tmp;
   ROCKS_LOG_BUFFER_MAX_SZ(
       log_buffer_, 3072,
       "[%s] Universal: sorted runs: %" ROCKSDB_PRIszt " files: %s\n",
@@ -965,16 +945,14 @@ Compaction* UniversalCompactionBuilder::PickCompactionToReduceSortedRuns(
       if (sr->being_compacted) {
         ROCKS_LOG_BUFFER(log_buffer_,
                          "[%s] Universal: %s"
-                         "[%" ROCKSDB_PRIszt
-                         "] being compacted, skipping for compaction to "
+                         "[%d] being compacted, skipping for compaction to "
                          "reduce sorted runs",
                          cf_name_.c_str(), file_num_buf, loop);
       } else if (sr->level_has_marked_standalone_rangedel) {
         ROCKS_LOG_BUFFER(
             log_buffer_,
             "[%s] Universal: %s"
-            "[%" ROCKSDB_PRIszt
-            "] has standalone range tombstone files marked for "
+            "[%d] has standalone range tombstone files marked for "
             "compaction, skipping for compaction to reduce sorted runs",
             cf_name_.c_str(), file_num_buf, loop);
       }
@@ -990,7 +968,7 @@ Compaction* UniversalCompactionBuilder::PickCompactionToReduceSortedRuns(
       sr->Dump(file_num_buf, sizeof(file_num_buf), true);
       ROCKS_LOG_BUFFER(log_buffer_,
                        "[%s] Universal: Possible candidate for compaction to "
-                       "reduce sorted runs %s[%" ROCKSDB_PRIszt "].",
+                       "reduce sorted runs %s[%d].",
                        cf_name_.c_str(), file_num_buf, loop);
     }
 

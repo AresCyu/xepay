@@ -5,47 +5,24 @@
 //
 #pragma once
 
-#include <atomic>
-#include <cassert>
-#include <cstddef>
-#include <cstdint>
 #include <deque>
 #include <limits>
 #include <list>
-#include <memory>
 #include <set>
 #include <string>
-#include <unordered_set>
 #include <vector>
 
-#include "db/dbformat.h"
 #include "db/logs_with_prep_tracker.h"
-#include "db/lookup_key.h"
 #include "db/memtable.h"
-#include "db/merge_context.h"
 #include "db/range_del_aggregator.h"
-#include "db/read_callback.h"
-#include "db/seqno_to_time_mapping.h"
-#include "db/version_edit.h"
 #include "file/filename.h"
 #include "logging/log_buffer.h"
-#include "memory/arena.h"
 #include "monitoring/instrumented_mutex.h"
-#include "rocksdb/comparator.h"
 #include "rocksdb/db.h"
-#include "rocksdb/file_system.h"
 #include "rocksdb/iterator.h"
 #include "rocksdb/options.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
-#include "rocksdb/slice_transform.h"
-#include "rocksdb/status.h"
 #include "rocksdb/types.h"
-#include "rocksdb/wide_columns.h"
-#include "table/get_context.h"
-#include "table/internal_iterator.h"
 #include "util/autovector.h"
-#include "util/cast_util.h"
 
 namespace ROCKSDB_NAMESPACE {
 
@@ -476,24 +453,12 @@ class MemTableList {
   size_t* current_memory_usage() { return &current_memory_usage_; }
 
   // Returns the WAL number of the oldest WAL that contains a prepared
-  // transaction that corresponds to the content in this MemTableList, skipping
-  // memtables counted as committed by `newest_committed_memtables` (see
-  // HasMemTableNotCommitted()).
+  // transaction that corresponds to the content in this MemTableList,
+  // after memtables listed in `memtables_to_flush` are flushed and their
+  // status is persisted in manifest.
   uint64_t PrecomputeMinLogContainingPrepSection(
-      const autovector<const ReadOnlyMemTable*>& newest_committed_memtables)
-      const;
-
-  // Returns whether a memtable in the list does not have its flush committed
-  // to the MANIFEST, counting as committed the memtables up to and including
-  // one in `newest_committed_memtables`. Memtables commit oldest first, so if
-  // one of them is committed, so are the older ones. A memtable whose flush
-  // has completed but is not committed can still hold data that needs a WAL,
-  // even when it was sealed in the same WAL as the memtable before it. For
-  // example, a 2PC commit written without the WAL needs the WAL of its
-  // prepare.
-  // REQUIRES: db mutex held.
-  bool HasMemTableNotCommitted(const autovector<const ReadOnlyMemTable*>&
-                                   newest_committed_memtables) const;
+      const std::unordered_set<ReadOnlyMemTable*>* memtables_to_flush =
+          nullptr) const;
 
   uint64_t GetEarliestMemTableID() const {
     auto& memlist = current_->memlist_;
@@ -574,6 +539,12 @@ class MemTableList {
     const auto& memlist = current_->memlist_;
     return !memlist.empty() && memlist.back()->GetNextLogNumber() <= log_number;
   }
+
+  // This API is only used by atomic date replacement. To get an edit for
+  // dropping the current `MemTableListVersion`.
+  VersionEdit GetEditForDroppingCurrentVersion(
+      const ColumnFamilyData* cfd, VersionSet* vset,
+      LogsWithPrepTracker* prep_tracker) const;
 
  private:
   friend Status InstallMemtableAtomicFlushResults(

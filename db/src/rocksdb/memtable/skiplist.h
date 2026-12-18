@@ -31,14 +31,11 @@
 //
 
 #pragma once
-#include <cassert>
-#include <cstdint>
-#include <cstdlib>
-#include <new>
+#include <assert.h>
+#include <stdlib.h>
 
 #include "memory/allocator.h"
 #include "port/port.h"
-#include "rocksdb/rocksdb_namespace.h"
 #include "rocksdb/slice.h"
 #include "util/atomic.h"
 #include "util/random.h"

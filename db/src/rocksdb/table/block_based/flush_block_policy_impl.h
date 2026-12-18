@@ -4,12 +4,7 @@
 //  (found in the LICENSE.Apache file in the root directory).
 
 #pragma once
-
-#include <cstdint>
-#include <memory>
-
 #include "rocksdb/flush_block_policy.h"
-#include "rocksdb/rocksdb_namespace.h"
 
 namespace ROCKSDB_NAMESPACE {
 

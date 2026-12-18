@@ -14,7 +14,7 @@
 ## Overview
 
 **XEPAY CHAIN** (**XEPC**) is an independent Layer-1 proof-of-work payment network written in Rust.
-It uses an account-based ledger, a Merkle Patricia Trie state root, LevelDB storage and a
+It uses an account-based ledger, a Merkle Patricia Trie state root, RocksDB storage and a
 headers-first peer-to-peer protocol. It focuses on one job: fast, verifiable value transfer.
 
 * **Light, quantum-aware signatures:** every transaction is signed with Ed25519 (32-byte key, 64-byte signature). Auto key-rotation makes each public key single-use: a transaction announces the hash of the NEXT key, so a key is only exposed while it is being spent. A Falcon-512 upgrade path is prepared in the stand-alone `core` crate (`docs/FALCON_HARDFORK.md`); the node itself does not use it yet.

@@ -5,7 +5,6 @@
 
 #include "db/db_impl/db_impl_secondary.h"
 
-#include <algorithm>
 #include <cinttypes>
 #include <optional>
 #include <unordered_set>
@@ -22,12 +21,10 @@
 #include "logging/auto_roll_logger.h"
 #include "logging/logging.h"
 #include "monitoring/perf_context_imp.h"
-#include "options/options_parser.h"
 #include "rocksdb/convenience.h"
-#include "rocksdb/table.h"
+#include "rocksdb/utilities/options_util.h"
 #include "util/atomic.h"
 #include "util/cast_util.h"
-#include "util/string_util.h"
 #include "util/write_batch_util.h"
 
 namespace ROCKSDB_NAMESPACE {
@@ -702,7 +699,7 @@ void DBImplSecondary::MaybeWarnAboutRetainedMemtables(
 // The primary keeps min_log_number_to_keep at or below every unresolved prepare
 // and every prepare with unflushed committed data. A recovered transaction
 // entirely below it is therefore committed and flushed, or rolled back; see
-// VersionSet::ComputeMinLogNumberToKeep(). FindNewLogNumbers() uses the same
+// PrecomputeMinLogNumberToKeep2PC(). FindNewLogNumbers() uses the same
 // threshold, so no marker below it can be replayed. If a resolution marker
 // appears in a later WAL, its handler tolerates missing recovery state.
 // Committed writes are skipped because the column family's log number is
@@ -777,48 +774,6 @@ void DBImplSecondary::MultiGetWithMetadata(
   DBImpl::MultiGet(options, num_keys, mutable_column_families, keys, values,
                    timestamps != nullptr ? timestamps->data() : nullptr,
                    statuses, sorted_input);
-}
-
-void DBImplSecondary::MultiGetEntityWithMetadata(
-    const ReadOptions& options, size_t num_keys,
-    ColumnFamilyHandle* const* column_families, const Slice* keys,
-    PinnableWideColumns* results, Status* statuses,
-    MultiGetOutputMetadata* output_metadata, bool sorted_input) {
-  Status s = InitMultiGetEntityOutputMetadata(num_keys, output_metadata);
-  if (s.ok() && GetOutputNewerVersionPresent(output_metadata) != nullptr &&
-      options.snapshot != nullptr) {
-    // Catch-up can advance a secondary's view.
-    s = Status::NotSupported(
-        "MultiGetEntityWithMetadata is not supported in secondary DB mode");
-  }
-  if (!s.ok()) {
-    std::fill_n(statuses, num_keys, s);
-    return;
-  }
-  MultiGetEntityWithoutNewerVersionTracking(this, options, num_keys,
-                                            column_families, keys, results,
-                                            statuses, sorted_input);
-}
-
-void DBImplSecondary::MultiGetEntityWithMetadata(
-    const ReadOptions& options, size_t num_keys, const Slice* keys,
-    PinnableAttributeGroups* results, MultiGetOutputMetadata* output_metadata) {
-  const size_t total_count = CountAttributeGroups(num_keys, results);
-  Status s = InitMultiGetEntityOutputMetadata(total_count, output_metadata);
-  if (!results) {
-    s.PermitUncheckedError();
-    return;
-  }
-  if (s.ok() && GetOutputNewerVersionPresent(output_metadata) != nullptr &&
-      options.snapshot != nullptr) {
-    s = Status::NotSupported(
-        "MultiGetEntityWithMetadata is not supported in secondary DB mode");
-  }
-  if (!s.ok()) {
-    SetAttributeGroupsStatus(num_keys, results, s);
-    return;
-  }
-  MultiGetEntity(options, num_keys, keys, results);
 }
 
 Iterator* DBImplSecondary::NewIterator(const ReadOptions& _read_options,
@@ -928,13 +883,6 @@ Status DBImplSecondary::NewIterators(
     const std::vector<ColumnFamilyHandle*>& column_families,
     std::vector<Iterator*>* iterators) {
   return NewIteratorsImpl(read_options, column_families, iterators);
-}
-
-const Snapshot* DBImplSecondary::GetSnapshot() {
-  TEST_SYNC_POINT("DBImplSecondary::GetSnapshot:BeforeMutexLock");
-  return GetSnapshotImpl(/*is_write_conflict_boundary=*/false,
-                         SnapshotLockMode::kAcquireDBMutex,
-                         /*ignored_by_ingestion=*/false);
 }
 
 Status DBImplSecondary::NewIteratorsImpl(
@@ -1093,7 +1041,7 @@ Status DBImplSecondary::TryCatchUpWithPrimary() {
                         cfd->GetName().c_str());
         continue;
       }
-      VersionStorageInfo::LevelSummaryStorage tmp{};
+      VersionStorageInfo::LevelSummaryStorage tmp;
       ROCKS_LOG_DEBUG(immutable_db_options_.info_log,
                       "[%s] Level summary: %s\n", cfd->GetName().c_str(),
                       cfd->current()->storage_info()->LevelSummary(&tmp));
@@ -1187,8 +1135,8 @@ Status DBImplSecondary::TryCatchUpWithPrimary() {
   JobContext purge_files_job_context(0);
   {
     InstrumentedMutexLock lock_guard(&mutex_);
-    // Closes the files the primary deleted. A non-owner never scans the
-    // directories (see FindObsoleteFiles()).
+    // Currently, secondary instance does not own the database files, thus it
+    // is unnecessary for the secondary to force full scan.
     FindObsoleteFiles(&purge_files_job_context, /*force=*/false);
   }
   if (purge_files_job_context.HaveSomethingToDelete()) {
@@ -1196,12 +1144,6 @@ Status DBImplSecondary::TryCatchUpWithPrimary() {
   }
   purge_files_job_context.Clean();
   return s;
-}
-
-bool DBImplSecondary::SecondaryHasMissingFiles() {
-  mutex_.AssertHeld();
-  return static_cast_with_check<ReactiveVersionSet>(versions_.get())
-      ->NewestStateHasMissingFiles();
 }
 
 Status DB::OpenAsSecondary(const Options& options, const std::string& dbname,
@@ -1426,8 +1368,6 @@ Status DBImplSecondary::ScanCompactionProgressFiles(
     } else if (type == kTableFile) {
       // Collect table file numbers for CleanupPhysicalCompactionOutputFiles
       scan_result->table_file_numbers.push_back(number);
-    } else if (type == kBlobFile) {
-      scan_result->blob_file_numbers.push_back(number);
     }
   }
 
@@ -1478,9 +1418,9 @@ Status DBImplSecondary::CleanupOldAndTemporaryCompactionProgressFiles(
 
 // Loads compaction progress from a file and cleans up extra output
 // files. After loading the progress, this function identifies and deletes any
-// SST and blob files in the output folder that are NOT tracked in the progress.
-// This ensures consistency between the progress file and actual output files
-// on disk.
+// SST files in the output folder that are NOT tracked in the
+// progress. This ensures consistency between the progress file and
+// actual output files on disk.
 Status DBImplSecondary::LoadCompactionProgressAndCleanupExtraOutputFiles(
     const std::string& compaction_progress_file_path,
     const CompactionProgressFilesScan& scan_result) {
@@ -1589,22 +1529,18 @@ Status DBImplSecondary::RenameCompactionProgressFile(
 Status DBImplSecondary::CleanupPhysicalCompactionOutputFiles(
     bool preserve_tracked_files,
     const CompactionProgressFilesScan& scan_result) {
-  std::unordered_set<uint64_t> table_files_to_preserve;
-  std::unordered_set<uint64_t> blob_files_to_preserve;
+  std::unordered_set<uint64_t> files_to_preserve;
 
   if (preserve_tracked_files) {
     for (const auto& subcompaction_progress : compaction_progress_) {
       for (const auto& file_metadata :
            subcompaction_progress.output_level_progress.GetOutputFiles()) {
-        table_files_to_preserve.insert(file_metadata.fd.GetNumber());
+        files_to_preserve.insert(file_metadata.fd.GetNumber());
       }
       for (const auto& file_metadata :
            subcompaction_progress.proximal_output_level_progress
                .GetOutputFiles()) {
-        table_files_to_preserve.insert(file_metadata.fd.GetNumber());
-      }
-      for (const auto& addition : subcompaction_progress.blob_file_additions) {
-        blob_files_to_preserve.insert(addition.GetBlobFileNumber());
+        files_to_preserve.insert(file_metadata.fd.GetNumber());
       }
     }
   }
@@ -1618,28 +1554,11 @@ Status DBImplSecondary::CleanupPhysicalCompactionOutputFiles(
 
   for (uint64_t file_number : scan_result.table_file_numbers) {
     bool should_delete =
-        !preserve_tracked_files || (table_files_to_preserve.find(file_number) ==
-                                    table_files_to_preserve.end());
+        !preserve_tracked_files ||
+        (files_to_preserve.find(file_number) == files_to_preserve.end());
 
     if (should_delete) {
       std::string file_path = MakeTableFileName(secondary_path_, file_number);
-      Status delete_status =
-          fs_->DeleteFile(file_path, opts, nullptr /* dbg */);
-      if (!delete_status.ok()) {
-        return delete_status;
-      }
-    }
-  }
-
-  for (uint64_t file_number : scan_result.blob_file_numbers) {
-    const bool should_delete =
-        !preserve_tracked_files || blob_files_to_preserve.find(file_number) ==
-                                       blob_files_to_preserve.end();
-    if (should_delete) {
-      TEST_SYNC_POINT_CALLBACK(
-          "DBImplSecondary::CleanupPhysicalCompactionOutputFiles::BlobFile",
-          &file_number);
-      const std::string file_path = BlobFileName(secondary_path_, file_number);
       Status delete_status =
           fs_->DeleteFile(file_path, opts, nullptr /* dbg */);
       if (!delete_status.ok()) {
@@ -1741,7 +1660,7 @@ Status DBImplSecondary::InitializeCompactionWorkspace(
 Status DBImplSecondary::PrepareCompactionProgressState() {
   Status s;
 
-  // STEP 1: Scan directory ONCE (includes progress, table, and blob files)
+  // STEP 1: Scan directory ONCE (includes progress files + table files)
   CompactionProgressFilesScan scan_result;
   s = ScanCompactionProgressFiles(&scan_result);
   if (!s.ok()) {
@@ -1890,18 +1809,7 @@ Status DBImplSecondary::CompactWithoutInstallation(
   }
   Status s;
 
-  // DB::OpenAndCompact() runs this compaction in a secondary instance, which
-  // is otherwise read-only, so SanitizeCfOptions() zeroed preserve/preclude.
-  // But this compaction writes output files and decides data placement, so it
-  // needs the primary's values: for per-key placement, for which sequence
-  // numbers may be zeroed, and for the seqno->time mapping written to output
-  // files. Only this local copy is changed; the CF's own options stay
-  // sanitized as a read-only DB requires.
-  MutableCFOptions mutable_cf_options = cfd->GetLatestMutableCFOptions();
-  mutable_cf_options.preserve_internal_time_seconds =
-      input.preserve_internal_time_seconds;
-  mutable_cf_options.preclude_last_level_data_seconds =
-      input.preclude_last_level_data_seconds;
+  const auto& mutable_cf_options = cfd->GetLatestMutableCFOptions();
 
   // TODO(hx235): Resuming compaction is currently incompatible with
   // output hash verification (enabled via paranoid_file_checks=true or
@@ -1976,8 +1884,7 @@ Status DBImplSecondary::CompactWithoutInstallation(
   JobContext job_context(job_id, true /*create_superversion*/);
   std::vector<SequenceNumber> snapshots = input.snapshots;
 
-  // TODO - snapshot_checker support in Remote Compaction. When implemented,
-  // add a resumable remote test for kKeepSDAndClearPut.
+  // TODO - snapshot_checker support in Remote Compaction
   job_context.InitSnapshotContext(/*checker=*/nullptr,
                                   /*managed_snapshot=*/nullptr,
                                   kMaxSequenceNumber, std::move(snapshots));
@@ -1993,8 +1900,7 @@ Status DBImplSecondary::CompactWithoutInstallation(
     const ReadOptions read_options(Env::IOActivity::kCompaction);
     for (const auto& level_files : input_files) {
       for (FileMetaData* file_meta : level_files.files) {
-        version->MaybeInitializeFileMetaData(
-            read_options, file_meta, /*populate_referenced_blob_bytes=*/false);
+        version->MaybeInitializeFileMetaData(read_options, file_meta);
       }
     }
   }
@@ -2004,16 +1910,10 @@ Status DBImplSecondary::CompactWithoutInstallation(
   std::unique_ptr<Compaction> c;
   assert(cfd->compaction_picker());
   std::optional<SequenceNumber> earliest_snapshot = std::nullopt;
-  // An earliest snapshot turns on whole-file filtering (the standalone range
-  // deletion optimization, https://github.com/meta/rocksdb/pull/13078): the
-  // Compaction leaves out input files that a standalone range tombstone fully
-  // covers. It is only supported in universal compaction, and not with
-  // user-defined timestamps, because it compares file boundaries without
-  // timestamps. The primary never uses it with timestamps (see
-  // UniversalCompactionBuilder), so the worker must not either.
+  // Standalone Range Deletion Optimization is only supported in Universal
+  // Compactions - https://github.com/facebook/rocksdb/pull/13078
   if (cfd->GetLatestCFOptions().compaction_style ==
-          CompactionStyle::kCompactionStyleUniversal &&
-      cfd->user_comparator()->timestamp_size() == 0) {
+      CompactionStyle::kCompactionStyleUniversal) {
     earliest_snapshot = !job_context.snapshot_seqs.empty()
                             ? job_context.snapshot_seqs.front()
                             : kMaxSequenceNumber;
@@ -2024,42 +1924,6 @@ Status DBImplSecondary::CompactWithoutInstallation(
       job_context.snapshot_checker));
   assert(c != nullptr);
   c->FinalizeInputInfo(version);
-
-  // The worker re-derives per-key placement from its own MANIFEST view, which
-  // can be newer than the primary's input version. The primary installs
-  // proximal-level outputs according to its own decisions, so decline on any
-  // disagreement. The result records the decline so that the primary runs the
-  // compaction locally, even if the CompactionService reports a failure.
-  // A proximal_level of 0 means an older primary that sent no decisions.
-  bool placement_mismatch =
-      input.proximal_level != 0 &&
-      (c->GetProximalLevel() != input.proximal_level ||
-       static_cast<int>(c->GetProximalOutputRangeType()) !=
-           input.proximal_output_range_type ||
-       c->GetKeepInLastLevelThroughSeqno() !=
-           input.keep_in_last_level_through_seqno);
-  TEST_SYNC_POINT_CALLBACK(
-      "DBImplSecondary::CompactWithoutInstallation:PerKeyPlacementCheck",
-      &placement_mismatch);
-  if (placement_mismatch) {
-    ROCKS_LOG_WARN(
-        immutable_db_options_.info_log,
-        "[%s] Remote compaction per-key placement differs from the "
-        "primary's (proximal level %d vs %d, range type %d vs %d, "
-        "keep in last level through seqno %" PRIu64 " vs %" PRIu64
-        "); declining so the job can fall back to local compaction.",
-        cfd->GetName().c_str(), c->GetProximalLevel(), input.proximal_level,
-        static_cast<int>(c->GetProximalOutputRangeType()),
-        input.proximal_output_range_type, c->GetKeepInLastLevelThroughSeqno(),
-        input.keep_in_last_level_through_seqno);
-    s = Status::Incomplete(
-        "Remote compaction worker's per-key placement differs from the "
-        "primary's");
-    c->ReleaseCompactionFiles(s);
-    result->status = s;
-    result->per_key_placement_mismatch = true;
-    return s;
-  }
 
   LogBuffer log_buffer(InfoLogLevel::INFO_LEVEL,
                        immutable_db_options_.info_log.get());
@@ -2110,76 +1974,6 @@ Status DBImplSecondary::CompactWithoutInstallation(
   return s;
 }
 
-namespace {
-// Creates the column family's table factory from its TableOptions section in
-// the OPTIONS file, failing on a component that cannot be created instead of
-// ignoring it. Unknown options are ignored as Parse() does, only in a file a
-// newer RocksDB wrote.
-Status CheckTableFactoryFromOptionsFile(const ConfigOptions& config_options,
-                                        const RocksDBOptionsParser& parser,
-                                        const std::string& cf_name) {
-  const RocksDBOptionsParser::TableOptionsSection* section =
-      parser.GetCFTableOptionsSection(cf_name);
-  if (section == nullptr) {
-    return Status::OK();
-  }
-  ConfigOptions strict_options = config_options;
-  strict_options.ignore_unknown_options =
-      config_options.ignore_unknown_options && parser.WrittenByNewerVersion();
-  strict_options.ignore_unsupported_options = false;
-  std::shared_ptr<TableFactory> table_factory;
-  Status s = TableFactory::CreateFromString(
-      strict_options, section->table_factory_id, &table_factory);
-  if (s.ok()) {
-    s = table_factory->ConfigureFromMap(strict_options, section->opt_map);
-  }
-  if (!s.ok()) {
-    return Status::NotSupported(
-        "Cannot create the table factory of column family " + cf_name +
-            " from the OPTIONS file",
-        s.ToString());
-  }
-  // A table factory may leave a component it cannot create null without an
-  // error (BlockBasedTableFactory does for a filter_policy that is not
-  // registered), so look for one the file sets but the created factory lacks.
-  for (const auto& [name, file_value] : section->opt_map) {
-    if (file_value.empty() || file_value == kNullptrString) {
-      continue;
-    }
-    std::string created_value;
-    if (table_factory->GetOption(strict_options, name, &created_value).ok() &&
-        created_value == kNullptrString) {
-      return Status::NotSupported("Cannot create " + name + "=" + file_value +
-                                  " in the table factory of column family " +
-                                  cf_name + " from the OPTIONS file");
-    }
-  }
-  return Status::OK();
-}
-
-// Returns the prefix_extractor value that `options_map`, or else the OPTIONS
-// file, sets for the column family, or an empty string if neither sets one.
-std::string PrefixExtractorFromOptions(
-    const RocksDBOptionsParser& parser, const std::string& cf_name,
-    const std::unordered_map<std::string, std::string>& options_map) {
-  const std::string kPrefixExtractor = "prefix_extractor";
-  if (const auto it = options_map.find(kPrefixExtractor);
-      it != options_map.end()) {
-    return it->second;
-  }
-  const std::vector<std::string>& cf_names = *parser.cf_names();
-  for (size_t i = 0; i < cf_names.size(); ++i) {
-    if (cf_names[i] != cf_name) {
-      continue;
-    }
-    const auto& cf_opt_map = parser.cf_opt_maps()->at(i);
-    const auto it = cf_opt_map.find(kPrefixExtractor);
-    return it == cf_opt_map.end() ? std::string() : it->second;
-  }
-  return std::string();
-}
-}  // namespace
-
 Status DB::OpenAndCompact(
     const OpenAndCompactOptions& options, const std::string& name,
     const std::string& output_directory, const std::string& input,
@@ -2211,17 +2005,10 @@ Status DB::OpenAndCompact(
   std::string options_file_name =
       OptionsFileName(name, compaction_input.options_file_number);
 
-  RocksDBOptionsParser options_parser;
-  s = options_parser.Parse(config_options, options_file_name,
-                           config_options.env->GetFileSystem().get());
+  s = LoadOptionsFromFile(config_options, options_file_name, &base_db_options,
+                          &all_column_families);
   if (!s.ok()) {
     return s;
-  }
-  base_db_options = *options_parser.db_opt();
-  all_column_families.reserve(options_parser.cf_opts()->size());
-  for (size_t i = 0; i < options_parser.cf_opts()->size(); ++i) {
-    all_column_families.emplace_back(options_parser.cf_names()->at(i),
-                                     options_parser.cf_opts()->at(i));
   }
 
   // 3. Options to Override
@@ -2272,49 +2059,8 @@ Status DB::OpenAndCompact(
       cf.options.compaction_filter = override_options.compaction_filter;
       cf.options.compaction_filter_factory =
           override_options.compaction_filter_factory;
-      if (override_options.prefix_extractor != nullptr) {
-        cf.options.prefix_extractor = override_options.prefix_extractor;
-      } else if (cf.options.prefix_extractor == nullptr) {
-        // Parsing the OPTIONS file ignores a prefix extractor it cannot
-        // create, so the output files would silently lose their prefix
-        // filters.
-        const std::string requested = PrefixExtractorFromOptions(
-            options_parser, cf.name, override_options.options_map);
-        if (!requested.empty() && requested != kNullptrString) {
-          ROCKS_LOG_WARN(db_options.info_log,
-                         "Remote compaction cannot create prefix_extractor=%s "
-                         "of column family %s, so its output files have no "
-                         "prefix filter",
-                         requested.c_str(), cf.name.c_str());
-        }
-      }
-      if (override_options.table_factory) {
-        cf.options.table_factory = override_options.table_factory;
-      } else {
-        // Parsing the OPTIONS file ignores components it cannot create, so
-        // check that the table factory lost none.
-        s = CheckTableFactoryFromOptionsFile(config_options, options_parser,
-                                             cf.name);
-        if (s.ok() && !cf.options.table_factory) {
-          s = Status::NotSupported(
-              "No table factory for column family " + cf.name +
-              " after applying CompactionServiceOptionsOverride::options_map");
-        }
-        if (!s.ok()) {
-          ROCKS_LOG_WARN(db_options.info_log,
-                         "Remote compaction cannot use the table factory in "
-                         "%s: %s",
-                         options_file_name.c_str(), s.ToString().c_str());
-          return s;
-        }
-        if (options_parser.WrittenByNewerVersion()) {
-          ROCKS_LOG_WARN(db_options.info_log,
-                         "%s was written by a newer RocksDB, so table options "
-                         "of column family %s that this RocksDB does not know "
-                         "are ignored",
-                         options_file_name.c_str(), cf.name.c_str());
-        }
-      }
+      cf.options.prefix_extractor = override_options.prefix_extractor;
+      cf.options.table_factory = override_options.table_factory;
       cf.options.sst_partitioner_factory =
           override_options.sst_partitioner_factory;
       cf.options.table_properties_collector_factories =
@@ -2438,16 +2184,7 @@ Status DB::OpenAndCompact(
       break;
     }
   }
-  if (cfh == nullptr) {
-    // The OPTIONS file named by the input does not list this column family, so
-    // step 4 did not open it.
-    for (auto& handle : handles) {
-      delete handle;
-    }
-    db.reset();
-    return Status::InvalidArgument("Column family not found",
-                                   compaction_input.cf_name);
-  }
+  assert(cfh);
 
   // 7. Run the compaction without installation.
   // Output will be stored under the DB-owned staging directory.
@@ -2503,13 +2240,12 @@ Status DBImplSecondary::CreateCompactionProgressWriter(
 
 Status DBImplSecondary::PersistInitialCompactionProgress(
     log::Writer* compaction_progress_writer,
-    CompactionProgress* compaction_progress) {
+    const CompactionProgress& compaction_progress) {
   assert(compaction_progress_writer);
-  assert(compaction_progress);
 
   // LIMITATION: Only supports resuming single subcompaction
-  assert(compaction_progress->size() == 1);
-  SubcompactionProgress& subcompaction_progress = (*compaction_progress)[0];
+  assert(compaction_progress.size() == 1);
+  const SubcompactionProgress& subcompaction_progress = compaction_progress[0];
 
   VersionEdit edit;
   edit.SetSubcompactionProgress(subcompaction_progress);
@@ -2533,14 +2269,6 @@ Status DBImplSecondary::PersistInitialCompactionProgress(
   s = immutable_db_options_.use_fsync
           ? compaction_progress_writer->file()->Fsync(opts)
           : compaction_progress_writer->file()->Sync(opts);
-
-  if (s.ok()) {
-    subcompaction_progress.output_level_progress
-        .UpdateLastPersistedOutputFilesCount();
-    subcompaction_progress.proximal_output_level_progress
-        .UpdateLastPersistedOutputFilesCount();
-    subcompaction_progress.UpdateLastPersistedBlobFileAdditionsCount();
-  }
 
   return s;
 }
@@ -2592,6 +2320,20 @@ Status DBImplSecondary::FinalizeCompactionProgressWriter(
         temp_file_path, "" /* final_file_path */, compaction_progress_writer);
   }
 
+  if (!compaction_progress_.empty()) {
+    s = PersistInitialCompactionProgress(compaction_progress_writer->get(),
+                                         compaction_progress_);
+    if (!s.ok()) {
+      ROCKS_LOG_WARN(immutable_db_options_.info_log,
+                     "Failed to persist the initial copmaction "
+                     "progress: %s. Will perform clean up "
+                     "to start compaction without progress persistence",
+                     s.ToString().c_str());
+      return HandleCompactionProgressWriterCreationFailure(
+          temp_file_path, "" /* final_file_path */, compaction_progress_writer);
+    }
+  }
+
   compaction_progress_writer->reset();
 
   std::string final_file_path;
@@ -2618,23 +2360,6 @@ Status DBImplSecondary::FinalizeCompactionProgressWriter(
                    s.ToString().c_str());
     return HandleCompactionProgressWriterCreationFailure(
         "" /* temp_file_path */, final_file_path, compaction_progress_writer);
-  }
-
-  // The resumed progress must be written through the final writer: reopening
-  // the final file with NewWritableFile() truncates it, and later checkpoints
-  // only persist output files added after this record.
-  if (!compaction_progress_.empty()) {
-    s = PersistInitialCompactionProgress(compaction_progress_writer->get(),
-                                         &compaction_progress_);
-    if (!s.ok()) {
-      ROCKS_LOG_WARN(immutable_db_options_.info_log,
-                     "Failed to persist the initial compaction "
-                     "progress: %s. Will perform clean up "
-                     "to start compaction without progress persistence",
-                     s.ToString().c_str());
-      return HandleCompactionProgressWriterCreationFailure(
-          "" /* temp_file_path */, final_file_path, compaction_progress_writer);
-    }
   }
 
   ROCKS_LOG_DEBUG(immutable_db_options_.info_log,

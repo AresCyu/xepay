@@ -10,14 +10,12 @@
 #pragma once
 
 #include <atomic>
-#include <cstdint>
 #include <functional>
 #include <memory>
 #include <unordered_map>
 #include <vector>
 
 #include "port/port.h"
-#include "rocksdb/rocksdb_namespace.h"
 #include "util/autovector.h"
 
 namespace ROCKSDB_NAMESPACE {
@@ -78,7 +76,7 @@ class ThreadLocalPtr {
   // prevents unref handler from running during this call, but clients must
   // still provide external synchronization since the owning thread can
   // access the values without internal locking, e.g., via Get() and Reset().
-  void Fold(const FoldFunc& func, void* res);
+  void Fold(FoldFunc func, void* res);
 
   // Add here for testing
   // Return the next available Id without claiming it

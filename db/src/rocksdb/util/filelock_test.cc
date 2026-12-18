@@ -6,7 +6,6 @@
 #include <fcntl.h>
 
 #include "rocksdb/env.h"
-#include "rocksdb/rocksdb_namespace.h"
 #include "rocksdb/status.h"
 #ifdef __FreeBSD__
 #include <sys/types.h>
@@ -15,7 +14,7 @@
 #ifdef __OpenBSD__
 #include <sys/wait.h>
 #endif
-#include <string>
+#include <vector>
 
 #include "test_util/testharness.h"
 #include "util/coding.h"
@@ -71,10 +70,11 @@ class LockTest : public testing::Test {
       if (fd < 0) {
         // could not open file, could not check if it was locked
         fprintf(stderr, "Open on on file %s failed.\n", file_.c_str());
-        exit(exit_val);  // NOLINT(concurrency-mt-unsafe)
+        exit(exit_val);
       }
 
-      struct flock f{};
+      struct flock f;
+      memset(&f, 0, sizeof(f));
       f.l_type = (F_WRLCK);
       f.l_whence = SEEK_SET;
       f.l_start = 0;
@@ -90,7 +90,7 @@ class LockTest : public testing::Test {
         }
       }
       close(fd);  // lock is released for child process
-      exit(exit_val);  // NOLINT(concurrency-mt-unsafe)
+      exit(exit_val);
     } else if (pid > 0) {
       // parent process
       int status;
@@ -106,6 +106,7 @@ class LockTest : public testing::Test {
       fprintf(stderr, "Fork failed\n");
       return false;
     }
+    return false;
 
 #endif
   }

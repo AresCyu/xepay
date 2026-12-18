@@ -9,26 +9,14 @@
 
 #include "db/compaction/compaction.h"
 
-#include <algorithm>
 #include <cinttypes>
-#include <cstdio>
-#include <limits>
-#include <set>
-#include <utility>
 #include <vector>
 
-#include "db/blob/blob_constants.h"
 #include "db/column_family.h"
-#include "db/compaction/compaction_picker.h"
 #include "db/dbformat.h"
-#include "db/version_set.h"
-#include "file/filename.h"
 #include "logging/logging.h"
 #include "rocksdb/compaction_filter.h"
-#include "rocksdb/env.h"
 #include "rocksdb/sst_partitioner.h"
-#include "rocksdb/table.h"
-#include "rocksdb/universal_compaction.h"
 #include "test_util/sync_point.h"
 #include "util/string_util.h"
 
@@ -269,8 +257,7 @@ Status Compaction::InitInputTableProperties() {
       std::string file_name =
           TableFileName(immutable_options_.cf_paths, fmd->fd.GetNumber(),
                         fmd->fd.GetPathId());
-      s = input_version_->GetTableProperties(read_options, &tp, fmd, level(i),
-                                             /*allow_table_open=*/true,
+      s = input_version_->GetTableProperties(read_options, &tp, fmd,
                                              &file_name);
       if (s.ok()) {
         input_table_properties_[file_name] = tp;
@@ -396,13 +383,6 @@ Compaction::Compaction(
       }
     }
   }
-
-#ifndef NDEBUG
-  for (size_t which = 0; which < num_input_levels(); which++) {
-    assert(inputs_[which].level == 0 ||
-           boundaries(which)->size() == input_levels_[which].num_files);
-  }
-#endif
 
   GetBoundaryKeys(vstorage, inputs_, &smallest_user_key_, &largest_user_key_);
 
@@ -575,10 +555,6 @@ bool Compaction::InputCompressionMatchesOutput() const {
 }
 
 bool Compaction::IsTrivialMove() const {
-  if (skip_missing_blob_files_) {
-    return false;
-  }
-
   // Avoid a move if there is lots of overlapping grandparent data.
   // Otherwise, the move could create a parent file that will require
   // a very expensive merge later on.
@@ -992,38 +968,6 @@ bool Compaction::DoesInputReferenceBlobFiles() const {
   return false;
 }
 
-bool Compaction::RepairsMissingBlobReferences() const {
-  if (skip_missing_blob_files_) {
-    return true;
-  }
-
-  assert(input_version_);
-  const VersionStorageInfo* storage_info = input_version_->storage_info();
-  assert(storage_info);
-
-  const std::vector<uint64_t>& dropped_blob_files =
-      storage_info->GetDroppedBlobFiles();
-  if (dropped_blob_files.empty()) {
-    return false;
-  }
-
-  // An SST file only references blob files at or above its oldest referenced
-  // blob file.
-  const uint64_t newest_dropped_blob_file = dropped_blob_files.back();
-  for (const CompactionInputFiles& level_inputs : inputs_) {
-    for (const FileMetaData* meta : level_inputs.files) {
-      assert(meta);
-
-      if (meta->oldest_blob_file_number != kInvalidBlobFileNumber &&
-          meta->oldest_blob_file_number <= newest_dropped_blob_file) {
-        return true;
-      }
-    }
-  }
-
-  return false;
-}
-
 uint64_t Compaction::MaxInputFileNewestKeyTime(const InternalKey* start,
                                                const InternalKey* end) const {
   uint64_t newest_key_time = kUnknownNewestKeyTime;
@@ -1159,19 +1103,10 @@ void Compaction::FilterInputsForCompactionIterator() {
   std::vector<std::vector<FileMetaData*>> non_start_level_input_files;
   non_start_level_input_files.reserve(num_input_levels - 1);
   non_start_level_input_files_filtered_.reserve(num_input_levels - 1);
-  // The start level keeps all its files, so it keeps all its boundaries.
-  kept_input_boundaries_.resize(num_input_levels);
-  kept_input_boundaries_[0] = inputs_[0].atomic_compaction_unit_boundaries;
   for (size_t level = 1; level < num_input_levels; level++) {
     non_start_level_input_files.emplace_back();
     non_start_level_input_files_filtered_.emplace_back();
-    const std::vector<AtomicCompactionUnitBoundary>& unit_boundaries =
-        inputs_[level].atomic_compaction_unit_boundaries;
-    assert(unit_boundaries.size() == inputs_[level].files.size());
-    std::vector<AtomicCompactionUnitBoundary>& kept_boundaries =
-        kept_input_boundaries_[level];
-    for (size_t i = 0; i < inputs_[level].files.size(); i++) {
-      FileMetaData* file = inputs_[level].files[i];
+    for (FileMetaData* file : inputs_[level].files) {
       non_start_level_input_files_filtered_.back().push_back(false);
       // When range data and point data has the same sequence number, point
       // data wins. Range deletion end key is exclusive, so check it's bigger
@@ -1185,7 +1120,6 @@ void Compaction::FilterInputsForCompactionIterator() {
         filtered_input_levels_[level].push_back(file);
       } else {
         non_start_level_input_files.back().push_back(file);
-        kept_boundaries.push_back(unit_boundaries[i]);
       }
     }
   }

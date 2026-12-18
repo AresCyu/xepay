@@ -18,17 +18,13 @@
 #include "db/blob/blob_log_format.h"
 #include "db/blob/blob_write_batch_transformer.h"
 #include "port/port.h"
-#include "rocksdb/blob_file_partition_strategy.h"
 #include "rocksdb/compression_type.h"
 #include "rocksdb/env.h"
-#include "rocksdb/file_checksum.h"
 #include "rocksdb/file_system.h"
-#include "rocksdb/listener.h"
 #include "rocksdb/options.h"
 #include "rocksdb/rocksdb_namespace.h"
 #include "rocksdb/slice.h"
 #include "rocksdb/status.h"
-#include "rocksdb/wide_columns.h"
 #include "util/hash_containers.h"
 namespace ROCKSDB_NAMESPACE {
 
@@ -187,11 +183,6 @@ class BlobFilePartitionManager {
   };
 
   struct DeferredFile {
-    DeferredFile() = default;
-    DeferredFile(DeferredFile&&) = default;
-    DeferredFile& operator=(DeferredFile&&) = default;
-    ~DeferredFile();
-
     // Blob writer moved out of an active partition at memtable rotation.
     std::unique_ptr<BlobLogWriter> writer;
     // Metadata preserved until flush preparation seals the file.
@@ -201,10 +192,6 @@ class BlobFilePartitionManager {
     // Failed transformed writes already appended before the file is sealed.
     uint64_t garbage_blob_count = 0;
     uint64_t garbage_blob_bytes = 0;
-    // Set once sealing fails. The writer cannot be finalized again, and
-    // memtables still reference the file, so every flush of its generation
-    // fails with this status.
-    Status seal_status;
   };
 
   struct SealedFile {
@@ -229,22 +216,17 @@ class BlobFilePartitionManager {
   void ResetPartitionState(Partition* partition);
   // Returns the queued generation of `memtable_id`, or null.
   GenerationBatch* FindPendingGeneration(uint64_t memtable_id);
-  // Moves a partition's open file out of the partition and resets it.
-  DeferredFile DetachPartitionFile(Partition* partition);
   // Marks a blob file as manager-owned until it is committed or abandoned.
   void AddFilePartitionMapping(uint64_t file_number, uint32_t partition_idx);
-  // Stops tracking a blob file after open failure.
+  // Stops tracking a blob file after open/seal failure.
   void RemoveFilePartitionMapping(uint64_t file_number);
 
   // Opens a new active blob file for one partition.
   Status OpenNewBlobFile(Partition* partition, uint32_t column_family_id,
                          CompressionType compression, uint32_t partition_idx);
   // Finalizes one active partition file and returns the MANIFEST addition.
-  // Sets `*space_limit_reached` if the SstFileManager's max allowed space is
-  // reached; the seal still succeeds.
   Status SealActiveBlobFile(const WriteOptions& write_options,
-                            Partition* partition, SealedFile* sealed_file,
-                            bool* space_limit_reached);
+                            Partition* partition, SealedFile* sealed_file);
   // Finalizes one deferred file that was carried over to flush preparation.
   Status SealDeferredFile(const WriteOptions& write_options,
                           DeferredFile* deferred, SealedFile* sealed_file);
@@ -253,8 +235,7 @@ class BlobFilePartitionManager {
   Status FinalizeBlobFile(const WriteOptions& write_options,
                           BlobLogWriter* writer, uint64_t file_number,
                           uint64_t blob_count, uint64_t total_blob_bytes,
-                          BlobFileAddition* addition,
-                          bool* space_limit_reached);
+                          BlobFileAddition* addition);
   // Appends one initial-garbage record to the flush output if any failed
   // transformed writes targeted the sealed blob file.
   static void AddSealedFileGarbage(const SealedFile& sealed_file,
@@ -313,8 +294,6 @@ class BlobFilePartitionManager {
   mutable port::Mutex mutex_;
   // Files already sealed while the current mutable memtable was active.
   std::vector<SealedFile> current_generation_sealed_files_;
-  // Files whose seal failed while the current mutable memtable was active.
-  std::vector<DeferredFile> current_generation_failed_files_;
   // FIFO immutable memtable generations waiting to be flushed.
   std::deque<GenerationBatch> pending_generations_;
 

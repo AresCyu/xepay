@@ -6,42 +6,19 @@
 
 #include "rocksdb/sst_dump_tool.h"
 
-#include <cassert>
 #include <cinttypes>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <functional>
 #include <iostream>
-#include <iterator>
-#include <limits>
-#include <map>
-#include <memory>
 #include <regex>
-#include <sstream>
-#include <string>
-#include <unordered_map>
-#include <utility>
-#include <vector>
 
-#include "db/dbformat.h"
 #include "db_stress_tool/db_stress_compression_manager.h"
 #include "options/options_helper.h"
-#include "rocksdb/advanced_compression.h"
-#include "rocksdb/compression_type.h"
+#include "port/port.h"
 #include "rocksdb/convenience.h"
-#include "rocksdb/env.h"
-#include "rocksdb/slice.h"
 #include "rocksdb/statistics.h"
-#include "rocksdb/status.h"
-#include "rocksdb/table.h"
-#include "rocksdb/table_properties.h"
-#include "rocksdb/types.h"
 #include "rocksdb/utilities/ldb_cmd.h"
-#include "rocksdb/version.h"
 #include "table/block_based/block.h"
 #include "table/block_based/block_based_table_factory.h"
-#include "table/format.h"
 #include "table/sst_file_dumper.h"
 
 namespace ROCKSDB_NAMESPACE {
@@ -210,14 +187,6 @@ void print_help(bool to_stderr) {
     --compression_zstd_max_train_bytes=<uint32_t>
       Maximum size of training data passed to zstd's dictionary trainer
 
-    --recompress_max_kv_bytes=<uint64_t>
-      Used with --command=recompress to limit the input's keys and values held
-      in memory for the benchmark: only the whole data blocks from the start of
-      the file whose key and value bytes fit within the limit are recompressed,
-      and the input file row describes just those blocks (its index sizes are
-      N/A). Fails if the first data block does not fit. 0 (default) means no
-      limit. Requires a block-based table.
-
     --list_meta_blocks
       Print the list of all meta blocks in the file
 )",
@@ -228,15 +197,15 @@ void print_help(bool to_stderr) {
 // arg_val is the parses value.
 // True if there is a match. False otherwise.
 // Woud exit after printing errmsg if cannot be parsed.
-bool ParseIntArg(const char* arg, const std::string& arg_name,
-                 const std::string& err_msg, int64_t* arg_val) {
+bool ParseIntArg(const char* arg, const std::string arg_name,
+                 const std::string err_msg, int64_t* arg_val) {
   if (strncmp(arg, arg_name.c_str(), arg_name.size()) == 0) {
     std::string input_str = arg + arg_name.size();
     std::istringstream iss(input_str);
     iss >> *arg_val;
     if (iss.fail()) {
       fprintf(stderr, "%s\n", err_msg.c_str());
-      exit(1);  // NOLINT(concurrency-mt-unsafe)
+      exit(1);
     }
     return true;
   }
@@ -371,12 +340,8 @@ void PrintRecompressionMeasurement(
   fprintf(stdout, " Cx size: %10" PRIu64, m.compressed_data_payload);
   fprintf(stdout, " Uncx size: %10" PRIu64, m.uncompressed_data_payload);
   fprintf(stdout, " Ratio: %10s", std::to_string(ratio).c_str());
-  if (m.is_input_prefix) {
-    fprintf(stdout, " Uncx index:      N/A Cx index:      N/A");
-  } else {
-    fprintf(stdout, " Uncx index: %8" PRIu64, m.uncompressed_index_payload);
-    fprintf(stdout, " Cx index: %8" PRIu64, m.compressed_index_payload);
-  }
+  fprintf(stdout, " Uncx index: %8" PRIu64, m.uncompressed_index_payload);
+  fprintf(stdout, " Cx index: %8" PRIu64, m.compressed_index_payload);
   if (m.write_usec < 0) {
     fprintf(stdout, " Write usec:        N/A cpu:        N/A");
   } else if (m.write_cpu_usec < 0) {
@@ -515,13 +480,10 @@ void AppendMeasurementJson(
 // Appends a JSON object describing the input file as a recompression baseline.
 // Only the fields meaningful for the input (as stored) are included; the
 // build-time fields (level, write time, per-block compression counts) are
-// omitted rather than reported as sentinel values. When the input is limited
-// to a prefix, it is described in "input_prefix" and the unknown index sizes
-// are null.
+// omitted rather than reported as sentinel values.
 void AppendBaselineJson(
     std::string* out, const std::string& file,
-    const ROCKSDB_NAMESPACE::SstFileDumper::RecompressionMeasurement& m,
-    const ROCKSDB_NAMESPACE::SstFileDumper::InputPrefix& input_prefix) {
+    const ROCKSDB_NAMESPACE::SstFileDumper::RecompressionMeasurement& m) {
   const double ratio = m.compressed_data_payload == 0
                            ? 0.0
                            : static_cast<double>(m.uncompressed_data_payload) /
@@ -542,27 +504,8 @@ void AppendBaselineJson(
   add_u64("num_data_blocks", m.num_data_blocks);
   add_u64("compressed_data_payload", m.compressed_data_payload);
   add_u64("uncompressed_data_payload", m.uncompressed_data_payload);
-  if (m.is_input_prefix) {
-    out->push_back(',');
-    AppendJsonString(out, "uncompressed_index_payload");
-    out->append(":null,");
-    AppendJsonString(out, "compressed_index_payload");
-    out->append(":null");
-  } else {
-    add_u64("uncompressed_index_payload", m.uncompressed_index_payload);
-    add_u64("compressed_index_payload", m.compressed_index_payload);
-  }
-  if (input_prefix.truncated) {
-    out->push_back(',');
-    AppendJsonString(out, "input_prefix");
-    out->append(":{");
-    AppendJsonString(out, "num_data_blocks");
-    out->append(":" + std::to_string(input_prefix.num_data_blocks) + ",");
-    AppendJsonString(out, "num_entries");
-    out->append(":" + std::to_string(input_prefix.num_entries) + ",");
-    AppendJsonString(out, "kv_bytes");
-    out->append(":" + std::to_string(input_prefix.kv_bytes) + "}");
-  }
+  add_u64("uncompressed_index_payload", m.uncompressed_index_payload);
+  add_u64("compressed_index_payload", m.compressed_index_payload);
   out->push_back(',');
   AppendJsonString(out, "ratio");
   out->append(":" + std::to_string(ratio));
@@ -640,7 +583,6 @@ int SSTDumpTool::Run(int argc, char const* const* argv, Options options) {
       ROCKSDB_NAMESPACE::CompressionOptions().auto_skip_min_sample_every;
   int compression_max_compressed_bytes_per_kb =
       ROCKSDB_NAMESPACE::CompressionOptions().max_compressed_bytes_per_kb;
-  uint64_t recompress_max_kv_bytes = 0;
 
   int64_t tmp_val;
 
@@ -719,7 +661,7 @@ int SSTDumpTool::Run(int argc, char const* const* argv, Options options) {
         if (iter == OptionsHelper::compression_type_string_map.end()) {
           fprintf(stderr, "%s is not a valid CompressionType\n",
                   compression_type.c_str());
-          exit(1);  // NOLINT(concurrency-mt-unsafe)
+          exit(1);
         }
         compression_types.emplace_back(iter->second);
       }
@@ -733,7 +675,7 @@ int SSTDumpTool::Run(int argc, char const* const* argv, Options options) {
         } catch (...) {
           fprintf(stderr, "%s is not a valid compression strategy\n",
                   strategy_str.c_str());
-          exit(1);  // NOLINT(concurrency-mt-unsafe)
+          exit(1);
         }
       }
     } else if (strncmp(argv[i], "--require_property_regex=", 25) == 0) {
@@ -751,12 +693,12 @@ int SSTDumpTool::Run(int argc, char const* const* argv, Options options) {
       if (!s.ok()) {
         fprintf(stderr, "Failed to create compression manager: %s\n",
                 s.ToString().c_str());
-        exit(1);  // NOLINT(concurrency-mt-unsafe)
+        exit(1);
       }
       if (compression_manager == nullptr) {
         fprintf(stderr, "No compression manager created: %s\n",
                 compression_manager_str.c_str());
-        exit(1);  // NOLINT(concurrency-mt-unsafe)
+        exit(1);
       }
       options.compression_manager = compression_manager;
       printf("Using compression manager: %s\n",
@@ -779,7 +721,7 @@ int SSTDumpTool::Run(int argc, char const* const* argv, Options options) {
       if (!s.ok()) {
         fprintf(stderr, "Failed to parse --block_based_table_options: %s\n",
                 s.ToString().c_str());
-        exit(1);  // NOLINT(concurrency-mt-unsafe)
+        exit(1);
       }
     } else if (strncmp(argv[i], "--parse_internal_key=", 21) == 0) {
       std::string in_key(argv[i] + 21);
@@ -859,16 +801,6 @@ int SSTDumpTool::Run(int argc, char const* const* argv, Options options) {
         return 1;
       }
       compression_max_dict_buffer_bytes = static_cast<uint64_t>(tmp_val);
-    } else if (ParseIntArg(argv[i], "--recompress_max_kv_bytes=",
-                           "recompress_max_kv_bytes must be numeric",
-                           &tmp_val)) {
-      if (tmp_val < 0) {
-        fprintf(stderr, "recompress_max_kv_bytes must not be negative: '%s'\n",
-                argv[i]);
-        print_help(/*to_stderr*/ true);
-        return 1;
-      }
-      recompress_max_kv_bytes = static_cast<uint64_t>(tmp_val);
     } else if (strncmp(argv[i], "--compression_auto_skip=", 24) == 0) {
       if (strlen(argv[i]) > 24) {
         compression_auto_skip =
@@ -929,12 +861,12 @@ int SSTDumpTool::Run(int argc, char const* const* argv, Options options) {
     fprintf(stderr,
             "Specify both --compression_level_from and "
             "--compression_level_to.\n\n");
-    exit(1);  // NOLINT(concurrency-mt-unsafe)
+    exit(1);
   }
 
   if (use_from_as_prefix && has_from) {
     fprintf(stderr, "Cannot specify --prefix and --from\n\n");
-    exit(1);  // NOLINT(concurrency-mt-unsafe)
+    exit(1);
   }
 
   if (input_key_hex) {
@@ -949,7 +881,7 @@ int SSTDumpTool::Run(int argc, char const* const* argv, Options options) {
   if (dirs_or_files.empty()) {
     fprintf(stderr, "file or directory must be specified.\n\n");
     print_help(/*to_stderr*/ true);
-    exit(1);  // NOLINT(concurrency-mt-unsafe)
+    exit(1);
   }
 
   std::shared_ptr<ROCKSDB_NAMESPACE::Env> env_guard;
@@ -964,7 +896,7 @@ int SSTDumpTool::Run(int argc, char const* const* argv, Options options) {
                                   &env_guard);
     if (!s.ok()) {
       fprintf(stderr, "CreateEnvFromUri: %s\n", s.ToString().c_str());
-      exit(1);  // NOLINT(concurrency-mt-unsafe)
+      exit(1);
     } else if (!json_output) {
       fprintf(stdout, "options.env is %p\n", options.env);
     }
@@ -1020,7 +952,7 @@ int SSTDumpTool::Run(int argc, char const* const* argv, Options options) {
   std::string json_measurements;
   std::string json_properties;
   for (size_t i = 0; i < filenames.size(); i++) {
-    const std::string& filename = filenames.at(i);
+    std::string filename = filenames.at(i);
     if (filename.length() <= 4 ||
         filename.rfind(".sst") != filename.length() - 4) {
       // ignore
@@ -1104,23 +1036,17 @@ int SSTDumpTool::Run(int argc, char const* const* argv, Options options) {
           compression_types = GetSupportedCompressions();
         }
       }
-      // Materialize the input (or its prefix) before measuring the input
-      // file's benchmark entry, which must cover the same entries.
+      // Measure the input file's benchmark entry before
+      // ShowAllCompressionSizes. This ordering is required:
       // GetInputBenchmarkMeasurement infers the input's uncompressed size and
       // read time from before/after decompression ticker deltas on the shared
-      // options.statistics, so those must reflect a single cold read.
-      // MaterializeInputKVs does not fill the block cache, and
-      // ShowAllCompressionSizes creates its own per-recompression Statistics.
-      ROCKSDB_NAMESPACE::SstFileDumper::InputPrefix input_prefix;
-      st = dumper.MaterializeInputKVs(recompress_max_kv_bytes, &input_prefix);
-      if (!st.ok()) {
-        fprintf(stderr, "Failed to read the recompress input: %s\n",
-                st.ToString().c_str());
-        exit(1);  // NOLINT(concurrency-mt-unsafe)
-      }
+      // options.statistics, and it must run first so those tickers reflect a
+      // single cold read of the input (before the block cache is warmed).
+      // ShowAllCompressionSizes does not perturb this: it creates its own
+      // per-recompression Statistics and its MaterializeInputKVs pre-read
+      // happens inside that call, after this measurement.
       ROCKSDB_NAMESPACE::SstFileDumper::RecompressionMeasurement input_m;
-      bool have_input_m =
-          dumper.GetInputBenchmarkMeasurement(input_prefix, &input_m).ok();
+      bool have_input_m = dumper.GetInputBenchmarkMeasurement(&input_m).ok();
 
       // In text mode, print the input entry now and stream each recompression
       // entry as it is measured (measurements can be slow), flushing so output
@@ -1140,13 +1066,6 @@ int SSTDumpTool::Run(int argc, char const* const* argv, Options options) {
                 "WARNING: Assertions are enabled; benchmarks unnecessarily "
                 "slow\n");
 #endif
-        if (input_prefix.truncated) {
-          fprintf(stdout,
-                  "Input limited to its first %" PRIu64 " data blocks (%" PRIu64
-                  " entries, %" PRIu64 " key+value bytes)\n",
-                  input_prefix.num_data_blocks, input_prefix.num_entries,
-                  input_prefix.kv_bytes);
-        }
         if (have_input_m) {
           fprintf(stdout, "Input file %s   Compression: %s\n", filename.c_str(),
                   input_m.compression_name.empty()
@@ -1175,7 +1094,7 @@ int SSTDumpTool::Run(int argc, char const* const* argv, Options options) {
           compression_strategies, per_measurement);
       if (!st.ok()) {
         fprintf(stderr, "Failed to recompress: %s\n", st.ToString().c_str());
-        exit(1);  // NOLINT(concurrency-mt-unsafe)
+        exit(1);
       }
       if (json_output) {
         const auto& measurements = dumper.GetRecompressMeasurements();
@@ -1183,7 +1102,7 @@ int SSTDumpTool::Run(int argc, char const* const* argv, Options options) {
           if (!json_baselines.empty()) {
             json_baselines.push_back(',');
           }
-          AppendBaselineJson(&json_baselines, filename, input_m, input_prefix);
+          AppendBaselineJson(&json_baselines, filename, input_m);
         }
         for (const auto& m : measurements) {
           if (!json_measurements.empty()) {
@@ -1212,7 +1131,7 @@ int SSTDumpTool::Run(int argc, char const* const* argv, Options options) {
             AppendJsonString(&json_properties, "input_properties");
             json_properties.push_back(':');
             AppendTablePropertiesJson(&json_properties, *in_tp,
-                                      have_input_m && !input_m.is_input_prefix
+                                      have_input_m
                                           ? input_m.uncompressed_data_payload
                                           : in_tp->uncompressed_data_size,
                                       trailer, output_hex);
@@ -1259,7 +1178,7 @@ int SSTDumpTool::Run(int argc, char const* const* argv, Options options) {
       st = dumper.DumpTable(out_filename);
       if (!st.ok()) {
         fprintf(stderr, "%s: %s\n", filename.c_str(), st.ToString().c_str());
-        exit(1);  // NOLINT(concurrency-mt-unsafe)
+        exit(1);
       } else {
         fprintf(stdout, "raw dump written to file %s\n", out_filename.data());
       }

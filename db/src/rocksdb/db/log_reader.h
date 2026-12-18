@@ -8,22 +8,16 @@
 // found in the LICENSE file. See the AUTHORS file for names of contributors.
 
 #pragma once
+#include <stdint.h>
 
-#include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <memory>
-#include <string>
 #include <unordered_map>
-#include <utility>
 #include <vector>
 
-#include "db/dbformat.h"
 #include "db/log_format.h"
 #include "file/sequence_file_reader.h"
-#include "rocksdb/compression_type.h"
 #include "rocksdb/options.h"
-#include "rocksdb/rocksdb_namespace.h"
 #include "rocksdb/slice.h"
 #include "rocksdb/status.h"
 #include "util/compression.h"
@@ -263,13 +257,6 @@ class FragmentBufferedReader : public Reader {
                       WALRecoveryMode::kTolerateCorruptedTailRecords,
                   uint64_t* record_checksum = nullptr) override;
   void UnmarkEOF() override;
-
-  // Makes a new reader read on from `offset`, as if it had read the file up to
-  // `offset` and found EOF there. `offset` must be the end of a record in the
-  // file, and the caller must have skipped file() to `offset`. Call it before
-  // the first ReadRecord(). The first read completes the block that holds
-  // `offset`, as UnmarkEOF() does after an EOF in the middle of a block.
-  void StartAtRecordEnd(uint64_t offset);
 
  private:
   std::string fragments_;

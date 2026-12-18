@@ -288,8 +288,7 @@ Status DeleteScheduler::CleanupDirectory(Env* env, SstFileManagerImpl* sfm,
     }
 
     Status file_delete;
-    std::string trash_file = path;
-    trash_file.append("/").append(current_file);
+    std::string trash_file = path + "/" + current_file;
     if (sfm) {
       // We have an SstFileManager that will schedule the file delete
       s = sfm->OnAddFile(trash_file);
@@ -304,19 +303,6 @@ Status DeleteScheduler::CleanupDirectory(Env* env, SstFileManagerImpl* sfm,
     }
   }
 
-  return s;
-}
-
-Status DeleteScheduler::CleanupWALDirectory(Env* env, const std::string& path) {
-  IOOptions io_opts;
-  io_opts.do_not_recurse = true;
-  std::vector<std::string> files;
-  Status s = env->GetFileSystem()->GetChildren(path, io_opts, &files, nullptr);
-  for (const auto& file : files) {
-    if (Slice(file).ends_with(".log.trash")) {
-      s.UpdateIfOk(env->DeleteFile(path + "/" + file));
-    }
-  }
   return s;
 }
 
@@ -348,8 +334,7 @@ Status DeleteScheduler::MarkAsTrash(const std::string& file_path,
       break;
     } else if (s.ok()) {
       // Name conflict, generate new random suffix
-      *trash_file = file_path;
-      trash_file->append(std::to_string(cnt)).append(kTrashExtension);
+      *trash_file = file_path + std::to_string(cnt) + kTrashExtension;
     } else {
       // Error during FileExists call, we cannot continue
       break;
@@ -651,7 +636,6 @@ void DeleteScheduler::WaitForEmptyTrashBucket(int32_t bucket) {
 }
 
 void DeleteScheduler::MaybeCreateBackgroundThread() {
-  InstrumentedMutexLock l(&mu_);
   if (bg_thread_ == nullptr && rate_bytes_per_sec_.load() > 0) {
     bg_thread_.reset(
         new port::Thread(&DeleteScheduler::BackgroundEmptyTrash, this));

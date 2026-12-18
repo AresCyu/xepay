@@ -12,12 +12,8 @@
 #include <string>
 
 #include "rocksdb/index_factory.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
-#include "rocksdb/status.h"
 #include "rocksdb/table.h"
 #include "table/block_based/index_builder.h"
-#include "table/format.h"
 
 namespace ROCKSDB_NAMESPACE {
 

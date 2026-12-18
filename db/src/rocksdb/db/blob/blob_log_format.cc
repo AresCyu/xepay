@@ -6,8 +6,6 @@
 
 #include "db/blob/blob_log_format.h"
 
-#include <cassert>
-
 #include "util/coding.h"
 #include "util/crc32c.h"
 

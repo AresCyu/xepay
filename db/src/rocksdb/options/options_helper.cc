@@ -7,120 +7,29 @@
 #include <atomic>
 #include <cassert>
 #include <cctype>
-#include <cmath>
-#include <cstdint>
 #include <cstdlib>
-#include <exception>
 #include <set>
-#include <utility>
+#include <unordered_set>
 #include <vector>
 
 #include "options/cf_options.h"
 #include "options/db_options.h"
 #include "rocksdb/cache.h"
 #include "rocksdb/compaction_filter.h"
-#include "rocksdb/comparator.h"
 #include "rocksdb/convenience.h"
-#include "rocksdb/customizable.h"
+#include "rocksdb/filter_policy.h"
+#include "rocksdb/flush_block_policy.h"
 #include "rocksdb/memtablerep.h"
 #include "rocksdb/merge_operator.h"
 #include "rocksdb/options.h"
 #include "rocksdb/rate_limiter.h"
-#include "rocksdb/slice.h"
 #include "rocksdb/slice_transform.h"
 #include "rocksdb/table.h"
 #include "rocksdb/utilities/object_registry.h"
 #include "rocksdb/utilities/options_type.h"
-#include "util/coding.h"
-#include "util/compression.h"
 #include "util/string_util.h"
 
 namespace ROCKSDB_NAMESPACE {
-namespace {
-// Merge-before-filter runs only in compaction; flush, recovery and other table
-// creation paths do not run the merge-before-filter logic. No default case, so
-// that -Wswitch flags a new reason, which must also be added to
-// kAllTableFileCreationReasons.
-bool SupportsMergeBeforeFilter(TableFileCreationReason reason) {
-  switch (reason) {
-    case TableFileCreationReason::kCompaction:
-      return true;
-    case TableFileCreationReason::kFlush:
-    case TableFileCreationReason::kRecovery:
-    case TableFileCreationReason::kMisc:
-    case TableFileCreationReason::kSstFileWriter:
-      return false;
-  }
-  return false;
-}
-
-constexpr TableFileCreationReason kAllTableFileCreationReasons[] = {
-    TableFileCreationReason::kFlush, TableFileCreationReason::kCompaction,
-    TableFileCreationReason::kRecovery, TableFileCreationReason::kMisc,
-    TableFileCreationReason::kSstFileWriter};
-}  // namespace
-
-Status GetCompactionFilterMergeOrder(const CompactionFilter* filter,
-                                     const CompactionFilterFactory* factory,
-                                     TableFileCreationReason reason,
-                                     CompactionFilter::MergeOrder* order) {
-  using Order = CompactionFilter::MergeOrder;
-  const Order filter_order =
-      filter ? filter->GetMergeOrder() : Order::kFilterBeforeMerge;
-  const Order factory_order =
-      factory ? factory->GetMergeOrder() : Order::kFilterBeforeMerge;
-  if (factory && filter && filter_order != factory_order) {
-    return Status::InvalidArgument(
-        "Compaction filter/factory merge order mismatch");
-  }
-  *order = factory ? factory_order : filter_order;
-  if (*order == Order::kMergeBeforeFilter &&
-      !SupportsMergeBeforeFilter(reason)) {
-    return Status::InvalidArgument(
-        "Merge-before-filter is supported only during compaction");
-  }
-  return Status::OK();
-}
-
-bool DeclaresMergeBeforeFilter(const ColumnFamilyOptions& cf_opts) {
-  using Order = CompactionFilter::MergeOrder;
-  return (cf_opts.compaction_filter &&
-          cf_opts.compaction_filter->GetMergeOrder() ==
-              Order::kMergeBeforeFilter) ||
-         (cf_opts.compaction_filter_factory &&
-          cf_opts.compaction_filter_factory->GetMergeOrder() ==
-              Order::kMergeBeforeFilter);
-}
-
-Status MergeBeforeFilterTransactionError() {
-  return Status::NotSupported(
-      "Merge-before-filter does not support WritePrepared or WriteUnprepared "
-      "transactions");
-}
-
-Status ValidateCompactionFilterOptions(const ColumnFamilyOptions& cf_opts) {
-  if (!DeclaresMergeBeforeFilter(cf_opts)) {
-    return Status::OK();
-  }
-  const CompactionFilterFactory* factory =
-      cf_opts.compaction_filter_factory.get();
-  if (factory && factory->GetMergeOrder() ==
-                     CompactionFilter::MergeOrder::kMergeBeforeFilter) {
-    for (TableFileCreationReason reason : kAllTableFileCreationReasons) {
-      if (!SupportsMergeBeforeFilter(reason) &&
-          factory->ShouldFilterTableFileCreation(reason)) {
-        return Status::InvalidArgument(
-            "Merge-before-filter factory selects non-compaction creation");
-      }
-    }
-  }
-  if (cf_opts.comparator && cf_opts.comparator->timestamp_size() != 0) {
-    return Status::NotSupported(
-        "Merge-before-filter does not support user-defined timestamps");
-  }
-  return Status::OK();
-}
-
 ConfigOptions::ConfigOptions() : registry(ObjectRegistry::NewInstance()) {
   env = Env::Default();
 }
@@ -214,8 +123,6 @@ void BuildDBOptions(const ImmutableDBOptions& immutable_db_options,
   options.allow_fallocate = immutable_db_options.allow_fallocate;
   options.is_fd_close_on_exec = immutable_db_options.is_fd_close_on_exec;
   options.stats_dump_period_sec = mutable_db_options.stats_dump_period_sec;
-  options.mutex_hold_log_threshold_us =
-      mutable_db_options.mutex_hold_log_threshold_us;
   options.stats_persist_period_sec =
       mutable_db_options.stats_persist_period_sec;
   options.persist_stats_to_disk = immutable_db_options.persist_stats_to_disk;
@@ -280,8 +187,6 @@ void BuildDBOptions(const ImmutableDBOptions& immutable_db_options,
   options.file_checksum_gen_factory =
       immutable_db_options.file_checksum_gen_factory;
   options.best_efforts_recovery = immutable_db_options.best_efforts_recovery;
-  options.best_efforts_blob_db_repair =
-      immutable_db_options.best_efforts_blob_db_repair;
   options.max_bgerror_resume_count =
       immutable_db_options.max_bgerror_resume_count;
   options.bgerror_resume_retry_interval =
@@ -314,8 +219,6 @@ void BuildDBOptions(const ImmutableDBOptions& immutable_db_options,
       immutable_db_options.metadata_write_temperature;
   options.wal_write_temperature = immutable_db_options.wal_write_temperature;
   options.compaction_service = immutable_db_options.compaction_service;
-  options.use_separate_remote_compaction_pool =
-      mutable_db_options.use_separate_remote_compaction_pool;
   options.use_session_tmp_dir_for_remote_compaction =
       immutable_db_options.use_session_tmp_dir_for_remote_compaction;
   options.calculate_sst_write_lifetime_hint_set =
@@ -438,8 +341,6 @@ void UpdateColumnFamilyOptions(const MutableCFOptions& moptions,
       moptions.memtable_avg_op_scan_flush_trigger;
   cf_opts->min_tombstones_for_range_conversion =
       moptions.min_tombstones_for_range_conversion;
-  cf_opts->range_tombstone_conversion_cache_invalidation_threshold =
-      moptions.range_tombstone_conversion_cache_invalidation_threshold;
 }
 
 void UpdateColumnFamilyOptions(const ImmutableCFOptions& ioptions,
@@ -762,28 +663,14 @@ static bool ParseOptionHelper(void* opt_address, const OptionType& opt_type,
           compaction_stop_style_string_map, value,
           static_cast<CompactionStopStyle*>(opt_address));
     case OptionType::kEncodedString: {
-      // DecodeHex() can write part of the result before it finds a bad digit,
-      // so keep the option unchanged until the whole value decodes.
-      std::string decoded;
-      if (!Slice(value).DecodeHex(&decoded)) {
-        return false;
-      }
-      *static_cast<std::string*>(opt_address) = std::move(decoded);
+      std::string* output_addr = static_cast<std::string*>(opt_address);
+      (Slice(value)).DecodeHex(output_addr);
       break;
     }
     case OptionType::kTemperature: {
       return ParseEnum<Temperature>(temperature_string_map, value,
                                     static_cast<Temperature*>(opt_address));
     }
-    case OptionType::kEnv:
-    case OptionType::kEnum:
-    case OptionType::kStruct:
-    case OptionType::kVector:
-    case OptionType::kConfigurable:
-    case OptionType::kCustomizable:
-    case OptionType::kArray:
-    case OptionType::kStringMap:
-    case OptionType::kUnknown:
     default:
       return false;
   }
@@ -873,15 +760,6 @@ bool SerializeSingleOptionHelper(const void* opt_address,
           temperature_string_map, *static_cast<const Temperature*>(opt_address),
           value);
     }
-    case OptionType::kEnv:
-    case OptionType::kEnum:
-    case OptionType::kStruct:
-    case OptionType::kVector:
-    case OptionType::kConfigurable:
-    case OptionType::kCustomizable:
-    case OptionType::kArray:
-    case OptionType::kStringMap:
-    case OptionType::kUnknown:
     default:
       return false;
   }
@@ -1606,15 +1484,6 @@ static bool AreOptionsEqual(OptionType type, const void* this_offset,
       return IsOptionEqual<std::string>(this_offset, that_offset);
     case OptionType::kTemperature:
       return IsOptionEqual<Temperature>(this_offset, that_offset);
-    case OptionType::kEnv:
-    case OptionType::kEnum:
-    case OptionType::kStruct:
-    case OptionType::kVector:
-    case OptionType::kConfigurable:
-    case OptionType::kCustomizable:
-    case OptionType::kArray:
-    case OptionType::kStringMap:
-    case OptionType::kUnknown:
     default:
       return false;
   }  // End switch

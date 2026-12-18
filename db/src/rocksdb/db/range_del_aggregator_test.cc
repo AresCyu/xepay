@@ -5,7 +5,6 @@
 
 #include "db/range_del_aggregator.h"
 
-#include <iterator>
 #include <memory>
 #include <string>
 #include <vector>
@@ -13,7 +12,7 @@
 #include "db/db_test_util.h"
 #include "db/dbformat.h"
 #include "db/range_tombstone_fragmenter.h"
-#include "table/internal_iterator.h"
+#include "test_util/testutil.h"
 #include "util/vector_iterator.h"
 
 namespace ROCKSDB_NAMESPACE {
@@ -233,29 +232,26 @@ TEST_F(RangeDelAggregatorTest, UntruncatedIter) {
        {InternalValue("e", 8, kTypeRangeDeletion), UncutEndpoint("g"), 8},
        {InternalValue("j", 4, kTypeRangeDeletion), UncutEndpoint("n"), 4}});
 
-  VerifySeek(&iter, bytewise_icmp,
-             {{"d", InternalValue("a", 10, kTypeRangeDeletion),
-               UncutEndpoint("e"), 10, false /* invalid */},
-              {"e", InternalValue("e", 8, kTypeRangeDeletion),
-               UncutEndpoint("g"), 8, false /* invalid */},
-              {"ia", InternalValue("j", 4, kTypeRangeDeletion),
-               UncutEndpoint("n"), 4, false /* invalid */},
-              {"n", InternalValue("", 0, kTypeRangeDeletion), UncutEndpoint(""),
-               0, true /* invalid */},
-              {"", InternalValue("a", 10, kTypeRangeDeletion),
-               UncutEndpoint("e"), 10, false /* invalid */}});
+  VerifySeek(
+      &iter, bytewise_icmp,
+      {{"d", InternalValue("a", 10, kTypeRangeDeletion), UncutEndpoint("e"),
+        10},
+       {"e", InternalValue("e", 8, kTypeRangeDeletion), UncutEndpoint("g"), 8},
+       {"ia", InternalValue("j", 4, kTypeRangeDeletion), UncutEndpoint("n"), 4},
+       {"n", InternalValue("", 0, kTypeRangeDeletion), UncutEndpoint(""), 0,
+        true /* invalid */},
+       {"", InternalValue("a", 10, kTypeRangeDeletion), UncutEndpoint("e"),
+        10}});
 
-  VerifySeekForPrev(&iter, bytewise_icmp,
-                    {{"d", InternalValue("a", 10, kTypeRangeDeletion),
-                      UncutEndpoint("e"), 10, false /* invalid */},
-                     {"e", InternalValue("e", 8, kTypeRangeDeletion),
-                      UncutEndpoint("g"), 8, false /* invalid */},
-                     {"ia", InternalValue("e", 8, kTypeRangeDeletion),
-                      UncutEndpoint("g"), 8, false /* invalid */},
-                     {"n", InternalValue("j", 4, kTypeRangeDeletion),
-                      UncutEndpoint("n"), 4, false /* invalid */},
-                     {"", InternalValue("", 0, kTypeRangeDeletion),
-                      UncutEndpoint(""), 0, true /* invalid */}});
+  VerifySeekForPrev(
+      &iter, bytewise_icmp,
+      {{"d", InternalValue("a", 10, kTypeRangeDeletion), UncutEndpoint("e"),
+        10},
+       {"e", InternalValue("e", 8, kTypeRangeDeletion), UncutEndpoint("g"), 8},
+       {"ia", InternalValue("e", 8, kTypeRangeDeletion), UncutEndpoint("g"), 8},
+       {"n", InternalValue("j", 4, kTypeRangeDeletion), UncutEndpoint("n"), 4},
+       {"", InternalValue("", 0, kTypeRangeDeletion), UncutEndpoint(""), 0,
+        true /* invalid */}});
 }
 
 TEST_F(RangeDelAggregatorTest, UntruncatedIterWithSnapshot) {
@@ -275,29 +271,24 @@ TEST_F(RangeDelAggregatorTest, UntruncatedIterWithSnapshot) {
       {{InternalValue("e", 8, kTypeRangeDeletion), UncutEndpoint("g"), 8},
        {InternalValue("j", 4, kTypeRangeDeletion), UncutEndpoint("n"), 4}});
 
-  VerifySeek(&iter, bytewise_icmp,
-             {{"d", InternalValue("e", 8, kTypeRangeDeletion),
-               UncutEndpoint("g"), 8, false /* invalid */},
-              {"e", InternalValue("e", 8, kTypeRangeDeletion),
-               UncutEndpoint("g"), 8, false /* invalid */},
-              {"ia", InternalValue("j", 4, kTypeRangeDeletion),
-               UncutEndpoint("n"), 4, false /* invalid */},
-              {"n", InternalValue("", 0, kTypeRangeDeletion), UncutEndpoint(""),
-               0, true /* invalid */},
-              {"", InternalValue("e", 8, kTypeRangeDeletion),
-               UncutEndpoint("g"), 8, false /* invalid */}});
+  VerifySeek(
+      &iter, bytewise_icmp,
+      {{"d", InternalValue("e", 8, kTypeRangeDeletion), UncutEndpoint("g"), 8},
+       {"e", InternalValue("e", 8, kTypeRangeDeletion), UncutEndpoint("g"), 8},
+       {"ia", InternalValue("j", 4, kTypeRangeDeletion), UncutEndpoint("n"), 4},
+       {"n", InternalValue("", 0, kTypeRangeDeletion), UncutEndpoint(""), 0,
+        true /* invalid */},
+       {"", InternalValue("e", 8, kTypeRangeDeletion), UncutEndpoint("g"), 8}});
 
-  VerifySeekForPrev(&iter, bytewise_icmp,
-                    {{"d", InternalValue("", 0, kTypeRangeDeletion),
-                      UncutEndpoint(""), 0, true /* invalid */},
-                     {"e", InternalValue("e", 8, kTypeRangeDeletion),
-                      UncutEndpoint("g"), 8, false /* invalid */},
-                     {"ia", InternalValue("e", 8, kTypeRangeDeletion),
-                      UncutEndpoint("g"), 8, false /* invalid */},
-                     {"n", InternalValue("j", 4, kTypeRangeDeletion),
-                      UncutEndpoint("n"), 4, false /* invalid */},
-                     {"", InternalValue("", 0, kTypeRangeDeletion),
-                      UncutEndpoint(""), 0, true /* invalid */}});
+  VerifySeekForPrev(
+      &iter, bytewise_icmp,
+      {{"d", InternalValue("", 0, kTypeRangeDeletion), UncutEndpoint(""), 0,
+        true /* invalid */},
+       {"e", InternalValue("e", 8, kTypeRangeDeletion), UncutEndpoint("g"), 8},
+       {"ia", InternalValue("e", 8, kTypeRangeDeletion), UncutEndpoint("g"), 8},
+       {"n", InternalValue("j", 4, kTypeRangeDeletion), UncutEndpoint("n"), 4},
+       {"", InternalValue("", 0, kTypeRangeDeletion), UncutEndpoint(""), 0,
+        true /* invalid */}});
 }
 
 TEST_F(RangeDelAggregatorTest, TruncatedIterPartiallyCutTombstones) {
@@ -321,26 +312,21 @@ TEST_F(RangeDelAggregatorTest, TruncatedIterPartiallyCutTombstones) {
        {InternalValue("j", 4, kTypeRangeDeletion),
         InternalValue("m", 8, kTypeMaxValid), 4}});
 
-  VerifySeek(&iter, bytewise_icmp,
-             {{"d", InternalValue("d", 7, kTypeMaxValid), UncutEndpoint("e"),
-               10, false /* invalid */},
-              {"e", InternalValue("e", 8, kTypeRangeDeletion),
-               UncutEndpoint("g"), 8, false /* invalid */},
-              {"ia", InternalValue("j", 4, kTypeRangeDeletion),
-               InternalValue("m", 8, kTypeMaxValid), 4, false /* invalid */},
-              {"n", InternalValue("", 0, kTypeRangeDeletion), UncutEndpoint(""),
-               0, true /* invalid */},
-              {"", InternalValue("d", 7, kTypeMaxValid), UncutEndpoint("e"), 10,
-               false /* invalid */}});
+  VerifySeek(
+      &iter, bytewise_icmp,
+      {{"d", InternalValue("d", 7, kTypeMaxValid), UncutEndpoint("e"), 10},
+       {"e", InternalValue("e", 8, kTypeRangeDeletion), UncutEndpoint("g"), 8},
+       {"ia", InternalValue("j", 4, kTypeRangeDeletion),
+        InternalValue("m", 8, kTypeMaxValid), 4, false /* invalid */},
+       {"n", InternalValue("", 0, kTypeRangeDeletion), UncutEndpoint(""), 0,
+        true /* invalid */},
+       {"", InternalValue("d", 7, kTypeMaxValid), UncutEndpoint("e"), 10}});
 
   VerifySeekForPrev(
       &iter, bytewise_icmp,
-      {{"d", InternalValue("d", 7, kTypeMaxValid), UncutEndpoint("e"), 10,
-        false /* invalid */},
-       {"e", InternalValue("e", 8, kTypeRangeDeletion), UncutEndpoint("g"), 8,
-        false /* invalid */},
-       {"ia", InternalValue("e", 8, kTypeRangeDeletion), UncutEndpoint("g"), 8,
-        false /* invalid */},
+      {{"d", InternalValue("d", 7, kTypeMaxValid), UncutEndpoint("e"), 10},
+       {"e", InternalValue("e", 8, kTypeRangeDeletion), UncutEndpoint("g"), 8},
+       {"ia", InternalValue("e", 8, kTypeRangeDeletion), UncutEndpoint("g"), 8},
        {"n", InternalValue("j", 4, kTypeRangeDeletion),
         InternalValue("m", 8, kTypeMaxValid), 4, false /* invalid */},
        {"", InternalValue("", 0, kTypeRangeDeletion), UncutEndpoint(""), 0,
@@ -365,21 +351,19 @@ TEST_F(RangeDelAggregatorTest, TruncatedIterFullyCutTombstones) {
       &iter, bytewise_icmp,
       {{InternalValue("f", 7, kTypeMaxValid), UncutEndpoint("g"), 8}});
 
-  VerifySeek(&iter, bytewise_icmp,
-             {{"d", InternalValue("f", 7, kTypeMaxValid), UncutEndpoint("g"), 8,
-               false /* invalid */},
-              {"f", InternalValue("f", 7, kTypeMaxValid), UncutEndpoint("g"), 8,
-               false /* invalid */},
-              {"j", InternalValue("", 0, kTypeRangeDeletion), UncutEndpoint(""),
-               0, true /* invalid */}});
+  VerifySeek(
+      &iter, bytewise_icmp,
+      {{"d", InternalValue("f", 7, kTypeMaxValid), UncutEndpoint("g"), 8},
+       {"f", InternalValue("f", 7, kTypeMaxValid), UncutEndpoint("g"), 8},
+       {"j", InternalValue("", 0, kTypeRangeDeletion), UncutEndpoint(""), 0,
+        true /* invalid */}});
 
-  VerifySeekForPrev(&iter, bytewise_icmp,
-                    {{"d", InternalValue("", 0, kTypeRangeDeletion),
-                      UncutEndpoint(""), 0, true /* invalid */},
-                     {"f", InternalValue("f", 7, kTypeMaxValid),
-                      UncutEndpoint("g"), 8, false /* invalid */},
-                     {"j", InternalValue("f", 7, kTypeMaxValid),
-                      UncutEndpoint("g"), 8, false /* invalid */}});
+  VerifySeekForPrev(
+      &iter, bytewise_icmp,
+      {{"d", InternalValue("", 0, kTypeRangeDeletion), UncutEndpoint(""), 0,
+        true /* invalid */},
+       {"f", InternalValue("f", 7, kTypeMaxValid), UncutEndpoint("g"), 8},
+       {"j", InternalValue("f", 7, kTypeMaxValid), UncutEndpoint("g"), 8}});
 }
 
 TEST_F(RangeDelAggregatorTest, SingleIterInAggregator) {

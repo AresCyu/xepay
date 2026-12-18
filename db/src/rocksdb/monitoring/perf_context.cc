@@ -184,12 +184,14 @@ struct PerfContextInt {
 PerfContext perf_context;
 #else
 thread_local PerfContext perf_context;
+#if !defined(OS_SOLARIS)
 thread_local constinit PerfContext* perf_context_fast_ptr = nullptr;
 
 PerfContext* InitPerfContextFastPtr() {
   perf_context_fast_ptr = &perf_context;
   return perf_context_fast_ptr;
 }
+#endif
 #endif
 
 PerfContext* get_perf_context() {
@@ -218,12 +220,12 @@ PerfContext* get_perf_context() {
 }
 
 PerfContext::~PerfContext() {
-#if !defined(NPERF_CONTEXT)
+#if !defined(NPERF_CONTEXT) && !defined(OS_SOLARIS)
   ClearPerLevelPerfContext();
 #endif
 }
 
-PerfContext::PerfContext(const PerfContext& other) : PerfContextBase() {
+PerfContext::PerfContext(const PerfContext& other) {
 #ifdef NPERF_CONTEXT
   (void)other;
 #else

@@ -9,28 +9,21 @@
 
 #include "db/compaction/compaction_picker.h"
 
-#include <algorithm>
-#include <cassert>
 #include <cinttypes>
-#include <climits>
 #include <limits>
+#include <queue>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "db/column_family.h"
-#include "db/compaction/compaction.h"
-#include "db/version_set.h"
 #include "file/filename.h"
 #include "logging/log_buffer.h"
 #include "logging/logging.h"
-#include "port/port.h"
-#include "rocksdb/advanced_options.h"
-#include "rocksdb/comparator.h"
-#include "rocksdb/listener.h"
+#include "monitoring/statistics_impl.h"
 #include "test_util/sync_point.h"
-#include "util/autovector.h"
 #include "util/random.h"
+#include "util/string_util.h"
 
 namespace ROCKSDB_NAMESPACE {
 
@@ -771,7 +764,6 @@ Compaction* CompactionPicker::PickCompactionForCompactRange(
         compact_range_options.blob_garbage_collection_policy,
         compact_range_options.blob_garbage_collection_age_cutoff);
 
-    c->SetSkipMissingBlobFiles(compact_range_options.skip_missing_blob_files);
     RegisterCompaction(c);
     vstorage->ComputeCompactionScore(ioptions_, mutable_cf_options,
                                      full_history_ts_low);
@@ -845,8 +837,7 @@ Compaction* CompactionPicker::PickCompactionForCompactRange(
 
   // for BOTTOM LEVEL compaction only, use max_file_num_to_ignore to filter out
   // files that are created during the current compaction.
-  if ((compact_range_options.skip_missing_blob_files ||
-       compact_range_options.bottommost_level_compaction ==
+  if ((compact_range_options.bottommost_level_compaction ==
            BottommostLevelCompaction::kForceOptimized ||
        compact_range_options.bottommost_level_compaction ==
            BottommostLevelCompaction::kIfHaveCompactionFilter) &&
@@ -869,15 +860,15 @@ Compaction* CompactionPicker::PickCompactionForCompactRange(
     if (inputs_shrunk.empty()) {
       return nullptr;
     }
+    if (inputs.size() != inputs_shrunk.size()) {
+      inputs.files.swap(inputs_shrunk);
+    }
     // set covering_the_whole_range to false if there is any file that need to
     // be compacted in the range of inputs[skip_input_index+1, inputs.size())
     for (size_t i = skip_input_index + 1; i < inputs.size(); ++i) {
       if (inputs[i]->fd.GetNumber() < max_file_num_to_ignore) {
         covering_the_whole_range = false;
       }
-    }
-    if (inputs.size() != inputs_shrunk.size()) {
-      inputs.files.swap(inputs_shrunk);
     }
   }
 
@@ -965,8 +956,6 @@ Compaction* CompactionPicker::PickCompactionForCompactRange(
       compact_range_options.blob_garbage_collection_policy,
       compact_range_options.blob_garbage_collection_age_cutoff);
 
-  compaction->SetSkipMissingBlobFiles(
-      compact_range_options.skip_missing_blob_files);
   TEST_SYNC_POINT_CALLBACK("CompactionPicker::CompactRange:Return", compaction);
   RegisterCompaction(compaction);
 

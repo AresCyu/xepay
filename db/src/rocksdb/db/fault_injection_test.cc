@@ -60,7 +60,7 @@ class FaultInjectionTest
   // When need to make sure data is persistent, call DB::CompactRange()
   bool sync_use_compact_;
 
-  bool sequential_order_ = false;
+  bool sequential_order_;
 
  public:
   enum ExpectedVerifResult { kValExpectFound, kValExpectNoError };
@@ -356,7 +356,7 @@ class FaultInjectionTest
   }
 
  private:
-  Env* system_env_ = nullptr;
+  Env* system_env_;
   std::shared_ptr<Env> env_guard_;
 };
 

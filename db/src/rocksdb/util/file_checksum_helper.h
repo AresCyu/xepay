@@ -5,17 +5,9 @@
 
 #pragma once
 
-#include <cassert>
-#include <cstddef>
-#include <cstdint>
-#include <memory>
-#include <string>
 #include <unordered_map>
-#include <utility>
 
 #include "rocksdb/file_checksum.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
 #include "util/coding.h"
 #include "util/crc32c.h"
 #include "util/math.h"
@@ -35,7 +27,7 @@ inline std::string ChecksumInt32ToHex(uint32_t checksum_value) {
 // will be used as the default checksum method for SST file checksum
 class FileChecksumGenCrc32c : public FileChecksumGenerator {
  public:
-  explicit FileChecksumGenCrc32c(const FileChecksumGenContext& /*context*/) {
+  FileChecksumGenCrc32c(const FileChecksumGenContext& /*context*/) {
     checksum_ = 0;
   }
 

@@ -14,9 +14,8 @@
 #include <cinttypes>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
-#include <limits>
 
+#include "port/port.h"
 #include "util/cast_util.h"
 
 namespace ROCKSDB_NAMESPACE {

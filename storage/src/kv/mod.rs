@@ -5,14 +5,11 @@
 //! The key-value store under the state database and the block index.
 //!
 //! The node needs very little from its store: get, put, delete, an atomic batch with an optional
-//! fsync, a flush, and "every entry". This module is that small surface, so the engine under it can
-//! be chosen at build time:
+//! fsync, a flush, and "every entry". This module is that small surface. The engine under it is
+//! RocksDB (C++), the copy in `db/src/rocksdb/` (tag v11.13.2), built by `build.rs` with CMake and
+//! linked statically, see `rocksdb.rs`. No database crate is imported.
 //!
-//! - default: `rusty-leveldb` (pure Rust), see `rusty.rs`;
-//! - `--features rocksdb`: RocksDB (C++), the copy in `db/src/rocksdb/`, built by `build.rs` with CMake
-//!   and linked statically, see `rocksdb.rs`.
-//!
-//! The contract is the same for both, and `tests/src/integration/kv_test.rs` holds both to it:
+//! The contract, held by `tests/src/integration/kv_test.rs`:
 //!
 //! - a read that fails is an `Err`, never a `None` ("not found");
 //! - a value is never empty (an empty value cannot be told from "absent" through every C
@@ -21,32 +18,27 @@
 //!   log, and then this module syncs the log, the manifest and the directory itself, so that a
 //!   file created since the last sync cannot vanish in a power loss;
 //! - a database directory records the engine that created it, in a file NEXT TO the directory
-//!   (`index` has `index.engine`), and another engine refuses to open it (see
-//!   `docs/NATIVE_ROCKSDB.md`). The record is not inside the directory because `rusty-leveldb`
-//!   refuses to open a directory that holds a file whose name it does not know.
+//!   (`index` has `index.engine`), and a build of another engine refuses to open it (see
+//!   `docs/NATIVE_ROCKSDB.md`). Data folders from before RocksDB (made by the pure-Rust engine
+//!   that earlier builds used) are recognised as such; `set_aside` moves one out of the way so that
+//!   the node can rebuild it from the block files.
 
 use std::path::{Path, PathBuf};
 
-#[cfg(feature = "rocksdb")]
 mod rocksdb;
-#[cfg(not(feature = "rocksdb"))]
-mod rusty;
 
-#[cfg(feature = "rocksdb")]
 use rocksdb::Engine;
-#[cfg(not(feature = "rocksdb"))]
-use rusty::Engine;
 
 /// Which engine this build uses.
-#[cfg(feature = "rocksdb")]
 pub const ENGINE: &str = "rocksdb";
-/// Which engine this build uses.
-#[cfg(not(feature = "rocksdb"))]
-pub const ENGINE: &str = "rusty-leveldb";
+
+/// The engine that made every database before RocksDB: a directory that holds a database and has
+/// no marker was made by it.
+pub const LEGACY_ENGINE: &str = "rusty-leveldb";
 
 /// The name that the first builds that had a marker gave to a file INSIDE the database
-/// directory. `rusty-leveldb` fails with `While parsing "XEPAY_ENGINE": unknown file type` when it
-/// finds it, so it is moved out of the directory the next time the directory is opened.
+/// directory. The pure-Rust engine failed with `While parsing "XEPAY_ENGINE": unknown file type`
+/// when it found it, so it is moved out of the directory the next time the directory is opened.
 pub const LEGACY_ENGINE_MARKER: &str = "XEPAY_ENGINE";
 
 /// The suffix of the file next to a database directory that names the engine that created it.
@@ -130,8 +122,8 @@ pub fn marker_path(dir: &Path) -> PathBuf {
     dir.with_file_name(format!("{}{}", name, ENGINE_MARKER_SUFFIX))
 }
 
-/// An earlier build wrote the marker inside the database directory, where `rusty-leveldb` cannot
-/// stand it. Move it out: its content becomes the marker next to the directory (unless that one
+/// An earlier build wrote the marker inside the database directory, where the pure-Rust engine
+/// could not stand it. Move it out: its content becomes the marker next to the directory (unless that one
 /// already exists), and the file in the directory is removed.
 fn migrate_legacy_marker(dir: &Path) -> Result<(), String> {
     let old = dir.join(LEGACY_ENGINE_MARKER);
@@ -148,19 +140,56 @@ fn migrate_legacy_marker(dir: &Path) -> Result<(), String> {
     std::fs::remove_file(&old).map_err(|e| format!("cannot remove {}: {}", old.display(), e))
 }
 
+/// The engine that made the database in `dir`: `None` when `dir` holds no database.
+fn engine_of(dir: &Path) -> Result<Option<String>, String> {
+    migrate_legacy_marker(dir)?;
+    if !holds_a_database(dir) {
+        return Ok(None);
+    }
+    let marker = marker_path(dir);
+    match std::fs::read_to_string(&marker) {
+        Ok(text) => Ok(Some(text.trim().to_string())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Some(LEGACY_ENGINE.to_string())),
+        Err(e) => Err(format!("cannot read {}: {}", marker.display(), e)),
+    }
+}
+
+/// Move the database in `dir` out of the way when ANOTHER engine made it, so that a new one can
+/// be created there. The folder is renamed to `<dir>.<engine>` (with a number added when that name
+/// is taken) and its marker is removed; nothing is deleted. Returns the new name, or `None` when
+/// `dir` holds no database, or one of this engine.
+pub fn set_aside(dir: &Path) -> Result<Option<PathBuf>, String> {
+    let found = match engine_of(dir)? {
+        Some(found) if found != ENGINE => found,
+        _ => return Ok(None),
+    };
+    let name = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "db".to_string());
+    let mut target = dir.with_file_name(format!("{}.{}", name, found));
+    let mut n = 1u32;
+    while target.exists() {
+        n += 1;
+        target = dir.with_file_name(format!("{}.{}.{}", name, found, n));
+    }
+    std::fs::rename(dir, &target)
+        .map_err(|e| format!("cannot move {} to {}: {}", dir.display(), target.display(), e))?;
+    match std::fs::remove_file(marker_path(dir)) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("cannot remove the marker of {}: {}", dir.display(), e)),
+    }
+    Ok(Some(target))
+}
+
 /// Check the engine marker of `dir` before the engine touches it. A directory without a marker
-/// that holds a database was made before markers existed, by `rusty-leveldb`. A marker of a
+/// that holds a database was made before markers existed, by the pure-Rust engine. A marker of a
 /// directory that holds no database (it was wiped) says nothing: the database there is new.
 fn check_marker(dir: &Path) -> Result<(), String> {
-    migrate_legacy_marker(dir)?;
-    let marker = marker_path(dir);
-    if !holds_a_database(dir) {
-        return Ok(()); // a new database
-    }
-    let found = match std::fs::read_to_string(&marker) {
-        Ok(text) => text.trim().to_string(),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "rusty-leveldb".to_string(),
-        Err(e) => return Err(format!("cannot read {}: {}", marker.display(), e)),
+    let found = match engine_of(dir)? {
+        Some(found) => found,
+        None => return Ok(()), // a new database
     };
     if found == ENGINE {
         return Ok(());
@@ -169,8 +198,9 @@ fn check_marker(dir: &Path) -> Result<(), String> {
         return Ok(());
     }
     Err(format!(
-        "{}: {} was written by {} and this build uses {}. Use the build that wrote it, or back the \
-         directory up and set {}=1 (see docs/NATIVE_ROCKSDB.md)",
+        "{}: {} was written by {} and this build uses {}. The node moves such a folder aside and \
+         rebuilds it from the block files; to open it anyway, back it up and set {}=1 \
+         (see docs/NATIVE_ROCKSDB.md)",
         ENGINE_MISMATCH,
         dir.display(),
         found,

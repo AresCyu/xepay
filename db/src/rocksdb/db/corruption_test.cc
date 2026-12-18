@@ -7,53 +7,29 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file. See the AUTHORS file for names of contributors.
 
-#include <algorithm>
-#include <atomic>
-#include <cassert>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+
 #include <cinttypes>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <functional>
-#include <initializer_list>
-#include <memory>
-#include <string>
-#include <tuple>
-#include <vector>
 
 #include "db/db_impl/db_impl.h"
 #include "db/db_test_util.h"
 #include "db/log_format.h"
 #include "db/version_set.h"
 #include "file/filename.h"
-#include "file/random_access_file_reader.h"
-#include "gtest/gtest.h"
-#include "options/cf_options.h"
 #include "port/stack_trace.h"
-#include "rocksdb/advanced_cache.h"
 #include "rocksdb/cache.h"
 #include "rocksdb/convenience.h"
 #include "rocksdb/db.h"
 #include "rocksdb/env.h"
-#include "rocksdb/file_system.h"
-#include "rocksdb/io_status.h"
-#include "rocksdb/iterator.h"
-#include "rocksdb/memtablerep.h"
-#include "rocksdb/metadata.h"
 #include "rocksdb/options.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
-#include "rocksdb/status.h"
 #include "rocksdb/table.h"
-#include "rocksdb/types.h"
-#include "rocksdb/utilities/transaction.h"
 #include "rocksdb/utilities/transaction_db.h"
 #include "rocksdb/write_batch.h"
 #include "table/block_based/block_based_table_builder.h"
-#include "table/format.h"
 #include "table/meta_blocks.h"
 #include "table/mock_table.h"
-#include "test_util/sync_point.h"
 #include "test_util/testharness.h"
 #include "test_util/testutil.h"
 #include "util/cast_util.h"
@@ -108,7 +84,7 @@ class CorruptionTest : public testing::Test {
     EXPECT_OK(
         test::CreateEnvFromSystem(ConfigOptions(), &base_env_, &env_guard_));
     EXPECT_NE(base_env_, nullptr);
-    fs_ = std::make_shared<ErrorFS>(base_env_->GetFileSystem());
+    fs_.reset(new ErrorFS(base_env_->GetFileSystem()));
     env_ = NewCompositeEnv(fs_);
     options_.wal_recovery_mode = WALRecoveryMode::kTolerateCorruptedTailRecords;
     options_.env = env_.get();
@@ -130,7 +106,7 @@ class CorruptionTest : public testing::Test {
     SyncPoint::GetInstance()->LoadDependency({});
     SyncPoint::GetInstance()->ClearAllCallBacks();
     db_.reset();
-    if (getenv("KEEP_DB")) {  // NOLINT(concurrency-mt-unsafe)
+    if (getenv("KEEP_DB")) {
       fprintf(stdout, "db is still at %s\n", dbname_.c_str());
     } else {
       Options opts;
@@ -319,17 +295,8 @@ class CorruptionTest : public testing::Test {
       case FileType::kWalFile:
         path = LogFileName(dbname_, number);
         break;
-      case FileType::kDBLockFile:
-      case FileType::kTableFile:
-      case FileType::kDescriptorFile:
-      case FileType::kCurrentFile:
-      case FileType::kTempFile:
-      case FileType::kInfoLogFile:
-      case FileType::kMetaDatabase:
-      case FileType::kIdentityFile:
-      case FileType::kOptionsFile:
-      case FileType::kBlobFile:
-      case FileType::kCompactionProgressFile:
+      // TODO: Add other file types as this method is being used for those file
+      // types.
       default:
         return;
     }

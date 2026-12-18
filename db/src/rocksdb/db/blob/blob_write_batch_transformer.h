@@ -17,7 +17,6 @@
 #include "rocksdb/rocksdb_namespace.h"
 #include "rocksdb/slice.h"
 #include "rocksdb/status.h"
-#include "rocksdb/wide_columns.h"
 #include "rocksdb/write_batch.h"
 #include "util/hash_containers.h"
 

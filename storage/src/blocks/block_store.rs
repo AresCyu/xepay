@@ -36,23 +36,18 @@ pub struct BlockStore {
 
 /// The block index of every folder that was opened, for the whole life of the process.
 ///
-/// The index is a LevelDB. Dropping an open LevelDB handle that holds many entries ended in a
-/// recursion that overflowed the stack and aborted the node (see the note in `cmd/src/xepayd.rs`).
-/// The store used to be opened and dropped for every saved block, so a long mining run
-/// ("thread 'rpc-conn' has overflowed its stack") hit it sooner or later. The index is now opened
-/// once per folder and is never dropped. That is also much faster, and it is how the reference
-/// node works: one database handle for the life of the process.
+/// The index used to be opened and dropped for every saved block (with the pure-Rust engine that
+/// earlier builds used, dropping a handle that held many entries was suspected of a recursion
+/// that overflowed the stack, see the note in `cmd/src/xepayd.rs`). The index is opened once per
+/// folder and kept for the life of the process. That is also much faster, and it is how the
+/// reference node works: one database handle for the life of the process.
 static OPEN_INDEXES: OnceLock<Mutex<HashMap<PathBuf, Arc<BlockIndex>>>> = OnceLock::new();
 
-/// Let go of an index handle whose folder was removed. The pure-Rust engine's handle is forgotten
-/// (see above). The RocksDB handle is dropped: its destructor is sound, and a handle that
-/// is only forgotten keeps the in-process lock of that path, so the folder could never be opened
+/// Let go of an index handle whose folder was removed. The handle is dropped: a handle that is
+/// only forgotten keeps the in-process lock of that path, so the folder could never be opened
 /// again ("already held by process").
 fn retire(old: Arc<BlockIndex>) {
-    #[cfg(feature = "rocksdb")]
     drop(old);
-    #[cfg(not(feature = "rocksdb"))]
-    std::mem::forget(old);
 }
 
 fn shared_index(index_path: &Path) -> Result<Arc<BlockIndex>, String> {
@@ -63,15 +58,28 @@ fn shared_index(index_path: &Path) -> Result<Arc<BlockIndex>, String> {
         if index_path.is_dir() {
             return Ok(Arc::clone(existing));
         }
-        // The folder was removed or replaced under us: the handle is useless. It is
-        // forgotten, never dropped (see above), and the folder is opened again below.
+        // The folder was removed or replaced under us: the handle is useless. It is let go
+        // (see `retire`), and the folder is opened again below.
         if let Some(old) = open.remove(index_path) {
             retire(old);
         }
     }
 
-    // The index is a LevelDB that only one opener can hold at a time. Another process (or a
-    // handle that was forgotten above) may hold it for a moment; wait for it instead of
+    // An index that the pure-Rust engine of earlier builds made cannot be read by this build.
+    // It is derived data (the block files hold every block), so the folder is moved aside, nothing
+    // is deleted, and a new index is made. `load_chain` then rebuilds it from the block files.
+    match crate::storage::kv::set_aside(index_path) {
+        Ok(Some(old)) => eprintln!(
+            "[node] the block index was made by another storage engine; it was moved to {} and a new \
+             one is made from the block files",
+            old.display()
+        ),
+        Ok(None) => {}
+        Err(e) => return Err(e),
+    }
+
+    // The index is a database that only one opener can hold at a time. Another process may hold
+    // it for a moment; wait for it instead of
     // failing, because callers such as `save_block_only` treat a failure here as "the block
     // could not be persisted". Real errors are returned immediately.
     let mut attempts = 0u32;

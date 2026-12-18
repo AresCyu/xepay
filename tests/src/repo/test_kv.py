@@ -11,12 +11,16 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 class KvLayerTests(unittest.TestCase):
-    def test_only_the_rusty_engine_file_touches_the_rusty_leveldb_crate(self):
+    def test_no_database_crate_is_imported_and_the_pure_rust_engine_is_gone(self):
+        self.assertFalse((ROOT / "storage/src/kv/rusty.rs").exists())
+        cargo = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+        for crate in ("rusty-leveldb", "leveldb", "librocksdb-sys", "rocksdb ="):
+            self.assertNotIn(crate, cargo, crate)
+        lock = (ROOT / "Cargo.lock").read_text(encoding="utf-8")
+        self.assertNotIn("rusty-leveldb", lock)
         for path in ROOT.rglob("*.rs"):
             rel = path.relative_to(ROOT).as_posix()
-            if rel.startswith(("target/", "fuzz/target/", "benches/target/")):
-                continue
-            if rel == "storage/src/kv/rusty.rs":
+            if rel.startswith(("target/", "fuzz/target/", "benches/target/", "db/src/rocksdb/")):
                 continue
             self.assertNotIn("rusty_leveldb", path.read_text(encoding="utf-8"), rel)
 
@@ -25,12 +29,17 @@ class KvLayerTests(unittest.TestCase):
             text = (ROOT / rel).read_text(encoding="utf-8")
             self.assertIn("crate::storage::kv::", text, rel)
 
-    def test_the_rocksdb_feature_exists_and_adds_no_crate(self):
+    def test_rocksdb_is_the_only_engine_and_there_is_no_feature_for_it(self):
         cargo = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
-        self.assertRegex(cargo, r"(?m)^rocksdb = \[\]$")
-        self.assertNotIn("librocksdb-sys", cargo)
-        self.assertNotIn("native-leveldb", cargo)
+        self.assertNotRegex(cargo, r"(?m)^rocksdb = ")
         self.assertRegex(cargo, r'(?m)^build = "build.rs"$')
+        for path in ROOT.rglob("*.rs"):
+            rel = path.relative_to(ROOT).as_posix()
+            if rel.startswith(("target/", "fuzz/target/", "benches/target/", "db/src/rocksdb/")):
+                continue
+            self.assertNotIn('feature = "rocksdb"', path.read_text(encoding="utf-8"), rel)
+        kv = (ROOT / "storage/src/kv/mod.rs").read_text(encoding="utf-8")
+        self.assertIn('pub const ENGINE: &str = "rocksdb";', kv)
 
     def test_nothing_of_the_old_leveldb_engine_is_left(self):
         self.assertFalse((ROOT / "leveldb").exists())
@@ -52,13 +61,14 @@ class KvLayerTests(unittest.TestCase):
         self.assertNotIn("#[link", text)  # build.rs links the library
         self.assertIn("Apache License 2.0", text)
 
-    def test_build_rs_builds_only_with_the_feature_and_links_statically(self):
+    def test_build_rs_always_builds_rocksdb_and_links_statically(self):
         build = (ROOT / "build.rs").read_text(encoding="utf-8")
-        self.assertIn("CARGO_FEATURE_ROCKSDB", build)
+        self.assertNotIn("CARGO_FEATURE_ROCKSDB", build)
+        self.assertIn("build_rocksdb();", build)
         self.assertIn("cargo:rustc-link-lib=static=rocksdb", build)
         self.assertIn("cargo:rustc-link-lib=static=stdc++", build)
         self.assertIn("-print-file-name=libstdc++.a", build)
-        self.assertIn("cross-compiling the rocksdb feature", build)
+        self.assertIn("cross-compiling the node", build)
         self.assertIn("cargo:rerun-if-env-changed=CXX", build)
 
     def test_the_cmake_options_switch_off_everything_the_node_does_not_use(self):
@@ -94,10 +104,10 @@ class KvLayerTests(unittest.TestCase):
     def test_the_copy_is_the_recorded_version_and_has_the_c_api(self):
         version = (ROOT / "db/src/rocksdb/include/rocksdb/version.h").read_text(encoding="utf-8")
         parts = [re.search(r"#define ROCKSDB_%s (\d+)" % k, version).group(1) for k in ("MAJOR", "MINOR", "PATCH")]
-        self.assertEqual(".".join(parts), "11.17.0")
+        self.assertEqual(".".join(parts), "11.13.2")  # the stable tag v11.13.2, not a branch
         note = (ROOT / "docs/vendor/rocksdb.md").read_text(encoding="utf-8")
-        self.assertIn("11.17.0", note)
-        self.assertIn("not recorded", note)
+        self.assertIn("v11.13.2", note)
+        self.assertIn("tag", note)
         self.assertIn("sha256sum -c", note)
         self.assertTrue((ROOT / "db/src/rocksdb/db/c.cc").is_file())
 
@@ -154,17 +164,13 @@ class KvLayerTests(unittest.TestCase):
                 continue
             self.assertIn(name + "(o, ", smoke, name)
 
-    def test_the_rusty_engine_reads_with_get_at_so_that_a_failed_read_is_an_error(self):
-        text = (ROOT / "storage/src/kv/rusty.rs").read_text(encoding="utf-8")
-        self.assertIn(".get_at(&snapshot, key)", text)
-        self.assertNotIn("self.db.get(", text)
-
     def test_the_store_refuses_empty_values_marks_the_engine_and_syncs_the_directory(self):
         text = (ROOT / "storage/src/kv/mod.rs").read_text(encoding="utf-8")
         self.assertIn("an empty value is not supported", text)
         self.assertIn("marker_path", text)
         self.assertIn("LEGACY_ENGINE_MARKER", text)
-        # the marker is not written inside the database directory (rusty-leveldb refuses it)
+        self.assertIn("pub fn set_aside", text)
+        # the marker is not written inside the database directory
         self.assertNotIn("path.join(ENGINE_MARKER)", text)
         self.assertNotIn("dir.join(ENGINE_MARKER)", text)
         self.assertIn("sync_leveldb_dir", text)
@@ -188,10 +194,13 @@ class KvLayerTests(unittest.TestCase):
         for what in ("tip marker", "public key registry", "account"):
             self.assertIn('self.note_fault("%s"' % what, text)
 
-    def test_the_block_index_handle_is_dropped_for_rocksdb(self):
+    def test_the_block_index_handle_is_dropped_and_an_old_index_is_moved_aside(self):
         text = (ROOT / "storage/src/blocks/block_store.rs").read_text(encoding="utf-8")
-        self.assertIn('#[cfg(feature = "rocksdb")]\n    drop(old);', text)
-        self.assertIn('#[cfg(not(feature = "rocksdb"))]\n    std::mem::forget(old);', text)
+        self.assertIn("fn retire(old: Arc<BlockIndex>) {\n    drop(old);", text)
+        self.assertNotIn("forget", text.replace("was forgotten", ""))
+        self.assertIn("crate::storage::kv::set_aside(index_path)", text)
+        node = (ROOT / "storage/src/mod.rs").read_text(encoding="utf-8")
+        self.assertIn("repair::has_block_records(store.directory())", node)
 
     def test_the_document_names_the_license_the_requirements_and_the_backup_step(self):
         doc = (ROOT / "docs/NATIVE_ROCKSDB.md").read_text(encoding="utf-8")
@@ -201,6 +210,11 @@ class KvLayerTests(unittest.TestCase):
         self.assertIn("scripts/src/check-rocksdb-build.sh", doc)
         self.assertIn("cp -a ~/.xepay ~/.xepay.bak", doc)
         self.assertIn("not proven", doc)
+
+    def test_the_copy_is_pruned_of_what_the_node_does_not_build(self):
+        base = ROOT / "db/src/rocksdb"
+        for left_out in ("java", "docs", "examples", "microbench", "fuzz", ".github", "claude_md"):
+            self.assertFalse((base / left_out).exists(), left_out)
 
     def test_the_lock_errors_of_rocksdb_are_recognised(self):
         text = (ROOT / "storage/src/blocks/block_index.rs").read_text(encoding="utf-8")

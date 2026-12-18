@@ -150,7 +150,8 @@ bool treenode::add_shared_owner(TXNID txnid) {
     m_owners->insert(m_txnid);
     m_txnid = TXNID_SHARED;
   }
-  return m_owners->insert(txnid).second;
+  m_owners->insert(txnid);
+  return true;
 }
 
 void treenode::free(treenode *node) {
@@ -219,7 +220,7 @@ treenode *treenode::find_node_with_overlapping_child(
 }
 
 bool treenode::insert(const keyrange &range, TXNID txnid, bool is_shared) {
-  bool rc = true;
+  int rc = true;
   // choose a child to check. if that child is null, then insert the new node
   // there. otherwise recur down that child's subtree
   keyrange::comparison c = range.compare(*m_cmp, m_range);
@@ -229,7 +230,7 @@ bool treenode::insert(const keyrange &range, TXNID txnid, bool is_shared) {
       left_child = treenode::alloc(m_cmp, range, txnid, is_shared);
       m_left_child.set(left_child);
     } else {
-      rc = left_child->insert(range, txnid, is_shared);
+      left_child->insert(range, txnid, is_shared);
       left_child->mutex_unlock();
     }
   } else if (c == keyrange::comparison::GREATER_THAN) {
@@ -239,7 +240,7 @@ bool treenode::insert(const keyrange &range, TXNID txnid, bool is_shared) {
       right_child = treenode::alloc(m_cmp, range, txnid, is_shared);
       m_right_child.set(right_child);
     } else {
-      rc = right_child->insert(range, txnid, is_shared);
+      right_child->insert(range, txnid, is_shared);
       right_child->mutex_unlock();
     }
   } else if (c == keyrange::comparison::EQUALS) {

@@ -6,22 +6,13 @@
 #pragma once
 
 #include <atomic>
-#include <cstdint>
 #include <fstream>
-#include <memory>
-#include <string>
 
 #include "monitoring/instrumented_mutex.h"
 #include "rocksdb/block_cache_trace_writer.h"
-#include "rocksdb/env.h"
 #include "rocksdb/options.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
-#include "rocksdb/status.h"
-#include "rocksdb/system_clock.h"
 #include "rocksdb/table_reader_caller.h"
 #include "rocksdb/trace_reader_writer.h"
-#include "rocksdb/trace_record.h"
 #include "trace_replay/trace_replay.h"
 
 namespace ROCKSDB_NAMESPACE {
@@ -76,8 +67,7 @@ class BlockCacheTraceHelper {
 // 6. BlockBasedTable::ApproximateOffsetOf. (kCompaction or
 // kUserApproximateSize).
 struct BlockCacheLookupContext {
-  explicit BlockCacheLookupContext(const TableReaderCaller& _caller)
-      : caller(_caller) {}
+  BlockCacheLookupContext(const TableReaderCaller& _caller) : caller(_caller) {}
   BlockCacheLookupContext(const TableReaderCaller& _caller, uint64_t _get_id,
                           bool _get_from_user_specified_snapshot)
       : caller(_caller),
@@ -152,7 +142,7 @@ class BlockCacheTraceWriterImpl : public BlockCacheTraceWriter {
 };
 
 // Write a trace record in human readable format, see
-// https://github.com/meta/rocksdb/wiki/Block-cache-analysis-and-simulation-tools#trace-format
+// https://github.com/facebook/rocksdb/wiki/Block-cache-analysis-and-simulation-tools#trace-format
 // for details.
 class BlockCacheHumanReadableTraceWriter {
  public:
@@ -174,7 +164,7 @@ class BlockCacheHumanReadableTraceWriter {
 // BlockCacheTraceWriter using a user provided TraceReader.
 class BlockCacheTraceReader {
  public:
-  explicit BlockCacheTraceReader(std::unique_ptr<TraceReader>&& reader);
+  BlockCacheTraceReader(std::unique_ptr<TraceReader>&& reader);
   virtual ~BlockCacheTraceReader() = default;
   // No copy and move.
   BlockCacheTraceReader(const BlockCacheTraceReader&) = delete;
@@ -191,12 +181,11 @@ class BlockCacheTraceReader {
 };
 
 // Read a trace record in human readable format, see
-// https://github.com/meta/rocksdb/wiki/Block-cache-analysis-and-simulation-tools#trace-format
+// https://github.com/facebook/rocksdb/wiki/Block-cache-analysis-and-simulation-tools#trace-format
 // for detailed.
 class BlockCacheHumanReadableTraceReader : public BlockCacheTraceReader {
  public:
-  explicit BlockCacheHumanReadableTraceReader(
-      const std::string& trace_file_path);
+  BlockCacheHumanReadableTraceReader(const std::string& trace_file_path);
 
   ~BlockCacheHumanReadableTraceReader() override;
 

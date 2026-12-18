@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <atomic>
 #include <deque>
-#include <memory>
 #include <sstream>
 #include <string>
 
@@ -31,8 +30,6 @@
 namespace ROCKSDB_NAMESPACE {
 
 #define DEFAULT_DECREMENT 8 * 1024
-
-class AtomicCacheReservationManager;
 
 struct IOOptions;
 class RandomAccessFileReader;
@@ -68,7 +65,6 @@ struct BufferInfo {
     buffer_.Clear();
     initial_end_offset_ = 0;
     async_req_len_ = 0;
-    async_debug_context_.reset();
   }
 
   AlignedBuffer buffer_;
@@ -88,11 +84,6 @@ struct BufferInfo {
   void* io_handle_ = nullptr;
 
   IOHandleDeleter del_fn_ = nullptr;
-
-  // Heap copy of the caller's per-IO context, retained through completion and
-  // handle cleanup. Enabled only when read_source_state is non-null; filesystem
-  // diagnostics stay local to this copy while the source byte remains shared.
-  std::shared_ptr<IODebugContext> async_debug_context_;
 
   // initial_end_offset is used to keep track of the end offset of the buffer
   // that was originally called. It's helpful in case of autotuning of readahead
@@ -193,7 +184,7 @@ class FilePrefetchBuffer {
   // NOTE: FilePrefetchBuffer is incompatible with prefetching from
   // RandomAccessFileReaders using mmap reads, so it is common to use
   // `!use_mmap_reads` for the `enable` parameter.
-  explicit FilePrefetchBuffer(
+  FilePrefetchBuffer(
       const ReadaheadParams& readahead_params = {}, bool enable = true,
       bool track_min_offset = false, FileSystem* fs = nullptr,
       SystemClock* clock = nullptr, Statistics* stats = nullptr,
@@ -304,24 +295,9 @@ class FilePrefetchBuffer {
       delete overlap_buf_;
       overlap_buf_ = nullptr;
     }
-
-    ReleaseCacheReservation();
   }
 
   bool Enabled() const { return enable_; }
-
-  // Charges the memory of the prefetch buffers to `cache_res_mgr`, which may
-  // be shared with other objects. The charge follows the total capacity of the
-  // buffers and is released when this object is destroyed.
-  //
-  // Charging is best effort: if the reservation for a capacity increase fails
-  // (e.g. a full cache with strict capacity limit), the increase stays
-  // uncharged and the read continues. A later buffer allocation retries the
-  // charge.
-  //
-  // REQUIRES: no cache reservation manager has been set yet.
-  void SetCacheReservationManager(
-      std::shared_ptr<AtomicCacheReservationManager> cache_res_mgr);
 
   // Called externally by user to only load data into the buffer from a file
   // with num_buffers_ should be set to default(1).
@@ -340,7 +316,7 @@ class FilePrefetchBuffer {
   // BlobFileCache::GetBlobFileReader, after we have already allocated a new
   // FilePrefetchBuffer.
   Status Prefetch(const IOOptions& opts, RandomAccessFileReader* reader,
-                  uint64_t offset, size_t n, IODebugContext* dbg = nullptr);
+                  uint64_t offset, size_t n);
 
   // Request for reading the data from a file asynchronously.
   // If data already exists in the buffer, result will be updated.
@@ -353,8 +329,7 @@ class FilePrefetchBuffer {
   // If data already exist in the buffer, it will return Status::OK, otherwise
   // it will send asynchronous request and return Status::TryAgain.
   Status PrefetchAsync(const IOOptions& opts, RandomAccessFileReader* reader,
-                       uint64_t offset, size_t n, Slice* result,
-                       IODebugContext* dbg = nullptr);
+                       uint64_t offset, size_t n, Slice* result);
 
   // Tries returning the data for a file read from this buffer if that data is
   // in the buffer.
@@ -371,8 +346,7 @@ class FilePrefetchBuffer {
   // for_compaction        : true if cache read is done for compaction read.
   bool TryReadFromCache(const IOOptions& opts, RandomAccessFileReader* reader,
                         uint64_t offset, size_t n, Slice* result, Status* s,
-                        bool for_compaction = false,
-                        IODebugContext* dbg = nullptr);
+                        bool for_compaction = false);
 
   // The minimum `offset` ever passed to TryReadFromCache(). This will nly be
   // tracked if track_min_offset = true.
@@ -448,8 +422,6 @@ class FilePrefetchBuffer {
     }
   }
 
-  size_t TEST_GetTotalBufferCapacity() const { return TotalBufferCapacity(); }
-
  private:
   // Calculates roundoff offset and length to be prefetched based on alignment
   // and data present in buffer_. It also allocates new buffer or refit tail if
@@ -469,16 +441,16 @@ class FilePrefetchBuffer {
 
   Status PrefetchInternal(const IOOptions& opts, RandomAccessFileReader* reader,
                           uint64_t offset, size_t length, size_t readahead_size,
-                          bool& copy_to_third_buffer, IODebugContext* dbg);
+                          bool& copy_to_third_buffer);
 
   Status Read(BufferInfo* buf, const IOOptions& opts,
               RandomAccessFileReader* reader, uint64_t read_len,
               uint64_t aligned_useful_len, uint64_t start_offset,
-              bool use_fs_buffer, IODebugContext* dbg);
+              bool use_fs_buffer);
 
   Status ReadAsync(BufferInfo* buf, const IOOptions& opts,
                    RandomAccessFileReader* reader, uint64_t read_len,
-                   uint64_t start_offset, IODebugContext* dbg);
+                   uint64_t start_offset);
 
   // Copy the data from src to overlap_buf_.
   void CopyDataToOverlapBuffer(BufferInfo* src, uint64_t& offset,
@@ -556,14 +528,14 @@ class FilePrefetchBuffer {
   // Reuses the file system allocated buffer to avoid an extra copy
   IOStatus FSBufferDirectRead(RandomAccessFileReader* reader, BufferInfo* buf,
                               const IOOptions& opts, uint64_t offset, size_t n,
-                              Slice& result, IODebugContext* dbg) {
+                              Slice& result) {
     FSReadRequest read_req;
     read_req.offset = offset;
     read_req.len = n;
     read_req.scratch = nullptr;
     AlignedBuffer direct_io_buffer;
     AlignedBufferAllocationContext direct_io_context{&direct_io_buffer};
-    IOStatus s = reader->MultiRead(opts, &read_req, 1, &direct_io_context, dbg);
+    IOStatus s = reader->MultiRead(opts, &read_req, 1, &direct_io_context);
     if (!s.ok()) {
       return s;
     }
@@ -572,7 +544,6 @@ class FilePrefetchBuffer {
       return s;
     }
     buf->buffer_.SetBuffer(read_req.result, std::move(read_req.fs_scratch));
-    UpdateCacheReservation();
     buf->offset_ = offset;
     buf->initial_end_offset_ = offset + read_req.result.size();
     result = read_req.result;
@@ -586,23 +557,23 @@ class FilePrefetchBuffer {
       buf->del_fn_ = nullptr;
     }
     buf->async_read_in_progress_ = false;
-    buf->async_debug_context_.reset();
   }
 
   void HandleOverlappingSyncData(uint64_t offset, size_t length,
                                  uint64_t& tmp_offset, size_t& tmp_length,
                                  bool& use_overlap_buffer);
 
-  Status HandleOverlappingAsyncData(
-      const IOOptions& opts, RandomAccessFileReader* reader, uint64_t offset,
-      size_t length, size_t readahead_size, bool& copy_to_third_buffer,
-      uint64_t& tmp_offset, size_t& tmp_length, IODebugContext* dbg);
+  Status HandleOverlappingAsyncData(const IOOptions& opts,
+                                    RandomAccessFileReader* reader,
+                                    uint64_t offset, size_t length,
+                                    size_t readahead_size,
+                                    bool& copy_to_third_buffer,
+                                    uint64_t& tmp_offset, size_t& tmp_length);
 
   bool TryReadFromCacheUntracked(const IOOptions& opts,
                                  RandomAccessFileReader* reader,
                                  uint64_t offset, size_t n, Slice* result,
-                                 Status* s, bool for_compaction,
-                                 IODebugContext* dbg);
+                                 Status* s, bool for_compaction = false);
 
   void ReadAheadSizeTuning(BufferInfo* buf, bool read_curr_block,
                            bool refit_tail, bool use_fs_buffer,
@@ -633,7 +604,7 @@ class FilePrefetchBuffer {
   Status PrefetchRemBuffers(const IOOptions& opts,
                             RandomAccessFileReader* reader,
                             uint64_t end_offset1, size_t alignment,
-                            size_t readahead_size, IODebugContext* dbg);
+                            size_t readahead_size);
 
   // *** BEGIN APIs related to allocating and freeing buffers ***
   bool IsBufferQueueEmpty() { return bufs_.empty(); }
@@ -700,14 +671,6 @@ class FilePrefetchBuffer {
 
   // *** END APIs related to allocating and freeing buffers ***
 
-  size_t TotalBufferCapacity() const;
-
-  // Updates the cache reservation to match the total capacity of all buffers.
-  // Must be called after any buffer capacity change.
-  void UpdateCacheReservation();
-
-  void ReleaseCacheReservation();
-
   std::deque<BufferInfo*> bufs_;
   std::deque<BufferInfo*> free_bufs_;
   BufferInfo* overlap_buf_ = nullptr;
@@ -754,9 +717,5 @@ class FilePrefetchBuffer {
   // num_buffers_ is the number of buffers maintained by FilePrefetchBuffer to
   // prefetch the data at a time.
   size_t num_buffers_;
-
-  // Optional. Memory currently charged to it is `reserved_memory_`.
-  std::shared_ptr<AtomicCacheReservationManager> cache_res_mgr_;
-  size_t reserved_memory_ = 0;
 };
 }  // namespace ROCKSDB_NAMESPACE

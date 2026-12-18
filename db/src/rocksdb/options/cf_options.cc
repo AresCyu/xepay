@@ -7,13 +7,9 @@
 
 #include <cassert>
 #include <cinttypes>
-#include <climits>
-#include <cstdio>
 #include <iostream>
 #include <limits>
-#include <sstream>
 #include <string>
-#include <utility>
 
 #include "logging/logging.h"
 #include "options/configurable_helper.h"
@@ -31,9 +27,9 @@
 #include "rocksdb/merge_operator.h"
 #include "rocksdb/options.h"
 #include "rocksdb/table.h"
-#include "rocksdb/table_properties.h"
 #include "rocksdb/utilities/object_registry.h"
 #include "rocksdb/utilities/options_type.h"
+#include "util/cast_util.h"
 #include "util/string_util.h"
 
 // NOTE: in this file, many option flags that were deprecated
@@ -819,11 +815,6 @@ static std::unordered_map<std::string, OptionTypeInfo>
                    min_tombstones_for_range_conversion),
           OptionType::kUInt32T, OptionVerificationType::kNormal,
           OptionTypeFlags::kMutable}},
-        {"range_tombstone_conversion_cache_invalidation_threshold",
-         {offsetof(struct MutableCFOptions,
-                   range_tombstone_conversion_cache_invalidation_threshold),
-          OptionType::kUInt32T, OptionVerificationType::kNormal,
-          OptionTypeFlags::kMutable}},
 };
 
 static std::unordered_map<std::string, OptionTypeInfo>
@@ -1348,11 +1339,6 @@ void MutableCFOptions::Dump(Logger* log) const {
                  memtable_avg_op_scan_flush_trigger);
   ROCKS_LOG_INFO(log, "         min_tombstones_for_range_conversion: %" PRIu32,
                  min_tombstones_for_range_conversion);
-  ROCKS_LOG_INFO(
-      log,
-      "          range_tombstone_conversion_cache_invalidation_threshold: "
-      "%" PRIu32,
-      range_tombstone_conversion_cache_invalidation_threshold);
   // Universal Compaction Options
   ROCKS_LOG_INFO(log, "compaction_options_universal.size_ratio : %d",
                  compaction_options_universal.size_ratio);
@@ -1435,25 +1421,6 @@ Status GetMutableOptionsFromStrings(
     *new_options = base_options;
   }
   return s;
-}
-
-bool MutableCFOptionsUnchangedByMap(
-    const MutableCFOptions& base_options,
-    const std::unordered_map<std::string, std::string>& options_map) {
-  for (const auto& opt : options_map) {
-    std::string elem_name;
-    const OptionTypeInfo* opt_info = OptionTypeInfo::Find(
-        opt.first, cf_mutable_options_type_info, &elem_name);
-    if (opt_info == nullptr || !opt_info->IsMutable() ||
-        opt_info->IsConfigurable()) {
-      return false;
-    }
-  }
-  MutableCFOptions new_options;
-  return GetMutableOptionsFromStrings(base_options, options_map,
-                                      /*info_log=*/nullptr, &new_options)
-             .ok() &&
-         new_options == base_options;
 }
 
 Status GetStringFromMutableCFOptions(const ConfigOptions& config_options,

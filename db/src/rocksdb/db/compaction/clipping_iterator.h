@@ -6,12 +6,8 @@
 #pragma once
 
 #include <cassert>
-#include <string>
 
-#include "rocksdb/advanced_iterator.h"
 #include "rocksdb/comparator.h"
-#include "rocksdb/slice.h"
-#include "rocksdb/status.h"
 #include "table/internal_iterator.h"
 
 namespace ROCKSDB_NAMESPACE {

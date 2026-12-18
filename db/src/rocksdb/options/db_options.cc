@@ -5,10 +5,7 @@
 
 #include "options/db_options.h"
 
-#include <cassert>
 #include <cinttypes>
-#include <map>
-#include <utility>
 
 #include "logging/logging.h"
 #include "options/configurable_helper.h"
@@ -17,7 +14,6 @@
 #include "port/port.h"
 #include "rocksdb/advanced_cache.h"
 #include "rocksdb/configurable.h"
-#include "rocksdb/convenience.h"
 #include "rocksdb/env.h"
 #include "rocksdb/file_system.h"
 #include "rocksdb/listener.h"
@@ -97,10 +93,6 @@ static std::unordered_map<std::string, OptionTypeInfo>
          {offsetof(struct MutableDBOptions, stats_dump_period_sec),
           OptionType::kUInt, OptionVerificationType::kNormal,
           OptionTypeFlags::kMutable}},
-        {"mutex_hold_log_threshold_us",
-         {offsetof(struct MutableDBOptions, mutex_hold_log_threshold_us),
-          OptionType::kUInt64T, OptionVerificationType::kNormal,
-          OptionTypeFlags::kMutable}},
         {"stats_persist_period_sec",
          {offsetof(struct MutableDBOptions, stats_persist_period_sec),
           OptionType::kUInt, OptionVerificationType::kNormal,
@@ -174,12 +166,6 @@ static std::unordered_map<std::string, OptionTypeInfo>
          {offsetof(struct MutableDBOptions, remote_compaction_manifest_floor),
           OptionType::kBoolean, OptionVerificationType::kNormal,
           OptionTypeFlags::kMutable}},
-        {"use_separate_remote_compaction_pool",
-         {offsetof(struct MutableDBOptions,
-                   use_separate_remote_compaction_pool),
-          OptionType::kBoolean, OptionVerificationType::kNormal,
-          OptionTypeFlags::kMutable | OptionTypeFlags::kDontSerialize |
-              OptionTypeFlags::kCompareNever}},
 };
 
 static std::unordered_map<std::string, OptionTypeInfo>
@@ -327,14 +313,10 @@ static std::unordered_map<std::string, OptionTypeInfo>
          {offsetof(struct ImmutableDBOptions, max_file_opening_threads),
           OptionType::kInt, OptionVerificationType::kNormal,
           OptionTypeFlags::kNone}},
-        // Sizes a process-wide executor rather than describing the DB, so it
-        // is not saved in the OPTIONS file. Releases from before its default
-        // became 0 reject 0, so a saved 0 would stop them from opening the DB
-        // read-write with options loaded from that file.
         {"read_io_executor_threads",
          {offsetof(struct ImmutableDBOptions, read_io_executor_threads),
           OptionType::kInt, OptionVerificationType::kNormal,
-          OptionTypeFlags::kDontSerialize | OptionTypeFlags::kCompareNever}},
+          OptionTypeFlags::kNone}},
         {"table_cache_numshardbits",
          {offsetof(struct ImmutableDBOptions, table_cache_numshardbits),
           OptionType::kInt, OptionVerificationType::kNormal,
@@ -503,12 +485,6 @@ static std::unordered_map<std::string, OptionTypeInfo>
          {offsetof(struct ImmutableDBOptions, best_efforts_recovery),
           OptionType::kBoolean, OptionVerificationType::kNormal,
           OptionTypeFlags::kNone}},
-        // A repair applies only to the open that requests it, so it is not
-        // saved in the OPTIONS file.
-        {"best_efforts_blob_db_repair",
-         {offsetof(struct ImmutableDBOptions, best_efforts_blob_db_repair),
-          OptionType::kBoolean, OptionVerificationType::kNormal,
-          OptionTypeFlags::kDontSerialize | OptionTypeFlags::kCompareNever}},
         {"max_bgerror_resume_count",
          {offsetof(struct ImmutableDBOptions, max_bgerror_resume_count),
           OptionType::kInt, OptionVerificationType::kNormal,
@@ -883,7 +859,6 @@ ImmutableDBOptions::ImmutableDBOptions(const DBOptions& options)
       log_readahead_size(options.log_readahead_size),
       file_checksum_gen_factory(options.file_checksum_gen_factory),
       best_efforts_recovery(options.best_efforts_recovery),
-      best_efforts_blob_db_repair(options.best_efforts_blob_db_repair),
       max_bgerror_resume_count(options.max_bgerror_resume_count),
       bgerror_resume_retry_interval(options.bgerror_resume_retry_interval),
       allow_data_in_errors(options.allow_data_in_errors),
@@ -1081,8 +1056,6 @@ void ImmutableDBOptions::Dump(Logger* log) const {
                                              : kUnknownFileChecksumFuncName);
   ROCKS_LOG_HEADER(log, "                Options.best_efforts_recovery: %d",
                    static_cast<int>(best_efforts_recovery));
-  ROCKS_LOG_HEADER(log, "          Options.best_efforts_blob_db_repair: %d",
-                   best_efforts_blob_db_repair ? 1 : 0);
   ROCKS_LOG_HEADER(log, "               Options.max_bgerror_resume_count: %d",
                    max_bgerror_resume_count);
   ROCKS_LOG_HEADER(log,
@@ -1141,41 +1114,38 @@ const std::string& ImmutableDBOptions::GetWalDir(
 MutableDBOptions::MutableDBOptions() : MutableDBOptions(DBOptions{}) {}
 
 MutableDBOptions::MutableDBOptions(const DBOptions& options)
-    : writable_file_max_buffer_size(options.writable_file_max_buffer_size),
+    : max_background_jobs(options.max_background_jobs),
+      max_background_compactions(options.max_background_compactions),
+      max_subcompactions(options.max_subcompactions),
+      avoid_flush_during_shutdown(options.avoid_flush_during_shutdown),
+      writable_file_max_buffer_size(options.writable_file_max_buffer_size),
       delayed_write_rate(options.delayed_write_rate),
       max_total_wal_size(options.max_total_wal_size),
       delete_obsolete_files_period_micros(
           options.delete_obsolete_files_period_micros),
-      mutex_hold_log_threshold_us(options.mutex_hold_log_threshold_us),
-      stats_history_buffer_size(options.stats_history_buffer_size),
-      bytes_per_sync(options.bytes_per_sync),
-      wal_bytes_per_sync(options.wal_bytes_per_sync),
-      compaction_readahead_size(options.compaction_readahead_size),
-      max_manifest_file_size(options.max_manifest_file_size),
-      manifest_preallocation_size(options.manifest_preallocation_size),
-      max_compaction_trigger_wakeup_seconds(
-          options.max_compaction_trigger_wakeup_seconds),
-      daily_offpeak_time_utc(options.daily_offpeak_time_utc),
-      max_background_jobs(options.max_background_jobs),
-      max_background_compactions(options.max_background_compactions),
-      max_subcompactions(options.max_subcompactions),
       stats_dump_period_sec(options.stats_dump_period_sec),
       stats_persist_period_sec(options.stats_persist_period_sec),
+      stats_history_buffer_size(options.stats_history_buffer_size),
       max_open_files(options.max_open_files),
-      max_background_flushes(options.max_background_flushes),
-      max_manifest_space_amp_pct(options.max_manifest_space_amp_pct),
-      periodic_compaction_phase_recovery_percent(
-          options.periodic_compaction_phase_recovery_percent),
-      avoid_flush_during_shutdown(options.avoid_flush_during_shutdown),
+      bytes_per_sync(options.bytes_per_sync),
+      wal_bytes_per_sync(options.wal_bytes_per_sync),
       strict_bytes_per_sync(options.strict_bytes_per_sync),
+      compaction_readahead_size(options.compaction_readahead_size),
+      max_background_flushes(options.max_background_flushes),
+      max_manifest_file_size(options.max_manifest_file_size),
+      max_manifest_space_amp_pct(options.max_manifest_space_amp_pct),
+      manifest_preallocation_size(options.manifest_preallocation_size),
       verify_manifest_content_on_close(
           options.verify_manifest_content_on_close),
       optimize_manifest_for_recovery(options.optimize_manifest_for_recovery),
       fast_sst_open(options.fast_sst_open),
       remote_compaction_manifest_floor(
           options.remote_compaction_manifest_floor),
-      use_separate_remote_compaction_pool(
-          options.use_separate_remote_compaction_pool) {}
+      daily_offpeak_time_utc(options.daily_offpeak_time_utc),
+      max_compaction_trigger_wakeup_seconds(
+          options.max_compaction_trigger_wakeup_seconds),
+      periodic_compaction_phase_recovery_percent(
+          options.periodic_compaction_phase_recovery_percent) {}
 
 void MutableDBOptions::Dump(Logger* log) const {
   ROCKS_LOG_HEADER(log, "            Options.max_background_jobs: %d",
@@ -1198,8 +1168,6 @@ void MutableDBOptions::Dump(Logger* log) const {
       delete_obsolete_files_period_micros);
   ROCKS_LOG_HEADER(log, "                  Options.stats_dump_period_sec: %u",
                    stats_dump_period_sec);
-  ROCKS_LOG_HEADER(log, "Options.mutex_hold_log_threshold_us: %" PRIu64,
-                   mutex_hold_log_threshold_us);
   ROCKS_LOG_HEADER(log, "                Options.stats_persist_period_sec: %d",
                    stats_persist_period_sec);
   ROCKS_LOG_HEADER(
@@ -1246,8 +1214,6 @@ void MutableDBOptions::Dump(Logger* log) const {
                    fast_sst_open);
   ROCKS_LOG_HEADER(log, "      Options.remote_compaction_manifest_floor: %d",
                    remote_compaction_manifest_floor);
-  ROCKS_LOG_HEADER(log, "Options.use_separate_remote_compaction_pool: %s",
-                   use_separate_remote_compaction_pool ? "true" : "false");
 }
 
 Status GetMutableDBOptionsFromStrings(
@@ -1267,10 +1233,6 @@ Status GetMutableDBOptionsFromStrings(
 
 bool MutableDBOptionsAreEqual(const MutableDBOptions& this_options,
                               const MutableDBOptions& that_options) {
-  if (this_options.use_separate_remote_compaction_pool !=
-      that_options.use_separate_remote_compaction_pool) {
-    return false;
-  }
   ConfigOptions config_options;
   std::string mismatch;
   return OptionTypeInfo::StructsAreEqual(

@@ -8,8 +8,9 @@
 // found in the LICENSE file. See the AUTHORS file for names of contributors.
 
 #pragma once
+#include <stdint.h>
+
 #include <array>
-#include <cstdint>
 #include <limits>
 #include <memory>
 #include <string>
@@ -224,9 +225,6 @@ class BlockBasedTableBuilder : public TableBuilder {
   struct Rep;
   class BlockBasedTablePropertiesCollectorFactory;
   class BlockBasedTablePropertiesCollector;
-  // Adapter that bridges built-in index writer callbacks to
-  // BlockBasedTableBuilder's private write helpers.
-  class IndexBlockWriterImpl;
   std::unique_ptr<Rep> rep_;
   struct WorkingAreaPair;
   struct ParallelCompressionRep;

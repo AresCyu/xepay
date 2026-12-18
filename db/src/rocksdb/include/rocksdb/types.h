@@ -5,12 +5,11 @@
 
 #pragma once
 
-#include <cstdint>
+#include <stdint.h>
+
 #include <memory>
-#include <string>
 #include <unordered_map>
 
-#include "rocksdb/rocksdb_namespace.h"
 #include "rocksdb/slice.h"
 
 namespace ROCKSDB_NAMESPACE {
@@ -81,8 +80,8 @@ enum EntryType {
 struct ParsedEntryInfo {
   Slice user_key;
   Slice timestamp;
-  SequenceNumber sequence = 0;
-  EntryType type = kEntryPut;
+  SequenceNumber sequence;
+  EntryType type;
 };
 
 enum class WriteStallCause {

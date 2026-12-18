@@ -6,12 +6,11 @@
 #include "db/compaction/clipping_iterator.h"
 
 #include <algorithm>
-#include <cstddef>
 #include <memory>
 #include <string>
-#include <tuple>
 #include <vector>
 
+#include "db/dbformat.h"
 #include "rocksdb/comparator.h"
 #include "test_util/testharness.h"
 #include "test_util/testutil.h"

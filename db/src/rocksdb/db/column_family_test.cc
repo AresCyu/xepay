@@ -7,67 +7,30 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file. See the AUTHORS file for names of contributors.
 
-#include "db/column_family.h"
-
 #include <algorithm>
 #include <atomic>
-#include <cassert>
-#include <condition_variable>
-#include <cstdint>
-#include <cstdio>
-#include <functional>
-#include <limits>
-#include <memory>
-#include <mutex>
-#include <set>
 #include <string>
 #include <thread>
-#include <tuple>
-#include <unordered_map>
-#include <utility>
 #include <vector>
 
 #include "db/db_impl/db_impl.h"
 #include "db/db_test_util.h"
-#include "db/periodic_task_scheduler.h"
-#include "db/version_set.h"
-#include "db/write_controller.h"
-#include "env/composite_env_wrapper.h"
-#include "file/file_util.h"
-#include "file/filename.h"
-#include "options/cf_options.h"
-#include "options/db_options.h"
 #include "options/options_parser.h"
 #include "port/port.h"
 #include "port/stack_trace.h"
-#include "rocksdb/advanced_options.h"
 #include "rocksdb/comparator.h"
 #include "rocksdb/convenience.h"
 #include "rocksdb/db.h"
 #include "rocksdb/env.h"
-#include "rocksdb/io_status.h"
 #include "rocksdb/iterator.h"
-#include "rocksdb/memtablerep.h"
-#include "rocksdb/metadata.h"
-#include "rocksdb/options.h"
-#include "rocksdb/slice.h"
-#include "rocksdb/sst_file_writer.h"
-#include "rocksdb/status.h"
-#include "rocksdb/table.h"
-#include "rocksdb/table_properties.h"
-#include "rocksdb/types.h"
+#include "rocksdb/listener.h"
 #include "rocksdb/utilities/object_registry.h"
 #include "rocksdb/utilities/options_util.h"
-#include "rocksdb/wal_iterator.h"
-#include "rocksdb/write_batch.h"
-#include "rocksdb/write_buffer_manager.h"
 #include "test_util/sync_point.h"
 #include "test_util/testharness.h"
 #include "test_util/testutil.h"
-#include "util/cast_util.h"
 #include "util/coding.h"
 #include "util/defer.h"
-#include "util/random.h"
 #include "util/string_util.h"
 #include "utilities/fault_injection_env.h"
 #include "utilities/fault_injection_fs.h"
@@ -275,19 +238,19 @@ class ColumnFamilyTestBase : public testing::Test {
 
   void AssertOpenReadOnly(std::vector<std::string> cf,
                           std::vector<ColumnFamilyOptions> options = {}) {
-    ASSERT_OK(OpenReadOnly(std::move(cf), std::move(options)));
+    ASSERT_OK(OpenReadOnly(cf, options));
   }
 
   void Open(std::vector<std::string> cf,
             std::vector<ColumnFamilyOptions> options = {}) {
-    ASSERT_OK(TryOpen(std::move(cf), std::move(options)));
+    ASSERT_OK(TryOpen(cf, options));
   }
 
   void Open() { Open({"default"}); }
 
   DBImpl* dbfull() { return static_cast_with_check<DBImpl>(db_.get()); }
 
-  int GetProperty(int cf, const std::string& property) {
+  int GetProperty(int cf, std::string property) {
     std::string value;
     EXPECT_TRUE(dbfull()->GetProperty(handles_[cf], property, &value));
 #ifndef CYGWIN
@@ -319,7 +282,7 @@ class ColumnFamilyTestBase : public testing::Test {
 
   void CreateColumnFamilies(
       const std::vector<std::string>& cfs,
-      const std::vector<ColumnFamilyOptions>& options = {}) {
+      const std::vector<ColumnFamilyOptions> options = {}) {
     int cfi = static_cast<int>(handles_.size());
     handles_.resize(cfi + cfs.size());
     names_.resize(cfi + cfs.size());
@@ -343,7 +306,7 @@ class ColumnFamilyTestBase : public testing::Test {
     }
   }
 
-  void Reopen(const std::vector<ColumnFamilyOptions>& options = {}) {
+  void Reopen(const std::vector<ColumnFamilyOptions> options = {}) {
     std::vector<std::string> names;
     for (const auto& name : names_) {
       if (name != "") {
@@ -505,6 +468,7 @@ class ColumnFamilyTestBase : public testing::Test {
       }
     }
     return ret;
+    return 0;
   }
 
   void AssertCountLiveLogFiles(int value) {
@@ -544,7 +508,7 @@ class ColumnFamilyTestBase : public testing::Test {
     ASSERT_OK(destfile->Close());
   }
 
-  int GetSstFileCount(const std::string& path) {
+  int GetSstFileCount(std::string path) {
     std::vector<std::string> files;
     DBTestBase::GetSstFiles(env_, path, &files);
     return static_cast<int>(files.size());
@@ -842,26 +806,6 @@ TEST_P(ColumnFamilyTest, EmptyNameRejected) {
   ASSERT_TRUE(handles.empty());
 }
 
-TEST_P(ColumnFamilyTest, CreateRejectsOptionsThatOpenRejects) {
-  // CreateColumnFamily() used to skip the table factory checks of DB::Open, so
-  // it persisted a column family that made the next DB::Open fail.
-  Open();
-  ColumnFamilyOptions hash_index_options = column_family_options_;
-  BlockBasedTableOptions table_options;
-  table_options.index_type = BlockBasedTableOptions::kHashSearch;
-  hash_index_options.table_factory.reset(
-      NewBlockBasedTableFactory(table_options));
-  hash_index_options.prefix_extractor.reset();
-  ColumnFamilyHandle* handle = nullptr;
-  Status s = db_->CreateColumnFamily(hash_index_options, "hash_index", &handle);
-  ASSERT_TRUE(s.IsInvalidArgument()) << s.ToString();
-  ASSERT_EQ(handle, nullptr);
-
-  Close();
-  AssertColumnFamilyNames({kDefaultColumnFamilyName});
-  ASSERT_OK(TryOpen({kDefaultColumnFamilyName}));
-}
-
 TEST_P(ColumnFamilyTest, BulkAddDrop) {
   constexpr int kNumCF = 1000;
   ColumnFamilyOptions cf_options;
@@ -991,7 +935,6 @@ TEST_P(ColumnFamilyTest, ReadWrite) {
 
 TEST_P(ColumnFamilyTest, IgnoreRecoveredLog) {
   std::string backup_logs = dbname_ + "/backup_logs";
-  const std::string backup_logs_prefix = backup_logs + "/";
 
   // delete old files in backup_logs directory
   ASSERT_OK(env_->CreateDirIfMissing(dbname_));
@@ -999,7 +942,7 @@ TEST_P(ColumnFamilyTest, IgnoreRecoveredLog) {
   std::vector<std::string> old_files;
   ASSERT_OK(env_->GetChildren(backup_logs, &old_files));
   for (auto& file : old_files) {
-    ASSERT_OK(env_->DeleteFile(backup_logs_prefix + file));
+    ASSERT_OK(env_->DeleteFile(backup_logs + "/" + file));
   }
 
   column_family_options_.merge_operator =
@@ -1029,9 +972,8 @@ TEST_P(ColumnFamilyTest, IgnoreRecoveredLog) {
   // copy the logs to backup
   std::vector<std::string> logs;
   ASSERT_OK(env_->GetChildren(db_options_.wal_dir, &logs));
-  const std::string wal_dir_prefix = db_options_.wal_dir + "/";
   for (auto& log : logs) {
-    CopyFile(wal_dir_prefix + log, backup_logs_prefix + log);
+    CopyFile(db_options_.wal_dir + "/" + log, backup_logs + "/" + log);
   }
 
   // recover the DB
@@ -1056,7 +998,7 @@ TEST_P(ColumnFamilyTest, IgnoreRecoveredLog) {
     if (iter == 0) {
       // copy the logs from backup back to wal dir
       for (auto& log : logs) {
-        CopyFile(backup_logs_prefix + log, wal_dir_prefix + log);
+        CopyFile(backup_logs + "/" + log, db_options_.wal_dir + "/" + log);
       }
     }
   }
@@ -3119,7 +3061,6 @@ TEST_P(ColumnFamilyTest, CreateAndDropPeriodicRace) {
       1000000;
   Open();
 
-  threads.reserve(kNumThreads);
   for (size_t i = 0; i < kNumThreads; i++) {
     threads.emplace_back([this, &other_opts, i]() {
       ColumnFamilyHandle* cfh;
@@ -4660,7 +4601,6 @@ TEST_F(ManualFlushSkipRetainUDTTest, ConcurrentManualFlushes) {
     }
   };
 
-  manual_flush_tds.reserve(10);
   for (int write_ts = 0; write_ts < 10; write_ts++) {
     manual_flush_tds.emplace_back(manual_flush, write_ts);
   }

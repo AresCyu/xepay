@@ -10,9 +10,6 @@
 
 #include "monitoring/perf_context_imp.h"
 #include "rocksdb/comparator.h"
-#include "rocksdb/perf_context.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
 
 namespace ROCKSDB_NAMESPACE {
 

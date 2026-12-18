@@ -13,7 +13,7 @@
 
 # ---- build stage ----
 FROM rust:1-alpine AS builder
-RUN apk add --no-cache musl-dev
+RUN apk add --no-cache musl-dev g++ cmake make linux-headers
 WORKDIR /src
 COPY . .
 RUN cargo build --release --locked --bins

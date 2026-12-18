@@ -10,17 +10,16 @@
 #include "file/sequence_file_reader.h"
 
 #include <algorithm>
-#include <cassert>
-#include <cstring>
 #include <mutex>
 
 #include "file/read_write_util.h"
 #include "monitoring/histogram.h"
 #include "monitoring/iostats_context_imp.h"
+#include "port/port.h"
 #include "rocksdb/file_system.h"
-#include "rocksdb/iostats_context.h"
-#include "rocksdb/rate_limiter.h"
+#include "test_util/sync_point.h"
 #include "util/aligned_buffer.h"
+#include "util/random.h"
 #include "util/rate_limiter_impl.h"
 
 namespace ROCKSDB_NAMESPACE {
@@ -33,7 +32,6 @@ IOStatus SequentialFileReader::Create(
   if (io_s.ok()) {
     reader->reset(new SequentialFileReader(std::move(file), fname, nullptr, {},
                                            rate_limiter));
-    (*reader)->SetIOType(file_opts.io_options.type);
   }
   return io_s;
 }
@@ -44,7 +42,6 @@ IOStatus SequentialFileReader::Read(size_t n, Slice* result, char* scratch,
   IOOptions io_opts;
   io_opts.rate_limiter_priority = rate_limiter_priority;
   io_opts.verify_and_reconstruct_read = verify_and_reconstruct_read_;
-  io_opts.type = io_type_;
   if (use_direct_io()) {
     //
     //    |-offset_advance-|---bytes returned--|

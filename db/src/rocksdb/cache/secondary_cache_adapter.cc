@@ -6,19 +6,11 @@
 #include "cache/secondary_cache_adapter.h"
 
 #include <atomic>
-#include <cassert>
-#include <cstdint>
-#include <cstring>
-#include <utility>
-#include <vector>
 
 #include "cache/tiered_secondary_cache.h"
 #include "monitoring/perf_context_imp.h"
-#include "monitoring/statistics_impl.h"
-#include "rocksdb/perf_context.h"
 #include "test_util/sync_point.h"
 #include "util/cast_util.h"
-#include "util/mutexlock.h"
 
 namespace ROCKSDB_NAMESPACE {
 
@@ -203,17 +195,6 @@ Cache::Handle* CacheWithSecondaryAdapter::Promote(
     case CacheEntryRole::kDataBlock:
       RecordTick(stats, SECONDARY_CACHE_DATA_HITS);
       break;
-    case CacheEntryRole::kFilterMetaBlock:
-    case CacheEntryRole::kDeprecatedFilterBlock:
-    case CacheEntryRole::kOtherBlock:
-    case CacheEntryRole::kWriteBuffer:
-    case CacheEntryRole::kCompressionDictionaryBuildingBuffer:
-    case CacheEntryRole::kFilterConstruction:
-    case CacheEntryRole::kBlockBasedTableReader:
-    case CacheEntryRole::kFileMetadata:
-    case CacheEntryRole::kBlobValue:
-    case CacheEntryRole::kBlobCache:
-    case CacheEntryRole::kMisc:
     default:
       break;
   }
@@ -465,7 +446,6 @@ void CacheWithSecondaryAdapter::WaitAll(AsyncLookupHandle* async_handles,
   // Wait on all lookups on my secondary cache
   {
     std::vector<SecondaryCacheResultHandle*> my_secondary_handles;
-    my_secondary_handles.reserve(my_pending.size());
     for (AsyncLookupHandle* cur : my_pending) {
       my_secondary_handles.push_back(cur->pending_handle);
     }
@@ -700,7 +680,6 @@ std::shared_ptr<Cache> NewTieredCache(const TieredCacheOptions& _opts) {
           valid_adm_policy = false;
         }
         break;
-      case TieredAdmissionPolicy::kAdmPolicyMax:
       default:
         valid_adm_policy = false;
     }

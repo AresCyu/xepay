@@ -87,7 +87,7 @@ class FileIndexerTest : public testing::Test {
   int32_t right = 100;
   const uint32_t kNumLevels;
   IntComparator ucmp;
-  FileIndexer* indexer = nullptr;
+  FileIndexer* indexer;
 
   std::vector<FileMetaData*>* files;
 };
@@ -101,7 +101,7 @@ TEST_F(FileIndexerTest, Empty) {
 }
 
 // Case 1: no overlap, files are on the left of next level files
-TEST_F(FileIndexerTest, NoOverlapLeft) {
+TEST_F(FileIndexerTest, no_overlap_left) {
   Arena arena;
   indexer = new FileIndexer(&ucmp);
   // level 1
@@ -141,7 +141,7 @@ TEST_F(FileIndexerTest, NoOverlapLeft) {
 }
 
 // Case 2: no overlap, files are on the right of next level files
-TEST_F(FileIndexerTest, NoOverlapRight) {
+TEST_F(FileIndexerTest, no_overlap_right) {
   Arena arena;
   indexer = new FileIndexer(&ucmp);
   // level 1
@@ -183,7 +183,7 @@ TEST_F(FileIndexerTest, NoOverlapRight) {
 }
 
 // Case 3: empty L2
-TEST_F(FileIndexerTest, EmptyL2) {
+TEST_F(FileIndexerTest, empty_L2) {
   Arena arena;
   indexer = new FileIndexer(&ucmp);
   for (uint32_t i = 1; i < kNumLevels; ++i) {

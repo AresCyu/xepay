@@ -45,14 +45,12 @@
 
 #pragma once
 
-#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "rocksdb/rocksdb_namespace.h"
 #include "rocksdb/slice.h"
 #include "rocksdb/status.h"
 #include "util/autovector.h"
@@ -68,7 +66,7 @@ class LoudsTrie;
 
 // ============================================================================
 // BlockHandle: offset and size of a data block in the SST file.
-// Matches IndexFactoryBuilder::BlockHandle but defined locally to avoid
+// Matches UserDefinedIndexBuilder::BlockHandle but defined locally to avoid
 // header dependencies in the core trie implementation.
 // ============================================================================
 struct TrieBlockHandle {

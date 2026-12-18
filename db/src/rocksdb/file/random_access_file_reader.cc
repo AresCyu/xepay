@@ -10,24 +10,19 @@
 #include "file/random_access_file_reader.h"
 
 #include <algorithm>
-#include <cassert>
+#include <mutex>
 
 #include "file/file_util.h"
 #include "monitoring/histogram.h"
 #include "monitoring/iostats_context_imp.h"
-#include "monitoring/statistics_impl.h"
-#include "rocksdb/env.h"
+#include "port/port.h"
 #include "rocksdb/io_status.h"
-#include "rocksdb/iostats_context.h"
 #include "table/format.h"
 #include "test_util/sync_point.h"
-#include "util/async_read_util.h"
+#include "util/random.h"
 #include "util/rate_limiter_impl.h"
-#include "util/stop_watch.h"
 
 #if USE_COROUTINES
-#include <coroutine>
-
 #include "folly/io/async/EventBase.h"
 #endif
 
@@ -121,7 +116,6 @@ inline void RecordIOStats(Statistics* stats, Temperature file_temperature,
             file_io_stats_by_temperature.unknown_non_last_level_read_count, 1);
       }
       break;
-    case Temperature::kLastTemperature:
     default:
       break;
   }
@@ -210,26 +204,6 @@ IOStatus RandomAccessFileReader::PrepareIOOptions(const ReadOptions& ro,
   }
 }
 
-void RandomAccessFileReader::ChargeRateLimiterForRead(const IOOptions& opts,
-                                                      size_t bytes) const {
-  if (opts.rate_limiter_priority == Env::IO_TOTAL || rate_limiter_ == nullptr) {
-    return;
-  }
-  // TODO: ideally we should call `RateLimiter::RequestToken()` for allowed
-  // bytes and then consume those bytes by satisfying as many requests as
-  // possible, instead of what we do here, which can cause burst when `bytes`
-  // is big.
-  size_t remaining_bytes = bytes;
-  while (remaining_bytes > 0) {
-    const size_t request_bytes =
-        std::min(static_cast<size_t>(rate_limiter_->GetSingleBurstBytes()),
-                 remaining_bytes);
-    rate_limiter_->Request(request_bytes, opts.rate_limiter_priority,
-                           nullptr /* stats */, RateLimiter::OpType::kRead);
-    remaining_bytes -= request_bytes;
-  }
-}
-
 // Notes for when direct_io is enabled:
 // Unless req.offset, req.len, req.scratch are all already aligned,
 // RandomAccessFileReader creates an aligned request and aligned buffer for the
@@ -264,7 +238,7 @@ IOStatus RandomAccessFileReader::ReadAsync(
                 std::placeholders::_1, std::placeholders::_2);
 
   ReadAsyncInfo* read_async_info = new ReadAsyncInfo(
-      std::move(cb), cb_arg, (clock_ != nullptr ? clock_->NowMicros() : 0));
+      cb, cb_arg, (clock_ != nullptr ? clock_->NowMicros() : 0));
 
   if (ShouldNotifyListeners()) {
     read_async_info->fs_start_ts_ = FileOperationInfo::StartNow();
@@ -288,11 +262,9 @@ IOStatus RandomAccessFileReader::ReadAsync(
   read_async_info->is_aligned_ = is_aligned;
 
   uint64_t elapsed = 0;
-  size_t read_bytes = req.len;
   if (use_direct_io() && is_aligned == false) {
     FSReadRequest aligned_req = Align(req, alignment);
     aligned_req.status.PermitUncheckedError();
-    read_bytes = aligned_req.len;
 
     AlignedBuffer* aligned_read_buffer =
         direct_io_buffer != nullptr ? direct_io_buffer : &read_async_info->buf_;
@@ -331,11 +303,6 @@ IOStatus RandomAccessFileReader::ReadAsync(
                          io_handle, del_fn, dbg);
   }
   RecordTick(stats_, READ_ASYNC_MICROS, elapsed);
-  // Charged only once the read is submitted: callers fall back to Read() on
-  // NotSupported, and Read() charges for itself.
-  if (s.ok()) {
-    ChargeRateLimiterForRead(opts, read_bytes);
-  }
 
 // Suppress false positive clang analyzer warnings.
 // Memory is not released if file_->ReadAsync returns !s.ok(), because
@@ -354,20 +321,29 @@ bool RandomAccessFileReader::SubmitReadAsync(
     FSReadRequest& req, const IOOptions& opts,
     std::function<void(FSReadRequest&)> cb, IODebugContext* dbg) {
 #if USE_COROUTINES
-  folly::EventBase* read_event_base = PickReadEventBase(
-      file_system_ == nullptr ? nullptr : file_system_->GetReadExecutor());
-  if (read_event_base != nullptr) {
-    StartAsyncRead(
-        read_event_base,
-        [](RandomAccessFileReader* reader, FSReadRequest* task_req,
-           IOOptions task_opts, std::function<void(FSReadRequest&)> task_cb,
-           IODebugContext* task_dbg) -> folly::coro::Task<void> {
-          co_await folly::coro::co_nothrow(reader->ReadCoroutine(
-              task_opts, task_req,
-              /*direct_io_buffer_context=*/nullptr, task_dbg));
-          task_cb(*task_req);
-        }(this, &req, opts, std::move(cb), dbg));
-    return true;
+  if (file_system_ != nullptr) {
+    auto* read_executor = file_system_->GetReadExecutor();
+    if (read_executor != nullptr) {
+      auto* read_event_base = read_executor->getEventBase();
+      assert(read_event_base != nullptr);
+      auto task = [](RandomAccessFileReader* reader, FSReadRequest* task_req,
+                     IOOptions task_opts,
+                     std::function<void(FSReadRequest&)> task_cb,
+                     IODebugContext* task_dbg) -> folly::coro::Task<void> {
+        co_await folly::coro::co_nothrow(reader->ReadCoroutine(
+            task_opts, task_req,
+            /*direct_io_buffer_context=*/nullptr, task_dbg));
+        task_cb(*task_req);
+      }(this, &req, opts, std::move(cb), dbg);
+      auto task_with_executor = folly::coro::co_withExecutor(
+          folly::Executor::getKeepAliveToken(read_event_base), std::move(task));
+      if (read_event_base->inRunningEventBaseThread()) {
+        std::move(task_with_executor).startInlineUnsafe();
+      } else {
+        std::move(task_with_executor).start();
+      }
+      return true;
+    }
   }
 #endif  // USE_COROUTINES
   return FSRandomAccessFile::SubmitReadAsync(req, opts, std::move(cb), dbg);

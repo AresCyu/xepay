@@ -4,16 +4,9 @@
 //  (found in the LICENSE.Apache file in the root directory).
 
 #pragma once
-#include <cstddef>
-#include <cstdint>
-#include <memory>
 #include <string>
-#include <utility>
 
 #include "rocksdb/file_system.h"
-#include "rocksdb/io_status.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/types.h"
 
 namespace ROCKSDB_NAMESPACE {
 // A FileSystem that links files to a local (destination) directory from a
@@ -140,7 +133,7 @@ class OnDemandSequentialFile : public FSSequentialFile {
 };
 
 std::shared_ptr<FileSystem> NewOnDemandFileSystem(
-    const std::shared_ptr<FileSystem>& fs, const std::string& remote_path,
-    const std::string& local_path);
+    const std::shared_ptr<FileSystem>& fs, std::string remote_path,
+    std::string local_path);
 
 }  // namespace ROCKSDB_NAMESPACE

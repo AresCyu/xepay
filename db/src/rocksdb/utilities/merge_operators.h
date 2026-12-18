@@ -4,7 +4,8 @@
 //  (found in the LICENSE.Apache file in the root directory).
 //
 #pragma once
-#include <cstdio>
+#include <stdio.h>
+
 #include <memory>
 #include <string>
 

@@ -322,7 +322,6 @@ OPTION_STRUCTS_GROUP = OutputGroup(
             c_receiver_name="opt",
             c_prefix="rocksdb_size_approximation_options",
             mode="options",
-            enum_types=("SubBlockEstimationMode",),
         ),
         FamilyConfig(
             struct_name="LiveFilesStorageInfoOptions",
@@ -467,7 +466,7 @@ JOBINFO_GROUP = OutputGroup(
             c_receiver_name="info",
             c_prefix="rocksdb_flushjobinfo",
             mode="metadata",
-            enum_types=("FlushReason", "CompressionType", "Temperature"),
+            enum_types=("FlushReason", "CompressionType"),
             enum_c_type="uint32_t",
         ),
         FamilyConfig(
@@ -497,8 +496,6 @@ JOBINFO_GROUP = OutputGroup(
             c_receiver_name="info",
             c_prefix="rocksdb_externalfileingestioninfo",
             mode="metadata",
-            enum_types=("Temperature",),
-            enum_c_type="uint32_t",
         ),
         FamilyConfig(
             struct_name="MemTableInfo",
@@ -539,8 +536,6 @@ METADATA_VIEW_GROUP = OutputGroup(
             c_receiver_name="info",
             c_prefix="rocksdb_compaction_file_info",
             mode="metadata",
-            enum_types=("Temperature",),
-            enum_c_type="uint32_t",
         ),
         FamilyConfig(
             struct_name="BlobFileAdditionInfo",

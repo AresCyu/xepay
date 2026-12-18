@@ -7,65 +7,30 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file. See the AUTHORS file for names of contributors.
 
-#include "rocksdb/options.h"
-
-#include <array>
-#include <atomic>
-#include <cassert>
+#include <cctype>
 #include <cinttypes>
-#include <cstddef>
-#include <cstdio>
 #include <cstring>
-#include <initializer_list>
-#include <limits>
 #include <map>
-#include <memory>
-#include <string>
 #include <type_traits>
 #include <unordered_map>
-#include <unordered_set>
-#include <utility>
-#include <vector>
 
 #include "cache/lru_cache.h"
 #include "cache/sharded_cache.h"
-#include "options/cf_options.h"
-#include "options/db_options.h"
 #include "options/options_helper.h"
 #include "options/options_parser.h"
-#include "rocksdb/advanced_cache.h"
-#include "rocksdb/advanced_options.h"
+#include "port/port.h"
 #include "rocksdb/cache.h"
-#include "rocksdb/compaction_filter.h"
-#include "rocksdb/comparator.h"
-#include "rocksdb/compression_type.h"
-#include "rocksdb/configurable.h"
 #include "rocksdb/convenience.h"
-#include "rocksdb/env.h"
 #include "rocksdb/file_checksum.h"
-#include "rocksdb/file_system.h"
-#include "rocksdb/filter_policy.h"
-#include "rocksdb/io_status.h"
-#include "rocksdb/listener.h"
 #include "rocksdb/memtablerep.h"
-#include "rocksdb/merge_operator.h"
-#include "rocksdb/rate_limiter.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice_transform.h"
-#include "rocksdb/sst_partitioner.h"
-#include "rocksdb/status.h"
-#include "rocksdb/table.h"
-#include "rocksdb/table_properties.h"
-#include "rocksdb/types.h"
-#include "rocksdb/universal_compaction.h"
 #include "rocksdb/utilities/leveldb_options.h"
 #include "rocksdb/utilities/object_registry.h"
 #include "rocksdb/utilities/options_type.h"
-#include "rocksdb/version.h"
 #include "table/block_based/filter_policy_internal.h"
 #include "test_util/testharness.h"
 #include "test_util/testutil.h"
 #include "util/random.h"
+#include "util/stderr_logger.h"
 #include "util/string_util.h"
 #include "utilities/merge_operators/bytesxor.h"
 #include "utilities/merge_operators/sortlist.h"
@@ -1576,72 +1541,6 @@ TEST_F(OptionsTest, DBOptionsSerialization) {
                                                   new_options));
 }
 
-TEST_F(OptionsTest, RemoteCompactionPoolNotSerialized) {
-  ConfigOptions config_options;
-  config_options.input_strings_escaped = false;
-  DBOptions options;
-  ASSERT_OK(GetDBOptionsFromString(config_options, DBOptions(),
-                                   "use_separate_remote_compaction_pool=true",
-                                   &options));
-  ASSERT_TRUE(options.use_separate_remote_compaction_pool);
-  std::string serialized;
-  ASSERT_OK(GetStringFromDBOptions(config_options, options, &serialized));
-  ASSERT_EQ(serialized.find("use_separate_remote_compaction_pool"),
-            std::string::npos);
-  DBOptions restored;
-  ASSERT_OK(GetDBOptionsFromString(config_options, DBOptions(), serialized,
-                                   &restored));
-  ASSERT_FALSE(restored.use_separate_remote_compaction_pool);
-  config_options.sanity_level = ConfigOptions::kSanityLevelExactMatch;
-  ASSERT_OK(
-      RocksDBOptionsParser::VerifyDBOptions(config_options, options, restored));
-  ASSERT_OK(GetStringFromMutableDBOptions(
-      config_options, MutableDBOptions(options), &serialized));
-  ASSERT_EQ(serialized.find("use_separate_remote_compaction_pool"),
-            std::string::npos);
-}
-
-TEST_F(OptionsTest, BestEffortsBlobDbRepairNotSerialized) {
-  ConfigOptions config_options;
-  config_options.input_strings_escaped = false;
-  DBOptions options;
-  ASSERT_OK(GetDBOptionsFromString(config_options, DBOptions(),
-                                   "best_efforts_blob_db_repair=true",
-                                   &options));
-  ASSERT_TRUE(options.best_efforts_blob_db_repair);
-  std::string serialized;
-  ASSERT_OK(GetStringFromDBOptions(config_options, options, &serialized));
-  ASSERT_EQ(serialized.find("best_efforts_blob_db_repair"), std::string::npos);
-  DBOptions restored;
-  ASSERT_OK(GetDBOptionsFromString(config_options, DBOptions(), serialized,
-                                   &restored));
-  ASSERT_FALSE(restored.best_efforts_blob_db_repair);
-  config_options.sanity_level = ConfigOptions::kSanityLevelExactMatch;
-  ASSERT_OK(
-      RocksDBOptionsParser::VerifyDBOptions(config_options, options, restored));
-}
-
-TEST_F(OptionsTest, ReadIoExecutorThreadsNotSerialized) {
-  ConfigOptions config_options;
-  config_options.input_strings_escaped = false;
-  DBOptions options;
-  // OPTIONS files written by earlier releases carry the option.
-  ASSERT_OK(GetDBOptionsFromString(config_options, DBOptions(),
-                                   "read_io_executor_threads=4", &options));
-  ASSERT_EQ(options.read_io_executor_threads, 4);
-  std::string serialized;
-  ASSERT_OK(GetStringFromDBOptions(config_options, options, &serialized));
-  ASSERT_EQ(serialized.find("read_io_executor_threads"), std::string::npos);
-  DBOptions restored;
-  ASSERT_OK(GetDBOptionsFromString(config_options, DBOptions(), serialized,
-                                   &restored));
-  ASSERT_EQ(restored.read_io_executor_threads,
-            DBOptions().read_io_executor_threads);
-  config_options.sanity_level = ConfigOptions::kSanityLevelExactMatch;
-  ASSERT_OK(
-      RocksDBOptionsParser::VerifyDBOptions(config_options, options, restored));
-}
-
 TEST_F(OptionsTest, OptionsComposeDecompose) {
   // build an Options from DBOptions + CFOptions, then decompose it to verify
   // we get same constituent options.
@@ -2416,11 +2315,6 @@ TEST_F(OptionsTest, OnlyMutableDBOptions) {
   for (const auto& n : m_names) {
     std::string m;
     std::string d;
-    if (n == "use_separate_remote_compaction_pool") {
-      ASSERT_TRUE(mdb_config->GetOption(cfg_opts, n, &m).IsNotSupported());
-      ASSERT_TRUE(db_config->GetOption(cfg_opts, n, &d).IsNotSupported());
-      continue;
-    }
     ASSERT_OK(mdb_config->GetOption(cfg_opts, n, &m));
     ASSERT_OK(db_config->GetOption(cfg_opts, n, &d));
     ASSERT_EQ(m, d);
@@ -3735,9 +3629,7 @@ TEST_F(OptionsOldApiTest, ColumnFamilyOptionsSerialization) {
 
 class OptionsParserTest : public testing::Test {
  public:
-  OptionsParserTest() {
-    fs_ = std::make_shared<test::StringFS>(FileSystem::Default());
-  }
+  OptionsParserTest() { fs_.reset(new test::StringFS(FileSystem::Default())); }
 
  protected:
   std::shared_ptr<test::StringFS> fs_;
@@ -4159,21 +4051,6 @@ void VerifyCFPointerTypedOptions(
   }
 }
 
-TEST_F(OptionsParserTest, RemoteCompactionPoolNotPersisted) {
-  DBOptions options;
-  options.use_separate_remote_compaction_pool = true;
-  const std::string file_name = "remote-compaction-pool-options.ini";
-  ASSERT_OK(PersistRocksDBOptions(WriteOptions(), options, {"default"},
-                                  {ColumnFamilyOptions()}, file_name,
-                                  fs_.get()));
-  RocksDBOptionsParser parser;
-  ConfigOptions config_options;
-  ASSERT_OK(parser.Parse(config_options, file_name, fs_.get()));
-  ASSERT_EQ(parser.db_opt_map()->count("use_separate_remote_compaction_pool"),
-            0U);
-  ASSERT_FALSE(parser.db_opt()->use_separate_remote_compaction_pool);
-}
-
 TEST_F(OptionsParserTest, Readahead) {
   DBOptions base_db_opt;
   std::vector<ColumnFamilyOptions> base_cf_opts;
@@ -4254,7 +4131,7 @@ TEST_F(OptionsParserTest, DumpAndParse) {
     } else if (c == 5) {
       // A table factory that doesn't support deserialization should be
       // supported.
-      cf_opt.table_factory = std::make_shared<UnregisteredTableFactory>();
+      cf_opt.table_factory.reset(new UnregisteredTableFactory());
     }
     base_cf_opts.emplace_back(cf_opt);
   }
@@ -4709,8 +4586,7 @@ TEST_P(OptionsSanityCheckTest, DBOptionsSanityCheck) {
 
     // Okay to change file_checksum_gen_factory form nullptr to non-nullptr
     ASSERT_EQ(opts.file_checksum_gen_factory.get(), nullptr);
-    opts.file_checksum_gen_factory =
-        std::make_shared<MockFileChecksumGenFactory>();
+    opts.file_checksum_gen_factory.reset(new MockFileChecksumGenFactory());
 
     // persist the change
     ASSERT_OK(PersistDBOptions(opts));
@@ -4973,25 +4849,6 @@ TEST_F(OptionTypeInfoTest, StringMapRejectsMalformedEntries) {
                     .IsInvalidArgument());
     ASSERT_EQ(parsed, expected);
   }
-}
-
-TEST_F(OptionTypeInfoTest, EncodedStringRejectsMalformedHex) {
-  ConfigOptions config_options;
-  OptionTypeInfo encoded_string(0, OptionType::kEncodedString);
-  const std::string expected = "existing";
-
-  // An odd number of digits, and a digit that is not hex.
-  for (const char* malformed : {"616", "61zz"}) {
-    SCOPED_TRACE(malformed);
-    std::string parsed = expected;
-    ASSERT_TRUE(encoded_string.Parse(config_options, "str", malformed, &parsed)
-                    .IsInvalidArgument());
-    ASSERT_EQ(parsed, expected);
-  }
-
-  std::string parsed;
-  ASSERT_OK(encoded_string.Parse(config_options, "str", "6162", &parsed));
-  ASSERT_EQ(parsed, "ab");
 }
 
 TEST_F(OptionTypeInfoTest, TestParseFunc) {

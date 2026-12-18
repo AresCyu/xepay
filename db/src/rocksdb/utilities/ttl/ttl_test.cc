@@ -3,40 +3,21 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file. See the AUTHORS file for names of contributors.
 
-#include <gtest/gtest.h>
-
-#include <cassert>
-#include <cstdint>
-#include <cstdio>
-#include <functional>
-#include <limits>
 #include <map>
 #include <memory>
-#include <string>
-#include <utility>
-#include <vector>
 
-#include "db/db_impl/db_impl.h"
-#include "rocksdb/cleanable.h"
 #include "rocksdb/compaction_filter.h"
 #include "rocksdb/convenience.h"
-#include "rocksdb/db.h"
-#include "rocksdb/env.h"
-#include "rocksdb/iterator.h"
 #include "rocksdb/merge_operator.h"
-#include "rocksdb/metadata.h"
-#include "rocksdb/options.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
-#include "rocksdb/snapshot.h"
-#include "rocksdb/status.h"
 #include "rocksdb/utilities/db_ttl.h"
 #include "rocksdb/utilities/object_registry.h"
-#include "rocksdb/write_batch.h"
 #include "test_util/testharness.h"
 #include "util/string_util.h"
 #include "utilities/merge_operators/bytesxor.h"
 #include "utilities/ttl/db_ttl_impl.h"
+#ifndef OS_WIN
+#include <unistd.h>
+#endif
 
 #if USE_COROUTINES
 #include "folly/coro/BlockingWait.h"
@@ -216,7 +197,7 @@ class TtlTest : public testing::Test {
   }
 
   // Runs a DeleteRange
-  void MakeDeleteRange(const std::string& start, const std::string& end,
+  void MakeDeleteRange(std::string start, std::string end,
                        ColumnFamilyHandle* cf = nullptr) {
     ASSERT_TRUE(db_ttl_);
     static WriteOptions wops;
@@ -436,34 +417,9 @@ class TtlTest : public testing::Test {
   std::unique_ptr<CompactionFilter> test_comp_filter_;
 };  // class TtlTest
 
-TEST_F(TtlTest, CloseWhileBaseDBPinnedReturnsAbortedAndCanBeRetried) {
-  OpenTtl();
-  ASSERT_OK(db_ttl_->Put(WriteOptions(), "key", "value"));
-  ASSERT_OK(db_ttl_->Flush(FlushOptions()));
-  ASSERT_OK(db_ttl_->DisableFileDeletions());
-  LiveFilesStorageInfoOptions opts;
-  opts.wal_size_for_flush = std::numeric_limits<uint64_t>::max();
-  std::vector<LiveFileStorageInfo> files;
-  Cleanable pin;
-  {
-    LiveFilesPinRequest pin_request(&pin);
-    ASSERT_OK(db_ttl_->GetLiveFilesStorageInfo(opts, &files));
-    ASSERT_TRUE(pin_request.pinned());
-  }
-
-  ASSERT_TRUE(db_ttl_->Close().IsAborted());
-  ASSERT_OK(db_ttl_->Put(WriteOptions(), "key2", "value2"));
-  ASSERT_OK(db_ttl_->Flush(FlushOptions()));
-  pin.Reset();
-  ASSERT_OK(db_ttl_->EnableFileDeletions());
-  ASSERT_OK(db_ttl_->Close());
-  CloseTtlNoDBClose();
-}
-
 #if USE_COROUTINES
 TEST_F(TtlTest, GetCoroutine) {
   options_.env = Env::Default();
-  options_.read_io_executor_threads = 1;
   OpenTtl();
   ASSERT_OK(db_ttl_->Put(WriteOptions(), "key", "value"));
 
@@ -487,7 +443,6 @@ TEST_F(TtlTest, GetCoroutine) {
 
 TEST_F(TtlTest, MultiGetCoroutine) {
   options_.env = Env::Default();
-  options_.read_io_executor_threads = 1;
   OpenTtl();
   ASSERT_OK(db_ttl_->Put(WriteOptions(), "key", "value"));
 
@@ -790,7 +745,7 @@ TEST_F(TtlTest, NewIteratorsStripTimestamps) {
         db_ttl_->Put(WriteOptions(), column_families[i], "key", values[i]));
   }
 
-  const auto verify_iterators = [&](const Status& status,
+  const auto verify_iterators = [&](Status status,
                                     std::vector<Iterator*>* iterators) {
     ASSERT_OK(status);
     ASSERT_EQ(iterators->size(), column_families.size());

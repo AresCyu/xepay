@@ -5,12 +5,12 @@
 
 #pragma once
 
-#include <cstdint>
+#include <stdint.h>
+
 #include <map>
 #include <string>
 
 #include "rocksdb/perf_level.h"
-#include "rocksdb/rocksdb_namespace.h"
 
 namespace ROCKSDB_NAMESPACE {
 
@@ -325,7 +325,7 @@ struct PerfContextBase {
 struct PerfContext : public PerfContextBase {
   ~PerfContext();
 
-  PerfContext() : PerfContextBase() {}
+  PerfContext() { Reset(); }
 
   PerfContext(const PerfContext&);
   PerfContext& operator=(const PerfContext&);

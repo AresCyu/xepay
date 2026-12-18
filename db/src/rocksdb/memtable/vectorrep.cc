@@ -4,31 +4,18 @@
 //  (found in the LICENSE.Apache file in the root directory).
 //
 #include <algorithm>
-#include <cassert>
-#include <cstddef>
 #include <memory>
-#include <new>
 #include <set>
-#include <string>
 #include <type_traits>
-#include <unordered_map>
-#include <utility>
-#include <vector>
+#include <unordered_set>
 
-#include "db/lookup_key.h"
 #include "db/memtable.h"
-#include "memory/allocator.h"
 #include "memory/arena.h"
 #include "memtable/stl_wrappers.h"
 #include "port/port.h"
 #include "rocksdb/memtablerep.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
-#include "rocksdb/status.h"
 #include "rocksdb/utilities/options_type.h"
-#include "util/atomic.h"
 #include "util/mutexlock.h"
-#include "util/thread_local.h"
 
 namespace ROCKSDB_NAMESPACE {
 namespace {
@@ -332,7 +319,7 @@ void VectorRep::Get(const LookupKey& k, void* callback_args,
     vector_rep = this;
   } else {
     vector_rep = nullptr;
-    bucket = std::make_shared<Bucket>(*bucket_);  // make a copy
+    bucket.reset(new Bucket(*bucket_));  // make a copy
   }
   VectorRep::Iterator iter(vector_rep, immutable_ ? bucket_ : bucket, compare_);
   rwlock_.ReadUnlock();
@@ -357,7 +344,8 @@ MemTableRep::Iterator* VectorRep::GetIterator(Arena* arena) {
       return new (mem) Iterator(this, bucket_, compare_);
     }
   } else {
-    auto tmp = std::make_shared<Bucket>(*bucket_);  // make a copy
+    std::shared_ptr<Bucket> tmp;
+    tmp.reset(new Bucket(*bucket_));  // make a copy
     if (arena == nullptr) {
       return new Iterator(nullptr, tmp, compare_);
     } else {

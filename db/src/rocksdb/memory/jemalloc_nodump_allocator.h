@@ -6,13 +6,11 @@
 #pragma once
 
 #include <atomic>
-#include <string>
 #include <vector>
 
 #include "port/jemalloc_helper.h"
 #include "port/port.h"
 #include "rocksdb/memory_allocator.h"
-#include "rocksdb/rocksdb_namespace.h"
 #include "util/thread_local.h"
 #include "utilities/memory_allocators.h"
 

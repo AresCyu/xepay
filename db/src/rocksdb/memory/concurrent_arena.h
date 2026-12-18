@@ -9,17 +9,13 @@
 
 #pragma once
 #include <atomic>
-#include <cassert>
-#include <cstddef>
 #include <memory>
-#include <mutex>
 #include <utility>
 
 #include "memory/allocator.h"
 #include "memory/arena.h"
 #include "port/lang.h"
 #include "port/likely.h"
-#include "rocksdb/rocksdb_namespace.h"
 #include "util/core_local.h"
 #include "util/mutexlock.h"
 #include "util/thread_local.h"
@@ -95,7 +91,7 @@ class ConcurrentArena : public Allocator {
 
  private:
   struct Shard {
-    char padding[40] ROCKSDB_FIELD_UNUSED{};
+    char padding[40] ROCKSDB_FIELD_UNUSED;
     mutable SpinMutex mutex;
     char* free_begin_;
     std::atomic<size_t> allocated_and_unused_;
@@ -105,7 +101,7 @@ class ConcurrentArena : public Allocator {
 
   static thread_local size_t tls_cpuid;
 
-  char padding0[56] ROCKSDB_FIELD_UNUSED{};
+  char padding0[56] ROCKSDB_FIELD_UNUSED;
 
   size_t shard_block_size_;
 
@@ -117,7 +113,7 @@ class ConcurrentArena : public Allocator {
   std::atomic<size_t> memory_allocated_bytes_;
   std::atomic<size_t> irregular_block_num_;
 
-  char padding1[56] ROCKSDB_FIELD_UNUSED{};
+  char padding1[56] ROCKSDB_FIELD_UNUSED;
 
   Shard* Repick();
 

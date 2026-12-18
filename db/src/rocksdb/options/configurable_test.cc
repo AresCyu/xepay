@@ -9,26 +9,15 @@
 
 #include "options/configurable_test.h"
 
-#include <cassert>
 #include <cctype>
-#include <cstdarg>
-#include <cstdio>
+#include <cinttypes>
 #include <cstring>
-#include <functional>
-#include <initializer_list>
-#include <sstream>
 #include <unordered_map>
-#include <unordered_set>
-#include <utility>
 
+#include "options/configurable_helper.h"
 #include "options/options_helper.h"
 #include "options/options_parser.h"
 #include "rocksdb/configurable.h"
-#include "rocksdb/convenience.h"
-#include "rocksdb/env.h"
-#include "rocksdb/options.h"
-#include "rocksdb/status.h"
-#include "rocksdb/table.h"
 #include "test_util/testharness.h"
 #include "test_util/testutil.h"
 

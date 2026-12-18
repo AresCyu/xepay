@@ -4,35 +4,19 @@
 //  (found in the LICENSE.Apache file in the root directory).
 //
 #include <algorithm>
-#include <atomic>
-#include <cstddef>
-#include <cstdint>
 #include <memory>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "db/db_test_util.h"
-#include "env/composite_env_wrapper.h"
 #include "env/mock_env.h"
 #include "file/line_file_reader.h"
+#include "file/random_access_file_reader.h"
+#include "file/read_write_util.h"
 #include "file/readahead_raf.h"
 #include "file/sequence_file_reader.h"
 #include "file/writable_file_writer.h"
-#include "options/cf_options.h"
-#include "rocksdb/env.h"
 #include "rocksdb/file_system.h"
-#include "rocksdb/io_status.h"
-#include "rocksdb/listener.h"
-#include "rocksdb/options.h"
-#include "rocksdb/rate_limiter.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
-#include "rocksdb/statistics.h"
-#include "rocksdb/status.h"
-#include "rocksdb/system_clock.h"
-#include "rocksdb/table.h"
-#include "test_util/sync_point.h"
 #include "test_util/testharness.h"
 #include "test_util/testutil.h"
 #include "util/crc32c.h"
@@ -727,7 +711,7 @@ class ReadaheadRandomAccessFileTest
   size_t GetReadaheadSize() const { return readahead_size_; }
 
  private:
-  size_t readahead_size_ = 0;
+  size_t readahead_size_;
   Slice control_contents_;
   std::unique_ptr<FSRandomAccessFile> test_read_holder_;
   std::unique_ptr<char[]> scratch_;
@@ -823,7 +807,7 @@ class ReadaheadSequentialFileTest : public testing::Test,
   size_t GetReadaheadSize() const { return readahead_size_; }
 
  private:
-  size_t readahead_size_ = 0;
+  size_t readahead_size_;
   std::unique_ptr<SequentialFileReader> test_read_holder_;
   std::unique_ptr<char[]> scratch_;
   std::atomic<int> seq_read_count_;

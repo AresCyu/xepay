@@ -5,12 +5,9 @@
 
 #pragma once
 
-#include <cassert>
-#include <cstddef>
 #include <initializer_list>
 #include <memory>
 #include <type_traits>
-#include <utility>
 
 #include "rocksdb/rocksdb_namespace.h"
 
@@ -102,8 +99,8 @@ template <typename T>
 class UnownedPtr {
  public:
   UnownedPtr() = default;
-  UnownedPtr(std::nullptr_t) {}      // NOLINT(google-explicit-constructor)
-  UnownedPtr(T* ptr) : ptr_(ptr) {}  // NOLINT(google-explicit-constructor)
+  UnownedPtr(std::nullptr_t) {}
+  UnownedPtr(T* ptr) : ptr_(ptr) {}
   UnownedPtr(const UnownedPtr&) = default;
   UnownedPtr(UnownedPtr&&) = default;
   UnownedPtr& operator=(const UnownedPtr&) = default;
@@ -113,7 +110,7 @@ class UnownedPtr {
   T* get() const { return ptr_; }
   T* operator->() const { return ptr_; }
   T& operator*() const { return *ptr_; }
-  explicit operator bool() const { return ptr_ != nullptr; }
+  operator bool() const { return ptr_ != nullptr; }
 
  private:
   T* ptr_ = nullptr;

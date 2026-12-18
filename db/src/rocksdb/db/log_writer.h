@@ -8,10 +8,8 @@
 // found in the LICENSE file. See the AUTHORS file for names of contributors.
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -20,11 +18,8 @@
 #include "rocksdb/compression_type.h"
 #include "rocksdb/env.h"
 #include "rocksdb/io_status.h"
-#include "rocksdb/options.h"
-#include "rocksdb/rocksdb_namespace.h"
 #include "rocksdb/slice.h"
 #include "rocksdb/status.h"
-#include "rocksdb/types.h"
 #include "util/compression.h"
 #include "util/hash_containers.h"
 
@@ -135,7 +130,7 @@ class Writer {
 
   size_t TEST_block_offset() const { return block_offset_; }
 
-  SequenceNumber GetLastSeqnoRecorded() const { return last_seqno_recorded_; }
+  SequenceNumber GetLastSeqnoRecorded() const { return last_seqno_recorded_; };
 
  private:
   std::unique_ptr<WritableFileWriter> dest_;

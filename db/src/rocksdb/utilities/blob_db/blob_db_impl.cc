@@ -7,47 +7,30 @@
 #include "utilities/blob_db/blob_db_impl.h"
 
 #include <algorithm>
-#include <cassert>
 #include <cinttypes>
-#include <functional>
 #include <iomanip>
-#include <limits>
 #include <memory>
 #include <sstream>
-#include <unordered_set>
 
-#include "db/blob/blob_constants.h"
 #include "db/blob/blob_index.h"
-#include "db/column_family.h"
 #include "db/db_impl/db_impl.h"
 #include "db/db_impl/db_impl_metadata.h"
-#include "db/dbformat.h"
-#include "db/snapshot_impl.h"
 #include "db/write_batch_internal.h"
-#include "file/delete_scheduler.h"
 #include "file/file_util.h"
 #include "file/filename.h"
 #include "file/random_access_file_reader.h"
 #include "file/sst_file_manager_impl.h"
 #include "file/writable_file_writer.h"
 #include "logging/logging.h"
+#include "monitoring/instrumented_mutex.h"
 #include "monitoring/statistics_impl.h"
 #include "monitoring/thread_status_util.h"
-#include "options/cf_options.h"
-#include "options/db_options.h"
-#include "options/options_helper.h"
-#include "rocksdb/compaction_filter.h"
-#include "rocksdb/compression_type.h"
 #include "rocksdb/convenience.h"
 #include "rocksdb/env.h"
-#include "rocksdb/io_status.h"
 #include "rocksdb/iterator.h"
-#include "rocksdb/snapshot.h"
-#include "rocksdb/thread_status.h"
+#include "rocksdb/utilities/stackable_db.h"
 #include "test_util/sync_point.h"
-#include "util/aligned_buffer.h"
 #include "util/cast_util.h"
-#include "util/coding.h"
 #include "util/crc32c.h"
 #include "util/mutexlock.h"
 #include "util/stop_watch.h"
@@ -110,11 +93,7 @@ BlobDBImpl::~BlobDBImpl() {
   tqueue_.shutdown();
   // CancelAllBackgroundWork(db_, true);
   Status s __attribute__((__unused__)) = BlobDBImpl::Close();
-  if (s.IsAborted()) {
-    // The base DB's shutdown flush calls back into this object.
-    FreeBaseDB();
-  }
-  assert(s.ok() || s.IsAborted());
+  assert(s.ok());
 }
 
 Status BlobDBImpl::Close() {
@@ -135,11 +114,10 @@ Status BlobDBImpl::CloseImpl() {
   // Close base DB before BlobDBImpl destructs to stop event listener and
   // compaction filter call.
   Status s = db_->Close();
-  if (s.IsAborted()) {
-    closed_ = false;
-    return s;
-  }
-  FreeBaseDB();
+  // Reset ownership to free the underlying DB.
+  shared_db_ptr_.reset();
+  db_ = nullptr;
+  db_impl_ = nullptr;
   if (!s.ok()) {
     return s;
   }
@@ -147,12 +125,6 @@ Status BlobDBImpl::CloseImpl() {
   // TODO: plumb Env::IOActivity, Env::IOPriority
   s = SyncBlobFiles(WriteOptions());
   return s;
-}
-
-void BlobDBImpl::FreeBaseDB() {
-  shared_db_ptr_.reset();
-  db_ = nullptr;
-  db_impl_ = nullptr;
 }
 
 Status BlobDBImpl::Open(std::vector<ColumnFamilyHandle*>* handles) {
@@ -163,26 +135,6 @@ Status BlobDBImpl::Open(std::vector<ColumnFamilyHandle*>* handles) {
     return Status::NotSupported("No blob directory in options");
   }
 
-  // Validate the user declarations before the internal wrappers hide them.
-  Status s = ValidateCompactionFilterOptions(cf_options_);
-  if (!s.ok()) {
-    return s;
-  }
-  CompactionFilter::MergeOrder order;
-  s = GetCompactionFilterMergeOrder(
-      cf_options_.compaction_filter,
-      cf_options_.compaction_filter
-          ? nullptr
-          : cf_options_.compaction_filter_factory.get(),
-      TableFileCreationReason::kCompaction, &order);
-  if (!s.ok()) {
-    return s;
-  }
-  if (order == CompactionFilter::MergeOrder::kMergeBeforeFilter) {
-    return Status::NotSupported(
-        "Merge-before-filter is not supported by stacked BlobDB");
-  }
-
   // Temporarily disable compactions in the base DB during open; save the user
   // defined value beforehand so we can restore it once BlobDB is initialized.
   // Note: this is only needed if garbage collection is enabled.
@@ -191,6 +143,8 @@ Status BlobDBImpl::Open(std::vector<ColumnFamilyHandle*>* handles) {
   if (bdb_options_.enable_garbage_collection) {
     cf_options_.disable_auto_compactions = true;
   }
+
+  Status s;
 
   // Create info log.
   if (db_options_.info_log == nullptr) {
@@ -1837,8 +1791,15 @@ bool BlobDBImpl::VisibleToActiveSnapshot(
   // [earliest_sequence, obsolete_sequence). But doing so will make the
   // implementation more complicated.
   SequenceNumber obsolete_sequence = bfile->GetObsoleteSequence();
-  const SequenceNumber oldest_snapshot = db_impl_->snapshots().OldestOr(
-      []() { return kMaxSequenceNumber; }, nullptr);
+  SequenceNumber oldest_snapshot = kMaxSequenceNumber;
+  {
+    // Need to lock DBImpl mutex before access snapshot list.
+    InstrumentedMutexLock l(db_impl_->mutex());
+    auto& snapshots = db_impl_->snapshots();
+    if (!snapshots.empty()) {
+      oldest_snapshot = snapshots.oldest()->GetSequenceNumber();
+    }
+  }
   bool visible = oldest_snapshot < obsolete_sequence;
   if (visible) {
     ROCKS_LOG_INFO(db_options_.info_log,
@@ -2087,9 +2048,7 @@ Status DestroyBlobDB(const std::string& dbname, const Options& options,
       uint64_t number;
       FileType type;
       if (ParseFileName(f, &number, &type) && type == kBlobFile) {
-        std::string path = blobdir;
-        path.append("/").append(f);
-        Status del = DeleteDBFile(&soptions, path, blobdir, true,
+        Status del = DeleteDBFile(&soptions, blobdir + "/" + f, blobdir, true,
                                   /*force_fg=*/false);
         if (status.ok() && !del.ok()) {
           status = del;
@@ -2126,7 +2085,6 @@ void BlobDBImpl::TEST_AddDummyBlobFile(uint64_t blob_file_number,
 std::vector<std::shared_ptr<BlobFile>> BlobDBImpl::TEST_GetBlobFiles() const {
   ReadLock l(&mutex_);
   std::vector<std::shared_ptr<BlobFile>> blob_files;
-  blob_files.reserve(blob_files_.size());
   for (auto& p : blob_files_) {
     blob_files.emplace_back(p.second);
   }
@@ -2137,7 +2095,6 @@ std::vector<std::shared_ptr<BlobFile>> BlobDBImpl::TEST_GetLiveImmNonTTLFiles()
     const {
   ReadLock l(&mutex_);
   std::vector<std::shared_ptr<BlobFile>> live_imm_non_ttl_files;
-  live_imm_non_ttl_files.reserve(live_imm_non_ttl_blob_files_.size());
   for (const auto& pair : live_imm_non_ttl_blob_files_) {
     live_imm_non_ttl_files.emplace_back(pair.second);
   }

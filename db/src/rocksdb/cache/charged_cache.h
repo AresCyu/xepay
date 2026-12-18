@@ -5,15 +5,10 @@
 
 #pragma once
 
-#include <cstddef>
-#include <memory>
 #include <string>
 
 #include "port/port.h"
 #include "rocksdb/advanced_cache.h"
-#include "rocksdb/compression_type.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
 
 namespace ROCKSDB_NAMESPACE {
 

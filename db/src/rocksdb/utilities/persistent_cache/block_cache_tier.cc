@@ -101,9 +101,7 @@ Status BlockCacheTier::CleanupCacheFolder(const std::string& folder) {
     if (IsCacheFile(file)) {
       // cache file
       Info(opt_.log, "Removing file %s.", file.c_str());
-      std::string path = folder;
-      path.append("/").append(file);
-      status = opt_.env->DeleteFile(path);
+      status = opt_.env->DeleteFile(folder + "/" + file);
       if (!status.ok()) {
         Error(opt_.log, "Error deleting file %s. %s", file.c_str(),
               status.ToString().c_str());
@@ -177,7 +175,8 @@ Status BlockCacheTier::Insert(const Slice& key, const char* data,
 
   if (opt_.pipeline_writes) {
     // off load the write to the write thread
-    insert_ops_.Push(InsertOp(key.ToString(), std::string(data, size)));
+    insert_ops_.Push(
+        InsertOp(key.ToString(), std::move(std::string(data, size))));
     return Status::OK();
   }
 

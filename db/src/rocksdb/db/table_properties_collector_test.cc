@@ -33,7 +33,7 @@ class TablePropertiesTest : public testing::Test,
  public:
   void SetUp() override { backward_mode_ = GetParam(); }
 
-  bool backward_mode_ = false;
+  bool backward_mode_;
 };
 
 // Utilities test functions

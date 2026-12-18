@@ -15,7 +15,7 @@
 //!   tip block, otherwise the chain is replayed.
 //!
 //! The block store is broken without touching the code under test: the block
-//! index (a LevelDB directory) is replaced by a plain file, so it can no longer
+//! index (a database directory) is replaced by a plain file, so it can no longer
 //! be opened.
 
 use serial_test::serial;
@@ -253,6 +253,50 @@ fn a_damaged_tail_of_a_block_file_is_reported_and_the_earlier_blocks_are_used() 
         assert!(report.damaged[0].contains("blk00000.dat"));
         assert_eq!(report.tip_height, 2);
         assert_eq!(report.tip_hash, tip);
+    });
+}
+
+/// A data folder from before RocksDB: its block index was made by the pure-Rust engine, which
+/// this build cannot read. The old folder is moved aside (nothing is deleted), a new index is
+/// made from the block files, and the node starts with the whole chain.
+#[test]
+#[serial]
+fn an_index_of_the_old_engine_is_moved_aside_and_rebuilt_from_the_block_files() {
+    with_temp_datadir(|| {
+        let miner = miner_address();
+        let mut chain = Blockchain::new();
+        for _ in 0..3 {
+            mine_for(&mut chain, &miner);
+        }
+        storage::save_chain(&mut chain).expect("save");
+        let hashes: Vec<String> = chain.chain.iter().map(|b| b.hash.clone()).collect();
+        let source = datadir::blocks_dir();
+        drop(chain);
+
+        // A second data folder that holds the same block files and an index of the old engine.
+        let other = tempfile::tempdir().expect("tempdir");
+        std::env::set_var("XEPC_DATADIR", other.path());
+        let blocks = datadir::blocks_dir();
+        std::fs::create_dir_all(blocks.join("index")).expect("index folder");
+        std::fs::write(blocks.join("index").join("CURRENT"), b"MANIFEST-000001\n").expect("CURRENT");
+        std::fs::write(blocks.join("index.engine"), b"rusty-leveldb\n").expect("marker");
+        for entry in std::fs::read_dir(&source).expect("read_dir").flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with("blk") && name.ends_with(".dat") {
+                std::fs::copy(entry.path(), blocks.join(&name)).expect("copy a block file");
+            }
+        }
+
+        let loaded = storage::load_chain().expect("the index is rebuilt and the node starts");
+        assert_eq!(loaded.chain.len(), 4, "the whole chain is kept");
+        for (i, hash) in hashes.iter().enumerate() {
+            assert_eq!(&loaded.chain[i].hash, hash, "block {}", i);
+        }
+        assert!(
+            blocks.join("index.rusty-leveldb").join("CURRENT").is_file(),
+            "the old index folder is kept"
+        );
+        assert!(blocks.join("index").is_dir());
     });
 }
 

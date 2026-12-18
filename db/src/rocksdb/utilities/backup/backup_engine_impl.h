@@ -5,12 +5,6 @@
 
 #pragma once
 
-#include <map>
-#include <memory>
-#include <string>
-
-#include "rocksdb/env.h"
-#include "rocksdb/rocksdb_namespace.h"
 #include "rocksdb/utilities/backup_engine.h"
 
 namespace ROCKSDB_NAMESPACE {

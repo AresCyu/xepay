@@ -6,16 +6,12 @@
 
 #pragma once
 
-#include <cstddef>
-#include <cstdint>
 #include <memory>
 #include <string>
 
-#include "rocksdb/configurable.h"
 #include "rocksdb/customizable.h"
 #include "rocksdb/rocksdb_namespace.h"
 #include "rocksdb/slice.h"
-#include "rocksdb/status.h"
 
 namespace ROCKSDB_NAMESPACE {
 
@@ -91,12 +87,12 @@ class SstPartitioner {
   // Context information of a compaction run
   struct Context {
     // Does this compaction run include all data files
-    bool is_full_compaction = false;
+    bool is_full_compaction;
     // Is this compaction requested by the client (true),
     // or is it occurring as an automatic compaction process
-    bool is_manual_compaction = false;
+    bool is_manual_compaction;
     // Output level for this compaction
-    int output_level = 0;
+    int output_level;
     // Smallest key for compaction
     Slice smallest_user_key;
     // Largest key for compaction

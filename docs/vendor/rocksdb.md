@@ -1,15 +1,16 @@
 # Vendored RocksDB
 
-`db/src/rocksdb/` is a copy of RocksDB, <https://github.com/facebook/rocksdb>, version **11.17.0**
+`db/src/rocksdb/` is a copy of RocksDB, <https://github.com/facebook/rocksdb>, tag **v11.13.2**
 (`db/src/rocksdb/include/rocksdb/version.h`). RocksDB is dual licensed (Apache License 2.0 or GPLv2);
 this project uses it under the **Apache License 2.0** (`db/src/rocksdb/LICENSE.Apache`, `NOTICE`).
 Some files derive from LevelDB and keep its BSD notice (`db/src/rocksdb/LICENSE.leveldb`). The copy is
-built only by the `rocksdb` feature (`build.rs`, `docs/NATIVE_ROCKSDB.md`).
+built by every build of the node (`build.rs`, `docs/NATIVE_ROCKSDB.md`).
 
 ## What is known about the copy
 
-- The version comes from the header; the upstream commit of the snapshot is **not recorded** in this
-  repository (the copy was made without its `.git` folder).
+- It is the **stable tag `v11.13.2`** of the upstream repository (not the `main` branch). The version
+  header agrees: `ROCKSDB_MAJOR 11`, `ROCKSDB_MINOR 13`, `ROCKSDB_PATCH 2`. The upstream commit of the
+  tag is not recorded here; add it (`git rev-parse v11.13.2^{commit}` in a clone) when it is at hand.
 - The folders and files below were left out to keep the repository small and the build quiet. The
   library sources (`db/`, `table/`, `util/`, `env/`, `file/`, `memtable/`, `cache/`, `options/`,
   `monitoring/`, `logging/`, `memory/`, `port/`, `trace_replay/`, `utilities/`, `include/`,
@@ -19,7 +20,7 @@ built only by the `rocksdb` feature (`build.rs`, `docs/NATIVE_ROCKSDB.md`).
   `ccache_msvc_compiler.bat`, `issue_template.md`, `AGENTS.md`, `CLAUDE.md` and the dot files
   (`.gitignore`, `.clang-format`, `.clang-tidy`, `.lgtm.yml`, `.gitkeep`). The two agent files were
   left out because they are instructions for another project's tools, not part of the library.
-- `CMakeLists.txt` of the copy configures with these folders absent (checked with CMake 3.28).
+- `CMakeLists.txt` of the copy configures and builds with these folders absent.
 
 ## Integrity
 
@@ -29,16 +30,16 @@ or disappear without this list changing in the same commit, where a reviewer see
 
 Check by hand: `cd db/src/rocksdb && sha256sum -c ../../../docs/vendor/rocksdb.sha256`.
 
-## To pin the copy to upstream (open item)
+## To check the copy against upstream
 
 With a network connection:
 
 ```
-git clone https://github.com/facebook/rocksdb /tmp/upstream && cd /tmp/upstream
-git checkout v11.17.0               # the tag that the version header names
-git rev-parse HEAD                  # note the commit here
+git clone --branch v11.13.2 --depth 1 https://github.com/facebook/rocksdb /tmp/upstream
+cd /tmp/upstream && git rev-parse HEAD     # the commit of the tag
 diff -r --exclude=.git /tmp/upstream /path/to/xepay/db/src/rocksdb | grep -v '^Only in /tmp/upstream'
 ```
 
-Every line that remains is a change to the copy. Record the commit here, and follow tags (not the
-`main` branch) when the next copy is taken.
+Every line that remains is a change to the copy (there should be none). Follow tags, never the
+`main` branch, when the next copy is taken, and change this file, `NOTICE`, `db/README.md`,
+`docs/vendor/rocksdb.sha256` and the version check in `tests/src/repo/test_kv.py` together.

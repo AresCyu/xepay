@@ -192,6 +192,16 @@ fn scan_file(
     Ok(None)
 }
 
+/// True when `dir` holds at least one block file that is not empty.
+pub fn has_block_records(dir: &Path) -> bool {
+    match block_files(dir) {
+        Ok(files) => files
+            .iter()
+            .any(|(_, path)| std::fs::metadata(path).map(|m| m.len() > 0).unwrap_or(false)),
+        Err(_) => false,
+    }
+}
+
 /// Copy the index folder of `blocks_dir` to `index.before-repair`, once. A copy that already
 /// exists is kept (it is the state before the first repair). Returns the folder of the copy.
 pub fn backup_index(blocks_dir: &Path) -> Result<PathBuf, String> {

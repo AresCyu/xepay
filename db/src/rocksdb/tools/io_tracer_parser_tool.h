@@ -6,10 +6,8 @@
 #pragma once
 
 #include <memory>
-#include <string>
 
 #include "rocksdb/env.h"
-#include "rocksdb/rocksdb_namespace.h"
 #include "rocksdb/status.h"
 
 namespace ROCKSDB_NAMESPACE {

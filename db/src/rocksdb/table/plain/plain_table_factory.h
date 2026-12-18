@@ -5,7 +5,8 @@
 
 #pragma once
 
-#include <cstdint>
+#include <stdint.h>
+
 #include <memory>
 #include <string>
 
@@ -157,9 +158,6 @@ class PlainTableFactory : public TableFactory {
   // Method to allow CheckedCast to work for this class
   static const char* kClassName() { return kPlainTableName(); }
   const char* Name() const override { return kPlainTableName(); }
-  Status FileIsValidTable(const IOOptions& io_options, FSRandomAccessFile& file,
-                          uint64_t file_size, bool* matches) const override;
-
   using TableFactory::NewTableReader;
   Status NewTableReader(const ReadOptions& ro,
                         const TableReaderOptions& table_reader_options,
@@ -173,8 +171,6 @@ class PlainTableFactory : public TableFactory {
 
   std::string GetPrintableOptions() const override;
   static const char kValueTypeSeqId0 = char(~0);
-
-  bool IsRecordCountSupported() const override { return true; }
 
   std::unique_ptr<TableFactory> Clone() const override {
     return std::make_unique<PlainTableFactory>(*this);

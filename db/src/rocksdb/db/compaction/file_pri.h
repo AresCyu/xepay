@@ -6,10 +6,8 @@
 
 #pragma once
 #include <algorithm>
-#include <cstdint>
 
 #include "db/version_edit.h"
-#include "rocksdb/rocksdb_namespace.h"
 
 namespace ROCKSDB_NAMESPACE {
 // We boost files that are closer to TTL limit. This boosting could be
@@ -54,13 +52,7 @@ class FileTtlBooster {
     } else {
       enabled_ = true;
       uint64_t all_boost_start_age = ttl / 2;
-      // A TTL below 32 seconds rounds the end of the range down to 0, so clamp
-      // the range instead of letting it wrap around.
-      uint64_t all_boost_end_age = (ttl / 32) * 31;
-      uint64_t all_boost_age_range =
-          all_boost_end_age > all_boost_start_age
-              ? all_boost_end_age - all_boost_start_age
-              : 0;
+      uint64_t all_boost_age_range = (ttl / 32) * 31 - all_boost_start_age;
       // TODO(cbi): more reasonable algorithm that gives different values
       //   when num_non_empty_levels - level - 1 > 63.
       uint64_t boost_age_range =

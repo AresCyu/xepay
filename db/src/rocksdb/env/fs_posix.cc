@@ -7,8 +7,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file. See the AUTHORS file for names of contributors
 
-#include <string>
-
 #if !defined(OS_WIN)
 
 #include <dirent.h>
@@ -17,6 +15,7 @@
 #endif
 #include <fcntl.h>
 #include <pthread.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 
@@ -25,11 +24,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#if defined(OS_LINUX) || defined(OS_ANDROID)
+#if defined(OS_LINUX) || defined(OS_SOLARIS) || defined(OS_ANDROID)
 #include <sys/statfs.h>
 #include <sys/sysmacros.h>
 #endif
 #include <sys/statvfs.h>
+#include <sys/time.h>
 #include <sys/types.h>
 
 #include <algorithm>
@@ -55,12 +55,16 @@
 #include "monitoring/thread_status_updater.h"
 #include "options/db_options.h"
 #include "port/lang.h"
+#include "port/port.h"
 #include "rocksdb/options.h"
 #include "rocksdb/slice.h"
 #include "rocksdb/utilities/object_registry.h"
 #include "test_util/sync_point.h"
 #include "util/atomic.h"
+#include "util/coding.h"
+#include "util/compression_context_cache.h"
 #include "util/mutexlock.h"
+#include "util/random.h"
 #include "util/string_util.h"
 #include "util/thread_local.h"
 #include "util/threadpool_imp.h"
@@ -112,19 +116,17 @@ struct ReadIOExecutorState {
   ReadIOExecutorState(ReadIOExecutorState&&) = delete;
   ReadIOExecutorState& operator=(ReadIOExecutorState&&) = delete;
 
-  ~ReadIOExecutorState() { delete executor_.LoadRelaxed(); }
+  ~ReadIOExecutorState() {
+    delete executor_.LoadRelaxed();
+    delete event_base_manager_.LoadRelaxed();
+  }
 
   folly::IOExecutor* GetExecutor() { return executor_.Load(); }
 
   folly::EventBaseManager* GetEventBaseManager() {
-    return &event_base_manager_;
+    return event_base_manager_.Load();
   }
 
-  // A new thread inherits its creator's scheduling policy, and an
-  // unprivileged thread can't leave SCHED_IDLE. Start every thread this
-  // creates or adds here, on the thread sizing the pool, rather than lazily on
-  // a reader's first getEventBase(), so an idle background reader can't put
-  // all later reads on an idle thread.
   void SetThreads(int num) {
     assert(num > 0);
     MutexLock lock(&mutex_);
@@ -134,36 +136,14 @@ struct ReadIOExecutorState {
       if (requested_threads > executor->numThreads()) {
         try {
           executor->setNumThreads(requested_threads);
-#ifndef NDEBUG
-          bool fail_for_test = false;
-          TEST_SYNC_POINT_CALLBACK(
-              "ReadIOExecutorState::SetThreads:BeforeStart", &fail_for_test);
-          if (fail_for_test) {
-            throw std::runtime_error("injected failure");
-          }
-#endif  // NDEBUG
-          executor->getAllEventBases();
         } catch (const std::exception&) {
         }
       }
       return;
     }
     try {
-      auto new_executor = std::make_unique<folly::IOThreadPoolExecutor>(
-          requested_threads, requested_threads,
-          std::make_shared<folly::NamedThreadFactory>("RocksDBAsyncRead"),
-          &event_base_manager_);
-      executor_.Store(new_executor.release());
-    } catch (const std::exception&) {
-      return;
-    }
-  }
-
-  port::Mutex mutex_;
-  // Exists before the executor starts: files opened earlier keep a pointer to
-  // it and look up the executor's EventBases through it.
-  folly::EventBaseManager event_base_manager_{
-      folly::EventBase::Options().setBackendFactory(
+      folly::EventBase::Options event_base_options;
+      event_base_options.setBackendFactory(
           []() -> std::unique_ptr<folly::EventBaseBackendBase> {
             try {
               auto backend = std::make_unique<folly::IoUringBackend>(
@@ -173,7 +153,22 @@ struct ReadIOExecutorState {
             } catch (const std::exception&) {
               return folly::EventBase::getDefaultBackend();
             }
-          })};
+          });
+      auto event_base_manager =
+          std::make_unique<folly::EventBaseManager>(event_base_options);
+      auto new_executor = std::make_unique<folly::IOThreadPoolExecutor>(
+          requested_threads, 0,
+          std::make_shared<folly::NamedThreadFactory>("RocksDBAsyncRead"),
+          event_base_manager.get());
+      event_base_manager_.Store(event_base_manager.release());
+      executor_.Store(new_executor.release());
+    } catch (const std::exception&) {
+      return;
+    }
+  }
+
+  port::Mutex mutex_;
+  Atomic<folly::EventBaseManager*> event_base_manager_{nullptr};
   Atomic<folly::IOThreadPoolExecutor*> executor_{nullptr};
 };
 #endif  // USE_COROUTINES && FOLLY_HAS_LIBURING
@@ -189,7 +184,8 @@ static port::Mutex mutex_locked_files;
 
 static int LockOrUnlock(int fd, bool lock) {
   errno = 0;
-  struct flock f{};
+  struct flock f;
+  memset(&f, 0, sizeof(f));
   f.l_type = (lock ? F_WRLCK : F_UNLCK);
   f.l_whence = SEEK_SET;
   f.l_start = 0;
@@ -279,7 +275,7 @@ class PosixFileSystem : public FileSystem {
     FILE* file = nullptr;
 
     if (options.use_direct_reads && !options.use_mmap_reads) {
-#if !defined(OS_MACOSX) && !defined(OS_OPENBSD)
+#if !defined(OS_MACOSX) && !defined(OS_OPENBSD) && !defined(OS_SOLARIS)
       flags |= O_DIRECT;
       TEST_SYNC_POINT_CALLBACK("NewSequentialFile:O_DIRECT", &flags);
 #endif
@@ -330,7 +326,7 @@ class PosixFileSystem : public FileSystem {
     int flags = cloexec_flags(O_RDONLY, &options);
 
     if (options.use_direct_reads && !options.use_mmap_reads) {
-#if !defined(OS_MACOSX) && !defined(OS_OPENBSD)
+#if !defined(OS_MACOSX) && !defined(OS_OPENBSD) && !defined(OS_SOLARIS)
       flags |= O_DIRECT;
       TEST_SYNC_POINT_CALLBACK("NewRandomAccessFile:O_DIRECT", &flags);
 #endif
@@ -412,7 +408,7 @@ class PosixFileSystem : public FileSystem {
       // offset.
       // More info here: https://linux.die.net/man/2/pwrite
       flags |= O_WRONLY;
-#if !defined(OS_MACOSX) && !defined(OS_OPENBSD)
+#if !defined(OS_MACOSX) && !defined(OS_OPENBSD) && !defined(OS_SOLARIS)
       flags |= O_DIRECT;
 #endif
       TEST_SYNC_POINT_CALLBACK("NewWritableFile:O_DIRECT", &flags);
@@ -458,6 +454,14 @@ class PosixFileSystem : public FileSystem {
                     errno);
         return s;
       }
+#elif defined(OS_SOLARIS)
+      if (directio(fd, DIRECTIO_ON) == -1) {
+        if (errno != ENOTTY) {  // ZFS filesystems don't support DIRECTIO_ON
+          close(fd);
+          s = IOError("While calling directio()", fname, errno);
+          return s;
+        }
+      }
 #endif
       result->reset(new PosixWritableFile(
           fname, fd, GetLogicalBlockSizeForWriteIfNeeded(options, fname, fd),
@@ -501,7 +505,7 @@ class PosixFileSystem : public FileSystem {
     // Direct IO mode with O_DIRECT flag or F_NOCAHCE (MAC OSX)
     if (options.use_direct_writes && !options.use_mmap_writes) {
       flags |= O_WRONLY;
-#if !defined(OS_MACOSX) && !defined(OS_OPENBSD)
+#if !defined(OS_MACOSX) && !defined(OS_OPENBSD) && !defined(OS_SOLARIS)
       flags |= O_DIRECT;
 #endif
       TEST_SYNC_POINT_CALLBACK("NewWritableFile:O_DIRECT", &flags);
@@ -545,6 +549,14 @@ class PosixFileSystem : public FileSystem {
         s = IOError("while fcntl NoCache for reopened file for append", fname,
                     errno);
         return s;
+      }
+#elif defined(OS_SOLARIS)
+      if (directio(fd, DIRECTIO_ON) == -1) {
+        if (errno != ENOTTY) {  // ZFS filesystems don't support DIRECTIO_ON
+          close(fd);
+          s = IOError("while calling directio()", fname, errno);
+          return s;
+        }
       }
 #endif
       result->reset(new PosixWritableFile(
@@ -709,7 +721,7 @@ class PosixFileSystem : public FileSystem {
 #endif
           );
       if (!ignore) {
-        result->emplace_back(entry->d_name);
+        result->push_back(entry->d_name);
       }
       errno = 0;  // reset errno if readdir() success
     }
@@ -788,7 +800,7 @@ class PosixFileSystem : public FileSystem {
                                    const IOOptions& /*opts*/,
                                    uint64_t* file_mtime,
                                    IODebugContext* /*dbg*/) override {
-    struct stat s{};
+    struct stat s;
     if (stat(fname.c_str(), &s) != 0) {
       return IOError("while stat a file for modification time", fname, errno);
     }
@@ -821,7 +833,7 @@ class PosixFileSystem : public FileSystem {
 
   IOStatus NumFileLinks(const std::string& fname, const IOOptions& /*opts*/,
                         uint64_t* count, IODebugContext* /*dbg*/) override {
-    struct stat s{};
+    struct stat s;
     if (stat(fname.c_str(), &s) != 0) {
       return IOError("while stat a file for num file links", fname, errno);
     }
@@ -854,7 +866,7 @@ class PosixFileSystem : public FileSystem {
                     FileLock** lock, IODebugContext* /*dbg*/) override {
     *lock = nullptr;
 
-    LockHoldingInfo lhi{};
+    LockHoldingInfo lhi;
     int64_t current_time = 0;
     // Ignore status code as the time is only used for error message.
     SystemClock::Default()
@@ -976,7 +988,7 @@ class PosixFileSystem : public FileSystem {
   IOStatus GetFreeSpace(const std::string& fname, const IOOptions& /*opts*/,
                         uint64_t* free_space,
                         IODebugContext* /*dbg*/) override {
-    struct statvfs sbuf{};
+    struct statvfs sbuf;
 
     if (statvfs(fname.c_str(), &sbuf) < 0) {
       return IOError("While doing statvfs", fname, errno);
@@ -1009,7 +1021,7 @@ class PosixFileSystem : public FileSystem {
       return IOError("While open for IsDirectory()", path, errno);
     }
     IOStatus io_s;
-    struct stat sbuf{};
+    struct stat sbuf;
     if (fstat(fd, &sbuf) < 0) {
       io_s = IOError("While doing stat for IsDirectory()", path, errno);
     }
@@ -1050,7 +1062,7 @@ class PosixFileSystem : public FileSystem {
     FileOptions fo =
         FileSystem::OptimizeForCompactionTableRead(file_options, db_options);
 #ifdef OS_LINUX
-    // To fix https://github.com/meta/rocksdb/issues/12038
+    // To fix https://github.com/facebook/rocksdb/issues/12038
     if (!fo.use_direct_reads && fo.compaction_readahead_size > 0) {
       size_t system_limit =
           GetCompactionReadaheadSizeSystemLimit(db_options.db_paths);
@@ -1124,7 +1136,7 @@ class PosixFileSystem : public FileSystem {
 #endif
   // Returns true iff the named directory exists and is a directory.
   virtual bool DirExists(const std::string& dname) {
-    struct stat statbuf{};
+    struct stat statbuf;
     if (stat(dname.c_str(), &statbuf) == 0) {
       return S_ISDIR(statbuf.st_mode);
     }
@@ -1133,7 +1145,7 @@ class PosixFileSystem : public FileSystem {
 
   bool SupportsFastAllocate(int fd) {
 #ifdef ROCKSDB_FALLOCATE_PRESENT
-    struct statfs s{};
+    struct statfs s;
     if (fstatfs(fd, &s)) {
       return false;
     }

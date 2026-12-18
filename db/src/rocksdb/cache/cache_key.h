@@ -5,10 +5,7 @@
 
 #pragma once
 
-#include <cassert>
-#include <cstddef>
 #include <cstdint>
-#include <string>
 
 #include "rocksdb/rocksdb_namespace.h"
 #include "rocksdb/slice.h"

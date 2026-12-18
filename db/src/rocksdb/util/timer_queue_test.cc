@@ -26,9 +26,7 @@
 
 #include "util/timer_queue.h"
 
-#include <cstdio>
 #include <future>
-#include <ratio>
 
 #include "test_util/testharness.h"
 

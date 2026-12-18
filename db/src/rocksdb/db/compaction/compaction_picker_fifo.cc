@@ -10,31 +10,17 @@
 #include "db/compaction/compaction_picker_fifo.h"
 
 #include <algorithm>
-#include <cassert>
 #include <cinttypes>
-#include <cstddef>
-#include <map>
-#include <memory>
-#include <optional>
-#include <set>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "db/column_family.h"
-#include "db/version_edit.h"
 #include "logging/log_buffer.h"
 #include "logging/logging.h"
 #include "options/options_helper.h"
-#include "port/port.h"
-#include "rocksdb/advanced_options.h"
-#include "rocksdb/compression_type.h"
-#include "rocksdb/env.h"
 #include "rocksdb/listener.h"
+#include "rocksdb/statistics.h"
 #include "rocksdb/status.h"
-#include "rocksdb/system_clock.h"
-#include "rocksdb/table_properties.h"
-#include "table/table_reader.h"
 #include "util/string_util.h"
 
 namespace ROCKSDB_NAMESPACE {
@@ -124,13 +110,6 @@ Compaction* FIFOCompactionPicker::PickTTLCompaction(
         uint64_t est_newest_key_time = newest_key_time == kUnknownNewestKeyTime
                                            ? oldest_ancestor_time
                                            : newest_key_time;
-        if (est_newest_key_time == kUnknownNewestKeyTime) {
-          // E.g. a file written by SstFileWriter. Every key in the file was
-          // written no later than the file's contents were built.
-          est_newest_key_time = f->TryGetFileCreationTime();
-        }
-        // CheckExternalFileNotTooOld() (reject_too_old_file) mirrors this
-        // estimate
         if (est_newest_key_time == kUnknownNewestKeyTime ||
             est_newest_key_time >= (current_time - mutable_cf_options.ttl)) {
           break;

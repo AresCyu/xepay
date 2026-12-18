@@ -4,19 +4,15 @@
 //  (found in the LICENSE.Apache file in the root directory).
 
 #pragma once
-#include <cstdint>
+#include <stdint.h>
+
 #include <limits>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "db/version_edit.h"
-#include "file/writable_file_writer.h"
 #include "port/port.h"
-#include "rocksdb/comparator.h"
-#include "rocksdb/io_status.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
 #include "rocksdb/status.h"
 #include "rocksdb/table.h"
 #include "rocksdb/table_properties.h"

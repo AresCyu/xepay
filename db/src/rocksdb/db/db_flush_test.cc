@@ -7,83 +7,27 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file. See the AUTHORS file for names of contributors.
 
-#include <algorithm>
 #include <atomic>
-#include <cassert>
 #include <condition_variable>
-#include <cstdint>
-#include <cstdio>
-#include <cstring>
-#include <functional>
-#include <future>
-#include <initializer_list>
-#include <iterator>
 #include <limits>
-#include <memory>
 #include <mutex>
-#include <string>
-#include <thread>
-#include <tuple>
-#include <unordered_map>
-#include <utility>
-#include <variant>
-#include <vector>
 
-#include "db/blob/blob_file_meta.h"
-#include "db/column_family.h"
 #include "db/db_impl/db_impl.h"
 #include "db/db_test_util.h"
-#include "db/dbformat.h"
-#include "db/flush_job.h"
-#include "db/internal_stats.h"
-#include "db/memtable.h"
-#include "db/memtable_list.h"
-#include "db/version_edit.h"
-#include "db/version_set.h"
 #include "env/mock_env.h"
 #include "file/filename.h"
-#include "gtest/gtest.h"
-#include "monitoring/instrumented_mutex.h"
 #include "port/port.h"
 #include "port/stack_trace.h"
-#include "rocksdb/advanced_cache.h"
-#include "rocksdb/compaction_filter.h"
-#include "rocksdb/compression_type.h"
-#include "rocksdb/db.h"
-#include "rocksdb/env.h"
-#include "rocksdb/file_checksum.h"
-#include "rocksdb/file_system.h"
-#include "rocksdb/io_status.h"
-#include "rocksdb/iterator.h"
-#include "rocksdb/listener.h"
-#include "rocksdb/memtablerep.h"
-#include "rocksdb/options.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
-#include "rocksdb/snapshot.h"
-#include "rocksdb/statistics.h"
-#include "rocksdb/status.h"
-#include "rocksdb/system_clock.h"
-#include "rocksdb/table.h"
-#include "rocksdb/table_properties.h"
-#include "rocksdb/types.h"
-#include "rocksdb/utilities/transaction.h"
 #include "rocksdb/utilities/transaction_db.h"
-#include "rocksdb/write_batch.h"
 #include "table/block_based/block_based_table_builder.h"
 #include "table/format.h"
-#include "table/table_builder.h"
 #include "test_util/sync_point.h"
-#include "test_util/testharness.h"
 #include "test_util/testutil.h"
-#include "util/autovector.h"
 #include "util/cast_util.h"
 #include "util/defer.h"
 #include "util/mutexlock.h"
-#include "util/random.h"
 #include "utilities/fault_injection_env.h"
 #include "utilities/fault_injection_fs.h"
-#include "utilities/merge_operators.h"
 
 namespace ROCKSDB_NAMESPACE {
 
@@ -859,7 +803,7 @@ class TestFlushListener : public EventListener {
   std::vector<DB*> flushed_dbs_;
   int slowdown_count;
   int stop_count;
-  bool db_closing = false;
+  bool db_closing;
   std::atomic_bool db_closed;
   TableFileCreationInfo prev_fc_info_;
 
@@ -1771,7 +1715,6 @@ TEST_F(DBFlushTest, DISABLED_MemPurgeWALSupport) {
     ROCKSDB_NAMESPACE::SyncPoint::GetInstance()->EnableProcessing();
 
     std::vector<std::string> keys;
-    keys.reserve(KVSIZE);
     for (size_t k = 0; k < KVSIZE; k++) {
       keys.push_back("IamKey" + std::to_string(k));
     }
@@ -3098,7 +3041,7 @@ TEST_P(DBAtomicFlushTest, ManualAtomicFlushDuplicateColumnFamilyHandles) {
   ASSERT_TRUE(cfh->cfd()->mem()->IsEmpty());
 }
 
-TEST_P(DBAtomicFlushTest, MinLogNumberToKeepAfterFlush) {
+TEST_P(DBAtomicFlushTest, PrecomputeMinLogNumberToKeepNon2PC) {
   Options options = CurrentOptions();
   options.create_if_missing = true;
   options.atomic_flush = GetParam();
@@ -3117,11 +3060,16 @@ TEST_P(DBAtomicFlushTest, MinLogNumberToKeepAfterFlush) {
     std::vector<int> cf_ids{0};
     ASSERT_OK(Flush(cf_ids));
 
+    autovector<ColumnFamilyData*> flushed_cfds;
+    autovector<autovector<VersionEdit*>> flush_edits;
+    auto flushed_cfh = static_cast<ColumnFamilyHandleImpl*>(handles_[0]);
+    flushed_cfds.push_back(flushed_cfh->cfd());
+    flush_edits.push_back({});
     auto unflushed_cfh = static_cast<ColumnFamilyHandleImpl*>(handles_[1]);
-    uint64_t min_log_number_to_keep = 0;
-    ASSERT_TRUE(db_->GetIntProperty(DB::Properties::kMinLogNumberToKeep,
-                                    &min_log_number_to_keep));
-    ASSERT_EQ(min_log_number_to_keep, unflushed_cfh->cfd()->GetLogNumber());
+
+    ASSERT_EQ(PrecomputeMinLogNumberToKeepNon2PC(dbfull()->GetVersionSet(),
+                                                 flushed_cfds, flush_edits),
+              unflushed_cfh->cfd()->GetLogNumber());
   }
 
   {
@@ -3131,10 +3079,22 @@ TEST_P(DBAtomicFlushTest, MinLogNumberToKeepAfterFlush) {
       cf_ids.emplace_back(static_cast<int>(i));
     }
     ASSERT_OK(Flush(cf_ids));
-    uint64_t min_log_number_to_keep = 0;
-    ASSERT_TRUE(db_->GetIntProperty(DB::Properties::kMinLogNumberToKeep,
-                                    &min_log_number_to_keep));
-    ASSERT_EQ(min_log_number_to_keep, dbfull()->TEST_GetCurrentLogNumber());
+    uint64_t log_num_after_flush = dbfull()->TEST_GetCurrentLogNumber();
+
+    uint64_t min_log_number_to_keep = std::numeric_limits<uint64_t>::max();
+    autovector<ColumnFamilyData*> flushed_cfds;
+    autovector<autovector<VersionEdit*>> flush_edits;
+    for (size_t i = 0; i != num_cfs; ++i) {
+      auto cfh = static_cast<ColumnFamilyHandleImpl*>(handles_[i]);
+      flushed_cfds.push_back(cfh->cfd());
+      flush_edits.push_back({});
+      min_log_number_to_keep =
+          std::min(min_log_number_to_keep, cfh->cfd()->GetLogNumber());
+    }
+    ASSERT_EQ(min_log_number_to_keep, log_num_after_flush);
+    ASSERT_EQ(PrecomputeMinLogNumberToKeepNon2PC(dbfull()->GetVersionSet(),
+                                                 flushed_cfds, flush_edits),
+              min_log_number_to_keep);
   }
 }
 
@@ -3230,7 +3190,7 @@ TEST_P(DBAtomicFlushTest, AtomicFlushRollbackSomeJobs) {
   Destroy(options);
 }
 
-TEST_P(DBAtomicFlushTest, FlushMultipleCFsDropSomeBeforeRequestFlush) {
+TEST_P(DBAtomicFlushTest, FlushMultipleCFs_DropSomeBeforeRequestFlush) {
   bool atomic_flush = GetParam();
   if (!atomic_flush) {
     return;
@@ -3259,7 +3219,7 @@ TEST_P(DBAtomicFlushTest, FlushMultipleCFsDropSomeBeforeRequestFlush) {
 }
 
 TEST_P(DBAtomicFlushTest,
-       FlushMultipleCFsDropSomeAfterScheduleFlushBeforeFlushJobRun) {
+       FlushMultipleCFs_DropSomeAfterScheduleFlushBeforeFlushJobRun) {
   bool atomic_flush = GetParam();
   if (!atomic_flush) {
     return;
@@ -3628,131 +3588,6 @@ TEST_P(DBAtomicFlushTest, NoWaitWhenWritesStopped) {
   SyncPoint::GetInstance()->DisableProcessing();
 }
 
-// Reports the result of the automatic error recovery to a test. RocksDB calls
-// OnErrorRecoveryEnd() on every way out of the recovery: success, retries used
-// up, a fatal or non-retryable error, and shutdown.
-class RecoveryEndListener : public EventListener {
- public:
-  // The default EventListener::OnErrorRecoveryBegin() leaves its Status copy
-  // unchecked, which fails the ASSERT_STATUS_CHECKED build.
-  void OnErrorRecoveryBegin(BackgroundErrorReason /*reason*/, Status bg_error,
-                            bool* /*auto_recovery*/) override {
-    bg_error.PermitUncheckedError();
-  }
-
-  void OnErrorRecoveryEnd(const BackgroundErrorRecoveryInfo& info) override {
-    // A later error, for example one during Close(), can call this again.
-    // Only the first call sets the result, because a promise takes only one
-    // value.
-    if (!ended_.exchange(true)) {
-      result_.set_value(info.new_bg_error.ok());
-    }
-  }
-
-  // Returns true when the recovery succeeded.
-  std::future<bool> GetResult() { return result_.get_future(); }
-
- private:
-  std::atomic<bool> ended_{false};
-  std::promise<bool> result_;
-};
-
-// An atomic flush runs its flush jobs first and then syncs the output
-// directories, before it installs the results. If that directory sync fails,
-// nothing is installed, so the memtables picked by the jobs must become
-// flushable again. Otherwise the column family keeps a memtable that is marked
-// "flush in progress" forever: later flushes skip it, and the column family can
-// never flush again. The next flush that installs other column families moves
-// the last sequence number past its data, so with the WAL off a crash loses
-// that data.
-TEST_F(DBFlushTest, AtomicFlushRollsBackOnDirSyncError) {
-  auto fault_fs = std::make_shared<FaultInjectionTestFS>(env_->GetFileSystem());
-  std::unique_ptr<Env> fault_env(NewCompositeEnv(fault_fs));
-  // Close the DB before fault_env goes away, also when an assertion fails.
-  Defer close_db([&]() { Close(); });
-  for (bool disable_wal : {true, false}) {
-    SCOPED_TRACE("disable_wal=" + std::to_string(disable_wal));
-    Options options = CurrentOptions();
-    options.env = fault_env.get();
-    options.create_if_missing = true;
-    options.atomic_flush = true;
-    options.disable_auto_compactions = true;
-    // The automatic recovery retries the failed flush right away.
-    options.max_bgerror_resume_count = 2;
-    options.bgerror_resume_retry_interval = 0;
-    // Close() then drops unflushed memtables, like a crash, when the WAL is
-    // off.
-    options.avoid_flush_during_shutdown = true;
-    auto recovery_listener = std::make_shared<RecoveryEndListener>();
-    options.listeners.push_back(recovery_listener);
-    DestroyAndReopen(options);
-    CreateAndReopenWithCF({"pikachu"}, options);
-
-    WriteOptions write_options;
-    write_options.disableWAL = disable_wal;
-    ASSERT_OK(Put(0, "a", "v1", write_options));
-
-    // The atomic flush of the default column family has one flush job. When
-    // the job ends, fail the file system, so the directory sync that follows
-    // fails. The error is retryable, so writes continue after it. The callback
-    // holds copies, because it can run after an assertion has left this scope.
-    IOStatus dir_error = IOStatus::IOError("injected dir error");
-    dir_error.SetRetryable(true);
-    auto fail_dir_sync = std::make_shared<std::atomic<bool>>(true);
-    SyncPoint::GetInstance()->SetCallBack(
-        "FlushJob::End", [fault_fs, fail_dir_sync, dir_error](void*) {
-          if (fail_dir_sync->exchange(false)) {
-            fault_fs->SetFilesystemActive(false, dir_error);
-          }
-        });
-    // The recovery flush starts only after the write to the other column
-    // family below.
-    SyncPoint::GetInstance()->LoadDependency(
-        {{"DBFlushTest::AtomicFlushRollsBackOnDirSyncError:Written",
-          "RecoverFromRetryableBGIOError:BeforeStart"}});
-    SyncPoint::GetInstance()->EnableProcessing();
-    ASSERT_EQ(Flush(0).code(), Status::Code::kIOError);
-    fault_fs->SetFilesystemActive(true);
-
-    // The memtable of the failed flush is flushable again. Nothing can flush
-    // it before the check: the recovery waits for the write below, and other
-    // flushes are skipped while background work is stopped.
-    // EXPECT, not ASSERT: the recovery must not stay blocked on the write.
-    uint64_t flush_pending = 0;
-    EXPECT_TRUE(dbfull()->GetIntProperty(
-        handles_[0], DB::Properties::kMemTableFlushPending, &flush_pending));
-
-    // A newer write to the other column family. EXPECT, not ASSERT, for the
-    // same reason as above.
-    EXPECT_OK(Put(1, "b", "v2", write_options));
-    TEST_SYNC_POINT("DBFlushTest::AtomicFlushRollsBackOnDirSyncError:Written");
-    // Without the rollback, the recovery waits forever for the stuck memtable.
-    // So the test checks the memtable first, and fails instead of waiting for
-    // the recovery.
-    ASSERT_EQ(flush_pending, 1U);
-
-    // The recovery flushes the memtable of the failed flush.
-    ASSERT_TRUE(recovery_listener->GetResult().get());
-    SyncPoint::GetInstance()->DisableProcessing();
-    SyncPoint::GetInstance()->ClearAllCallBacks();
-    SyncPoint::GetInstance()->ClearTrace();
-    ASSERT_OK(dbfull()->TEST_GetBGError());
-    // Later atomic flushes do not stall.
-    ASSERT_OK(Flush({0, 1}));
-    std::string num_imm;
-    ASSERT_TRUE(dbfull()->GetProperty(
-        handles_[0], DB::Properties::kNumImmutableMemTable, &num_imm));
-    ASSERT_EQ(num_imm, "0");
-    ASSERT_EQ(NumTableFilesAtLevel(0, 0), 1);
-    ASSERT_EQ(NumTableFilesAtLevel(0, 1), 1);
-
-    // Both writes survive a reopen.
-    ReopenWithColumnFamilies({kDefaultColumnFamilyName, "pikachu"}, options);
-    ASSERT_EQ(Get(0, "a"), "v1");
-    ASSERT_EQ(Get(1, "b"), "v2");
-  }
-}
-
 INSTANTIATE_TEST_CASE_P(DBFlushDirectIOTest, DBFlushDirectIOTest,
                         testing::Bool());
 
@@ -4063,7 +3898,7 @@ TEST_F(DBFlushTest, DBStuckAfterAtomicFlushError) {
   // Resume starts and waits for background job to finish, i.e., Flush1
   // Fill memtable again, trigger Flush2 for mem0
   // Flush2 will get error status, and not rollback mem0, see code in
-  // https://github.com/meta/rocksdb/blob/b927ba5936216861c2c35ab68f50ba4a78e65747/db/db_impl/db_impl_compaction_flush.cc#L725
+  // https://github.com/facebook/rocksdb/blob/b927ba5936216861c2c35ab68f50ba4a78e65747/db/db_impl/db_impl_compaction_flush.cc#L725
   //
   // DB is stuck since mem0 can never be picked now
   //

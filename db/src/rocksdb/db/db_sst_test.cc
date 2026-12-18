@@ -21,7 +21,7 @@ namespace ROCKSDB_NAMESPACE {
 
 class DBSSTTest : public DBTestBase {
  public:
-  explicit DBSSTTest(const std::string& test_name = "db_sst_test")
+  DBSSTTest(const std::string& test_name = "db_sst_test")
       : DBTestBase(test_name, /*env_do_fsync=*/true) {}
 };
 
@@ -39,7 +39,6 @@ class FlushedFileCollector : public EventListener {
   std::vector<std::string> GetFlushedFiles() {
     std::lock_guard<std::mutex> lock(mutex_);
     std::vector<std::string> result;
-    result.reserve(flushed_files_.size());
     for (const auto& fname : flushed_files_) {
       result.push_back(fname);
     }
@@ -924,7 +923,7 @@ class DBWALTestWithParam
 TEST_P(DBWALTestWithParam, WALTrashCleanupOnOpen) {
   class MyEnv : public EnvWrapper {
    public:
-    explicit MyEnv(Env* t) : EnvWrapper(t), fake_log_delete(false) {}
+    MyEnv(Env* t) : EnvWrapper(t), fake_log_delete(false) {}
     const char* Name() const override { return "MyEnv"; }
     Status DeleteFile(const std::string& fname) override {
       if (fname.find(".log.trash") != std::string::npos && fake_log_delete) {

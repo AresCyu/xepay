@@ -8,36 +8,14 @@
 
 #pragma once
 
-#include <algorithm>
-#include <cassert>
-#include <cmath>
-#include <cstddef>
-#include <cstdint>
-#include <memory>
 #include <type_traits>
-#include <utility>
 
 #include "cache/typed_cache.h"
-#include "memory/memory_allocator_impl.h"
-#include "options/cf_options.h"
 #include "port/lang.h"
-#include "rocksdb/advanced_cache.h"
-#include "rocksdb/advanced_compression.h"
-#include "rocksdb/advanced_options.h"
-#include "rocksdb/cache.h"
-#include "rocksdb/comparator.h"
-#include "rocksdb/compression_type.h"
-#include "rocksdb/memory_allocator.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
-#include "rocksdb/statistics.h"
-#include "rocksdb/status.h"
-#include "rocksdb/table.h"
 #include "table/block_based/block.h"
 #include "table/block_based/block_type.h"
 #include "table/block_based/parsed_full_filter_block.h"
 #include "table/format.h"
-#include "util/compression.h"
 
 namespace ROCKSDB_NAMESPACE {
 
@@ -128,23 +106,10 @@ struct BlockCreateContext : public Cache::CreateContext {
   Decompressor* decompressor = nullptr;
   const Comparator* raw_ucmp = nullptr;
   uint8_t protection_bytes_per_key = 0;
-  bool index_value_is_full = false;
-  bool index_has_first_key = false;
+  bool index_value_is_full;
+  bool index_has_first_key;
   // format_version >= 8 index value-delta escape codec (see IndexValue).
   bool index_value_delta_escape = false;
-  // Whether index keys are internal keys (vs. user keys). Only used to rule
-  // out index blocks whose last user key cannot be shorter than their common
-  // prefix (see Block::InitializeIndexBlockCommonPrefixCheck()). true is safe
-  // for correctness, but may cause false positives.
-  bool index_key_includes_seq = true;
-  // Whether to check whether the last user key of data and index blocks is
-  // shorter than their common prefix (see
-  // Block::last_user_key_shorter_than_common_prefix_). Set by
-  // BlockBasedTable::Open() when reading a table with
-  // ReverseBytewiseComparator, the only comparator using the prefix-optimized
-  // seek that orders a user key after longer user keys that extend it. Blocks
-  // of a table being built (e.g. for prepopulate_block_cache) never need it.
-  bool check_common_prefix = false;
   // Restart intervals from table properties (0 if not available)
   uint32_t data_block_restart_interval = 0;
   uint32_t index_block_restart_interval = 0;
@@ -216,7 +181,7 @@ using BlocklikeStatus = WithBlocklikeCheck<Status, TBlocklike>;
 // Helper for the uncache_aggressiveness option
 class UncacheAggressivenessAdvisor {
  public:
-  explicit UncacheAggressivenessAdvisor(uint32_t uncache_aggressiveness) {
+  UncacheAggressivenessAdvisor(uint32_t uncache_aggressiveness) {
     assert(uncache_aggressiveness > 0);
     allowance_ = std::min(uncache_aggressiveness, uint32_t{3});
     threshold_ = std::pow(0.99, uncache_aggressiveness - 1);

@@ -58,7 +58,6 @@
 #include "rocksdb/wal_filter.h"
 #include "rocksdb/write_batch.h"
 #include "rocksdb/write_buffer_manager.h"
-#include "util/cast_util.h"
 #include "util/stderr_logger.h"
 #include "utilities/merge_operators.h"
 
@@ -475,23 +474,6 @@ struct rocksdb_compactoptions_t {
 struct rocksdb_block_based_table_options_t {
   BlockBasedTableOptions rep;
   std::shared_ptr<UserDefinedIndexFactory> user_defined_index_factory;
-  bool use_udi_as_primary_index = false;
-  bool fail_if_no_udi_on_open = false;
-  // Set once rocksdb_block_based_options_set_index_mode() has been called.
-  // Mirrors the C++ precedence rule in GetEffectiveIndexMode(): an explicit
-  // index_mode wins over the deprecated bools, so a stale
-  // use_udi_as_primary_index cannot silently escalate a rollback back into a
-  // custom-index mode.
-  bool index_mode_explicit = false;
-
-  void SyncIndexModeFromLegacyUdiOptions() {
-    if (index_mode_explicit) {
-      return;
-    }
-    rep.index_mode = BlockBasedTableOptions::IndexMode::kStandardDefault;
-    rep.use_udi_as_primary_index = use_udi_as_primary_index;
-    rep.fail_if_no_udi_on_open = fail_if_no_udi_on_open;
-  }
 };
 struct rocksdb_block_cache_trace_options_t {
   BlockCacheTraceOptions rep;
@@ -643,13 +625,13 @@ struct rocksdb_pinnable_multi_get_t {
     errors.reserve(error_count);
   }
 
-  void StoreResults(PinnableSlice* multi_get_values,
+  void StoreResults(std::vector<PinnableSlice>* multi_get_values,
                     const std::vector<Status>& statuses) {
     ReservePayloads(statuses);
     for (size_t i = 0; i < statuses.size(); ++i) {
       if (statuses[i].ok()) {
         result_indexes[i] = values.size();
-        values.emplace_back(std::move(multi_get_values[i]));
+        values.emplace_back(std::move((*multi_get_values)[i]));
       } else if (!statuses[i].IsNotFound()) {
         result_indexes[i] = kNotFound - errors.size() - 1;
         errors.emplace_back(statuses[i].ToString());
@@ -902,20 +884,20 @@ struct rocksdb_compactionfilterfactory_t : public CompactionFilterFactory {
 };
 
 struct rocksdb_comparator_t : public Comparator {
-  void* state_ = nullptr;
-  void (*destructor_)(void*) = nullptr;
+  void* state_;
+  void (*destructor_)(void*);
   int (*compare_)(void*, const char* a, size_t alen, const char* b,
-                  size_t blen) = nullptr;
-  const char* (*name_)(void*) = nullptr;
+                  size_t blen);
+  const char* (*name_)(void*);
   int (*compare_ts_)(void*, const char* a_ts, size_t a_tslen, const char* b_ts,
-                     size_t b_tslen) = nullptr;
+                     size_t b_tslen);
   int (*compare_without_ts_)(void*, const char* a, size_t alen,
                              unsigned char a_has_ts, const char* b, size_t blen,
-                             unsigned char b_has_ts) = nullptr;
+                             unsigned char b_has_ts);
 
   rocksdb_comparator_t() : Comparator() {}
 
-  explicit rocksdb_comparator_t(size_t ts_size) : Comparator(ts_size) {}
+  rocksdb_comparator_t(size_t ts_size) : Comparator(ts_size) {}
 
   // No copying allowed
   rocksdb_comparator_t(const rocksdb_comparator_t&) = delete;
@@ -2190,7 +2172,6 @@ rocksdb_t* rocksdb_open_column_families(
     const rocksdb_options_t* const* column_family_options,
     rocksdb_column_family_handle_t** column_family_handles, char** errptr) {
   std::vector<ColumnFamilyDescriptor> column_families;
-  column_families.reserve(num_column_families);
   for (int i = 0; i < num_column_families; i++) {
     column_families.emplace_back(
         std::string(column_family_names[i]),
@@ -2259,7 +2240,6 @@ rocksdb_t* rocksdb_open_for_read_only_column_families(
     rocksdb_column_family_handle_t** column_family_handles,
     unsigned char error_if_wal_file_exists, char** errptr) {
   std::vector<ColumnFamilyDescriptor> column_families;
-  column_families.reserve(num_column_families);
   for (int i = 0; i < num_column_families; i++) {
     column_families.emplace_back(
         std::string(column_family_names[i]),
@@ -3157,79 +3137,6 @@ void rocksdb_batched_multi_get_cf_slice(
   delete[] statuses;
 }
 
-static void BatchedMultiGetMultiCF(
-    DB* db, const ReadOptions& options,
-    rocksdb_column_family_handle_t* const* column_families, size_t num_keys,
-    const Slice* keys, rocksdb_pinnableslice_t** values, char** errs) {
-  std::unique_ptr<ColumnFamilyHandle*[]> cfs(new ColumnFamilyHandle*[num_keys]);
-  std::unique_ptr<PinnableSlice[]> value_slices(new PinnableSlice[num_keys]);
-  std::unique_ptr<Status[]> statuses(new Status[num_keys]);
-  for (size_t i = 0; i < num_keys; ++i) {
-    cfs[i] = column_families[i]->rep;
-  }
-  db->MultiGet(options, num_keys, cfs.get(), keys, value_slices.get(),
-               statuses.get(), /*sorted_input=*/false);
-
-  for (size_t i = 0; i < num_keys; ++i) {
-    values[i] = nullptr;
-    errs[i] = nullptr;
-    if (statuses[i].ok()) {
-      values[i] = new rocksdb_pinnableslice_t{std::move(value_slices[i])};
-    } else if (!statuses[i].IsNotFound()) {
-      errs[i] = strdup(statuses[i].ToString().c_str());
-    }
-  }
-}
-
-static void BatchedMultiGetMultiCFWithKeySizes(
-    DB* db, const ReadOptions& options,
-    rocksdb_column_family_handle_t* const* column_families, size_t num_keys,
-    const char* const* keys_list, const size_t* keys_list_sizes,
-    rocksdb_pinnableslice_t** values, char** errs) {
-  std::unique_ptr<Slice[]> keys(new Slice[num_keys]);
-  for (size_t i = 0; i < num_keys; ++i) {
-    keys[i] = Slice(keys_list[i], keys_list_sizes[i]);
-  }
-  BatchedMultiGetMultiCF(db, options, column_families, num_keys, keys.get(),
-                         values, errs);
-}
-
-static void BatchedMultiGetMultiCFWithSlices(
-    DB* db, const ReadOptions& options,
-    rocksdb_column_family_handle_t* const* column_families, size_t num_keys,
-    const rocksdb_slice_t* keys_list, rocksdb_pinnableslice_t** values,
-    char** errs) {
-  std::unique_ptr<Slice[]> keys(new Slice[num_keys]);
-  for (size_t i = 0; i < num_keys; ++i) {
-    keys[i] = Slice(keys_list[i].data, keys_list[i].size);
-  }
-  BatchedMultiGetMultiCF(db, options, column_families, num_keys, keys.get(),
-                         values, errs);
-}
-
-void rocksdb_batched_multi_get_multi_cf(
-    rocksdb_t* db, const rocksdb_readoptions_t* options,
-    rocksdb_column_family_handle_t* const* column_families, size_t num_keys,
-    const char* const* keys_list, const size_t* keys_list_sizes,
-    rocksdb_pinnableslice_t** values, char** errs) {
-  if (num_keys != 0) {
-    BatchedMultiGetMultiCFWithKeySizes(db->rep, options->rep, column_families,
-                                       num_keys, keys_list, keys_list_sizes,
-                                       values, errs);
-  }
-}
-
-void rocksdb_batched_multi_get_multi_cf_slice(
-    rocksdb_t* db, const rocksdb_readoptions_t* options,
-    rocksdb_column_family_handle_t* const* column_families, size_t num_keys,
-    const rocksdb_slice_t* keys_list, rocksdb_pinnableslice_t** values,
-    char** errs) {
-  if (num_keys != 0) {
-    BatchedMultiGetMultiCFWithSlices(db->rep, options->rep, column_families,
-                                     num_keys, keys_list, values, errs);
-  }
-}
-
 rocksdb_pinnable_multi_get_t* rocksdb_batched_multi_get_pinned_cf(
     rocksdb_t* db, const rocksdb_readoptions_t* options,
     rocksdb_column_family_handle_t* column_family, size_t num_keys,
@@ -3239,11 +3146,11 @@ rocksdb_pinnable_multi_get_t* rocksdb_batched_multi_get_pinned_cf(
     return results.release();
   }
   const Slice* key_slices = reinterpret_cast<const Slice*>(keys);
-  std::unique_ptr<PinnableSlice[]> values(new PinnableSlice[num_keys]);
+  std::vector<PinnableSlice> values(num_keys);
   std::vector<Status> statuses(num_keys);
   db->rep->MultiGet(options->rep, column_family->rep, num_keys, key_slices,
-                    values.get(), statuses.data(), sorted_input != 0);
-  results->StoreResults(values.get(), statuses);
+                    values.data(), statuses.data(), sorted_input != 0);
+  results->StoreResults(&values, statuses);
   return results.release();
 }
 
@@ -3461,7 +3368,6 @@ void rocksdb_create_iterators(rocksdb_t* db, rocksdb_readoptions_t* opts,
                               rocksdb_iterator_t** iterators, size_t size,
                               char** errptr) {
   std::vector<ColumnFamilyHandle*> column_families_vec;
-  column_families_vec.reserve(size);
   for (size_t i = 0; i < size; i++) {
     column_families_vec.push_back(column_families[i]->rep);
   }
@@ -4150,11 +4056,10 @@ void rocksdb_writebatch_delete_rangev_cf(
 
 class H : public WriteBatch::Handler {
  public:
-  void* state_ = nullptr;
-  void (*put_)(void*, const char* k, size_t klen, const char* v,
-               size_t vlen) = nullptr;
-  void (*deleted_)(void*, const char* k, size_t klen) = nullptr;
-  void (*log_data_)(void*, const char* blob, size_t blob_len) = nullptr;
+  void* state_;
+  void (*put_)(void*, const char* k, size_t klen, const char* v, size_t vlen);
+  void (*deleted_)(void*, const char* k, size_t klen);
+  void (*log_data_)(void*, const char* blob, size_t blob_len);
 
   void Put(const Slice& key, const Slice& value) override {
     (*put_)(state_, key.data(), key.size(), value.data(), value.size());
@@ -4172,14 +4077,13 @@ class H : public WriteBatch::Handler {
 
 class HCF : public WriteBatch::Handler {
  public:
-  void* state_ = nullptr;
+  void* state_;
   void (*put_cf_)(void*, uint32_t cfid, const char* k, size_t klen,
-                  const char* v, size_t vlen) = nullptr;
-  void (*deleted_cf_)(void*, uint32_t cfid, const char* k,
-                      size_t klen) = nullptr;
+                  const char* v, size_t vlen);
+  void (*deleted_cf_)(void*, uint32_t cfid, const char* k, size_t klen);
   void (*merge_cf_)(void*, uint32_t cfid, const char* k, size_t klen,
-                    const char* v, size_t vlen) = nullptr;
-  void (*log_data_)(void*, const char* blob, size_t blob_len) = nullptr;
+                    const char* v, size_t vlen);
+  void (*log_data_)(void*, const char* blob, size_t blob_len);
 
   Status PutCF(uint32_t column_family_id, const Slice& key,
                const Slice& value) override {
@@ -4724,11 +4628,12 @@ void rocksdb_load_latest_options(
         cf_descs.size() * sizeof(rocksdb_options_t*));
     for (size_t i = 0; i < cf_descs.size(); ++i) {
       cf_names[i] = strdup(cf_descs[i].name.c_str());
-      cf_options[i] =
-          new rocksdb_options_t{Options(DBOptions(), cf_descs[i].options)};
+      cf_options[i] = new rocksdb_options_t{
+          Options(DBOptions(), std::move(cf_descs[i].options))};
     }
     *num_column_families = cf_descs.size();
-    *db_options = new rocksdb_options_t{Options(db_opt, ColumnFamilyOptions())};
+    *db_options = new rocksdb_options_t{
+        Options(std::move(db_opt), ColumnFamilyOptions())};
     *list_column_family_names = cf_names;
     *list_column_family_options = cf_options;
   } else {
@@ -4862,60 +4767,12 @@ const char* rocksdb_block_based_options_get_user_defined_index_factory_name(
   return name;
 }
 
-void rocksdb_block_based_options_set_use_udi_as_primary_index(
-    rocksdb_block_based_table_options_t* opt, unsigned char v) {
-  opt->use_udi_as_primary_index = v != 0;
-  opt->SyncIndexModeFromLegacyUdiOptions();
-}
-
-unsigned char rocksdb_block_based_options_get_use_udi_as_primary_index(
-    rocksdb_block_based_table_options_t* opt) {
-  return opt->use_udi_as_primary_index;
-}
-
-void rocksdb_block_based_options_set_fail_if_no_udi_on_open(
-    rocksdb_block_based_table_options_t* opt, unsigned char v) {
-  opt->fail_if_no_udi_on_open = v != 0;
-  opt->SyncIndexModeFromLegacyUdiOptions();
-}
-
-unsigned char rocksdb_block_based_options_get_fail_if_no_udi_on_open(
-    rocksdb_block_based_table_options_t* opt) {
-  return opt->fail_if_no_udi_on_open;
-}
-
-void rocksdb_block_based_options_set_index_mode(
-    rocksdb_block_based_table_options_t* opt, int v) {
-  opt->rep.index_mode = static_cast<BlockBasedTableOptions::IndexMode>(v);
-  opt->index_mode_explicit = true;
-  opt->rep.use_udi_as_primary_index = false;
-  opt->rep.fail_if_no_udi_on_open = false;
-}
-
-int rocksdb_block_based_options_get_index_mode(
-    rocksdb_block_based_table_options_t* opt) {
-  return ROCKSDB_NAMESPACE::lossless_cast<int>(
-      opt->rep.GetEffectiveIndexMode());
-}
-
 void rocksdb_options_set_block_based_table_factory(
     rocksdb_options_t* opt,
     rocksdb_block_based_table_options_t* table_options) {
   if (table_options) {
     opt->rep.table_factory.reset(
         ROCKSDB_NAMESPACE::NewBlockBasedTableFactory(table_options->rep));
-    if (table_options->index_mode_explicit &&
-        table_options->rep.index_mode ==
-            BlockBasedTableOptions::IndexMode::kStandardDefault) {
-      // The default struct value cannot carry an explicit selection. Preserve
-      // that selection when transferring the C wrapper into a C++ factory.
-      ConfigOptions config;
-      config.invoke_prepare_options = false;
-      Status s = opt->rep.table_factory->ConfigureOption(config, "index_mode",
-                                                         "kStandardDefault");
-      assert(s.ok());
-      s.PermitUncheckedError();
-    }
   }
 }
 
@@ -4960,10 +4817,6 @@ uint64_t rocksdb_flushjobinfo_file_number(const rocksdb_flushjobinfo_t* info) {
   return info->rep.file_number;
 }
 
-uint64_t rocksdb_flushjobinfo_file_size(const rocksdb_flushjobinfo_t* info) {
-  return info->rep.file_size;
-}
-
 uint64_t rocksdb_flushjobinfo_oldest_blob_file_number(
     const rocksdb_flushjobinfo_t* info) {
   return info->rep.oldest_blob_file_number;
@@ -4985,10 +4838,6 @@ unsigned char rocksdb_flushjobinfo_triggered_writes_slowdown(
 unsigned char rocksdb_flushjobinfo_triggered_writes_stop(
     const rocksdb_flushjobinfo_t* info) {
   return info->rep.triggered_writes_stop;
-}
-
-uint32_t rocksdb_flushjobinfo_temperature(const rocksdb_flushjobinfo_t* info) {
-  return static_cast<uint32_t>(info->rep.temperature);
 }
 
 uint64_t rocksdb_flushjobinfo_smallest_seqno(
@@ -5035,12 +4884,6 @@ uint64_t rocksdb_compactionjobinfo_thread_id(
 
 int rocksdb_compactionjobinfo_job_id(const rocksdb_compactionjobinfo_t* info) {
   return info->rep.job_id;
-}
-
-unsigned char
-rocksdb_compactionjobinfo_separate_remote_compaction_pool_selected(
-    const rocksdb_compactionjobinfo_t* info) {
-  return info->rep.separate_remote_compaction_pool_selected;
 }
 
 int rocksdb_compactionjobinfo_num_l0_files(
@@ -5106,12 +4949,6 @@ int rocksdb_subcompactionjobinfo_job_id(
   return info->rep.job_id;
 }
 
-unsigned char
-rocksdb_subcompactionjobinfo_separate_remote_compaction_pool_selected(
-    const rocksdb_subcompactionjobinfo_t* info) {
-  return info->rep.separate_remote_compaction_pool_selected;
-}
-
 int rocksdb_subcompactionjobinfo_subcompaction_job_id(
     const rocksdb_subcompactionjobinfo_t* info) {
   return info->rep.subcompaction_job_id;
@@ -5165,21 +5002,6 @@ const char* rocksdb_externalfileingestioninfo_internal_file_path(
 uint64_t rocksdb_externalfileingestioninfo_global_seqno(
     const rocksdb_externalfileingestioninfo_t* info) {
   return info->rep.global_seqno;
-}
-
-uint64_t rocksdb_externalfileingestioninfo_file_size(
-    const rocksdb_externalfileingestioninfo_t* info) {
-  return info->rep.file_size;
-}
-
-int rocksdb_externalfileingestioninfo_level(
-    const rocksdb_externalfileingestioninfo_t* info) {
-  return info->rep.level;
-}
-
-uint32_t rocksdb_externalfileingestioninfo_temperature(
-    const rocksdb_externalfileingestioninfo_t* info) {
-  return static_cast<uint32_t>(info->rep.temperature);
 }
 
 /* MemTableInfo */
@@ -5363,11 +5185,6 @@ uint64_t rocksdb_table_properties_index_value_is_delta_encoded(
 uint64_t rocksdb_table_properties_udi_is_primary_index(
     const rocksdb_table_properties_t* props) {
   return props->rep.udi_is_primary_index;
-}
-
-uint64_t rocksdb_table_properties_standard_index_is_stub(
-    const rocksdb_table_properties_t* props) {
-  return props->rep.standard_index_is_stub;
 }
 
 uint64_t rocksdb_table_properties_filter_size(
@@ -5788,16 +5605,6 @@ uint64_t rocksdb_compaction_file_info_oldest_blob_file_number(
   return info->rep.oldest_blob_file_number;
 }
 
-uint64_t rocksdb_compaction_file_info_file_size(
-    const rocksdb_compaction_file_info_t* info) {
-  return info->rep.file_size;
-}
-
-uint32_t rocksdb_compaction_file_info_temperature(
-    const rocksdb_compaction_file_info_t* info) {
-  return static_cast<uint32_t>(info->rep.temperature);
-}
-
 /* BlobFileAdditionInfo */
 
 const char* rocksdb_blob_file_addition_info_blob_file_path(
@@ -5845,16 +5652,6 @@ uint64_t rocksdb_blob_file_garbage_info_garbage_blob_bytes(
 }
 // END generated: c_generated_metadata_structs_auto.cc.inc
 
-unsigned char rocksdb_compactionjobinfo_use_separate_remote_compaction_pool(
-    const rocksdb_compactionjobinfo_t* info) {
-  return info->rep.separate_remote_compaction_pool_selected;
-}
-
-unsigned char rocksdb_subcompactionjobinfo_use_separate_remote_compaction_pool(
-    const rocksdb_subcompactionjobinfo_t* info) {
-  return info->rep.separate_remote_compaction_pool_selected;
-}
-
 rocksdb_compactionjobinfo_t* rocksdb_compactionjobinfo_create() {
   return new rocksdb_compactionjobinfo_t;
 }
@@ -5876,16 +5673,6 @@ unsigned char rocksdb_table_properties_has_key_largest_seqno(
 unsigned char rocksdb_table_properties_has_key_smallest_seqno(
     const rocksdb_table_properties_t* props) {
   return props->rep.HasKeySmallestSeqno();
-}
-
-unsigned char rocksdb_table_properties_has_referenced_blob_bytes(
-    const rocksdb_table_properties_t* props) {
-  return props->rep.referenced_blob_bytes.has_value();
-}
-
-uint64_t rocksdb_table_properties_referenced_blob_bytes(
-    const rocksdb_table_properties_t* props) {
-  return props->rep.referenced_blob_bytes.value_or(0);
 }
 
 size_t rocksdb_table_properties_user_collected_properties_count(
@@ -7726,7 +7513,6 @@ void rocksdb_readoptions_set_table_index_factory_from_string(
     char** errptr) {
   opt->table_index_factory.reset();
   opt->rep.table_index_factory = nullptr;
-  opt->rep.read_index = ReadOptions::ReadIndex::kDefault;
   if (value == nullptr) {
     return;
   }
@@ -7738,21 +7524,11 @@ void rocksdb_readoptions_set_table_index_factory_from_string(
   }
   opt->table_index_factory = std::move(factory);
   opt->rep.table_index_factory = opt->table_index_factory.get();
-  opt->rep.read_index = ReadOptions::ReadIndex::kPreferCustom;
 }
 
 void rocksdb_readoptions_clear_table_index_factory(rocksdb_readoptions_t* opt) {
   opt->table_index_factory.reset();
   opt->rep.table_index_factory = nullptr;
-  opt->rep.read_index = ReadOptions::ReadIndex::kDefault;
-}
-
-void rocksdb_readoptions_set_read_index(rocksdb_readoptions_t* opt, int v) {
-  opt->rep.read_index = static_cast<ReadOptions::ReadIndex>(v);
-}
-
-int rocksdb_readoptions_get_read_index(const rocksdb_readoptions_t* opt) {
-  return static_cast<int>(opt->rep.read_index);
 }
 
 const char* rocksdb_readoptions_get_table_index_factory_name(
@@ -10362,16 +10138,6 @@ unsigned char rocksdb_options_get_best_efforts_recovery(
   return opt->rep.best_efforts_recovery;
 }
 
-void rocksdb_options_set_best_efforts_blob_db_repair(rocksdb_options_t* opt,
-                                                     unsigned char v) {
-  opt->rep.best_efforts_blob_db_repair = v;
-}
-
-unsigned char rocksdb_options_get_best_efforts_blob_db_repair(
-    rocksdb_options_t* opt) {
-  return opt->rep.best_efforts_blob_db_repair;
-}
-
 void rocksdb_options_set_max_bgerror_resume_count(rocksdb_options_t* opt,
                                                   int v) {
   opt->rep.max_bgerror_resume_count = v;
@@ -10408,16 +10174,6 @@ const char* rocksdb_options_get_db_host_id(rocksdb_options_t* opt,
                                            size_t* size) {
   *size = opt->rep.db_host_id.size();
   return opt->rep.db_host_id.data();
-}
-
-void rocksdb_options_set_use_separate_remote_compaction_pool(
-    rocksdb_options_t* opt, unsigned char v) {
-  opt->rep.use_separate_remote_compaction_pool = v;
-}
-
-unsigned char rocksdb_options_get_use_separate_remote_compaction_pool(
-    rocksdb_options_t* opt) {
-  return opt->rep.use_separate_remote_compaction_pool;
 }
 
 void rocksdb_options_set_remote_compaction_manifest_floor(
@@ -11122,17 +10878,6 @@ uint32_t rocksdb_options_get_min_tombstones_for_range_conversion(
   return opt->rep.min_tombstones_for_range_conversion;
 }
 
-void rocksdb_options_set_range_tombstone_conversion_cache_invalidation_threshold(
-    rocksdb_options_t* opt, uint32_t v) {
-  opt->rep.range_tombstone_conversion_cache_invalidation_threshold = v;
-}
-
-uint32_t
-rocksdb_options_get_range_tombstone_conversion_cache_invalidation_threshold(
-    rocksdb_options_t* opt) {
-  return opt->rep.range_tombstone_conversion_cache_invalidation_threshold;
-}
-
 void rocksdb_options_set_cf_allow_ingest_behind(rocksdb_options_t* opt,
                                                 unsigned char v) {
   opt->rep.cf_allow_ingest_behind = v;
@@ -11524,16 +11269,6 @@ unsigned char rocksdb_trace_options_get_preserve_write_order(
   return opt->rep.preserve_write_order;
 }
 
-void rocksdb_trace_options_set_include_read_write_options(
-    rocksdb_trace_options_t* opt, unsigned char v) {
-  opt->rep.include_read_write_options = v;
-}
-
-unsigned char rocksdb_trace_options_get_include_read_write_options(
-    rocksdb_trace_options_t* opt) {
-  return opt->rep.include_read_write_options;
-}
-
 /* BlockCacheTraceOptions */
 
 void rocksdb_block_cache_trace_options_set_sampling_frequency(
@@ -11612,16 +11347,6 @@ unsigned char rocksdb_compaction_options_get_allow_trivial_move(
 }
 
 /* CompactRangeOptions */
-
-void rocksdb_compactoptions_set_skip_missing_blob_files(
-    rocksdb_compactoptions_t* opt, unsigned char v) {
-  opt->rep.skip_missing_blob_files = v;
-}
-
-unsigned char rocksdb_compactoptions_get_skip_missing_blob_files(
-    rocksdb_compactoptions_t* opt) {
-  return opt->rep.skip_missing_blob_files;
-}
 
 void rocksdb_compactoptions_set_blob_garbage_collection_policy(
     rocksdb_compactoptions_t* opt, int v) {
@@ -11770,16 +11495,6 @@ int rocksdb_ingestexternalfileoptions_get_file_opening_threads(
   return opt->rep.file_opening_threads;
 }
 
-void rocksdb_ingestexternalfileoptions_set_reject_too_old_file(
-    rocksdb_ingestexternalfileoptions_t* opt, unsigned char v) {
-  opt->rep.reject_too_old_file = v;
-}
-
-unsigned char rocksdb_ingestexternalfileoptions_get_reject_too_old_file(
-    rocksdb_ingestexternalfileoptions_t* opt) {
-  return opt->rep.reject_too_old_file;
-}
-
 /* OpenAndCompactOptions */
 
 void rocksdb_open_and_compact_options_set_max_secondary_open_retries(
@@ -11802,16 +11517,6 @@ unsigned char rocksdb_open_and_compact_options_get_allow_resumption(
 unsigned char rocksdb_import_column_family_options_get_move_files(
     rocksdb_import_column_family_options_t* opt) {
   return opt->rep.move_files;
-}
-
-void rocksdb_import_column_family_options_set_reject_too_old_file(
-    rocksdb_import_column_family_options_t* opt, unsigned char v) {
-  opt->rep.reject_too_old_file = v;
-}
-
-unsigned char rocksdb_import_column_family_options_get_reject_too_old_file(
-    rocksdb_import_column_family_options_t* opt) {
-  return opt->rep.reject_too_old_file;
 }
 
 /* SizeApproximationOptions */
@@ -11854,27 +11559,6 @@ void rocksdb_size_approximation_options_set_files_size_error_margin(
 double rocksdb_size_approximation_options_get_files_size_error_margin(
     rocksdb_size_approximation_options_t* opt) {
   return opt->rep.files_size_error_margin;
-}
-
-void rocksdb_size_approximation_options_set_allow_expensive_query(
-    rocksdb_size_approximation_options_t* opt, unsigned char v) {
-  opt->rep.allow_expensive_query = v;
-}
-
-unsigned char rocksdb_size_approximation_options_get_allow_expensive_query(
-    rocksdb_size_approximation_options_t* opt) {
-  return opt->rep.allow_expensive_query;
-}
-
-void rocksdb_size_approximation_options_set_sub_block_estimation_mode(
-    rocksdb_size_approximation_options_t* opt, int v) {
-  opt->rep.sub_block_estimation_mode =
-      static_cast<decltype(opt->rep.sub_block_estimation_mode)>(v);
-}
-
-int rocksdb_size_approximation_options_get_sub_block_estimation_mode(
-    rocksdb_size_approximation_options_t* opt) {
-  return static_cast<int>(opt->rep.sub_block_estimation_mode);
 }
 
 /* LiveFilesStorageInfoOptions */
@@ -12127,6 +11811,26 @@ void rocksdb_block_based_options_set_use_delta_encoding(
 unsigned char rocksdb_block_based_options_get_use_delta_encoding(
     rocksdb_block_based_table_options_t* opt) {
   return opt->rep.use_delta_encoding;
+}
+
+void rocksdb_block_based_options_set_use_udi_as_primary_index(
+    rocksdb_block_based_table_options_t* opt, unsigned char v) {
+  opt->rep.use_udi_as_primary_index = v;
+}
+
+unsigned char rocksdb_block_based_options_get_use_udi_as_primary_index(
+    rocksdb_block_based_table_options_t* opt) {
+  return opt->rep.use_udi_as_primary_index;
+}
+
+void rocksdb_block_based_options_set_fail_if_no_udi_on_open(
+    rocksdb_block_based_table_options_t* opt, unsigned char v) {
+  opt->rep.fail_if_no_udi_on_open = v;
+}
+
+unsigned char rocksdb_block_based_options_get_fail_if_no_udi_on_open(
+    rocksdb_block_based_table_options_t* opt) {
+  return opt->rep.fail_if_no_udi_on_open;
 }
 
 void rocksdb_block_based_options_set_whole_key_filtering(
@@ -13029,7 +12733,6 @@ rocksdb_transactiondb_t* rocksdb_transactiondb_open_column_families(
     const rocksdb_options_t* const* column_family_options,
     rocksdb_column_family_handle_t** column_family_handles, char** errptr) {
   std::vector<ColumnFamilyDescriptor> column_families;
-  column_families.reserve(num_column_families);
   for (int i = 0; i < num_column_families; i++) {
     column_families.emplace_back(
         std::string(column_family_names[i]),
@@ -13702,97 +13405,6 @@ void rocksdb_transactiondb_multi_get_cf(
   }
 }
 
-void rocksdb_transactiondb_batched_multi_get_cf(
-    rocksdb_transactiondb_t* txn_db, const rocksdb_readoptions_t* options,
-    rocksdb_column_family_handle_t* column_family, size_t num_keys,
-    const char* const* keys_list, const size_t* keys_list_sizes,
-    rocksdb_pinnableslice_t** values, char** errs, const bool sorted_input) {
-  Slice* key_slices = new Slice[num_keys];
-  PinnableSlice* value_slices = new PinnableSlice[num_keys];
-  Status* statuses = new Status[num_keys];
-  for (size_t i = 0; i < num_keys; ++i) {
-    key_slices[i] = Slice(keys_list[i], keys_list_sizes[i]);
-  }
-
-  txn_db->rep->MultiGet(options->rep, column_family->rep, num_keys, key_slices,
-                        value_slices, statuses, sorted_input);
-
-  for (size_t i = 0; i < num_keys; ++i) {
-    if (statuses[i].ok()) {
-      values[i] = new (rocksdb_pinnableslice_t);
-      values[i]->rep = std::move(value_slices[i]);
-      errs[i] = nullptr;
-    } else {
-      values[i] = nullptr;
-      if (!statuses[i].IsNotFound()) {
-        errs[i] = strdup(statuses[i].ToString().c_str());
-      } else {
-        errs[i] = nullptr;
-      }
-    }
-  }
-
-  delete[] key_slices;
-  delete[] value_slices;
-  delete[] statuses;
-}
-
-void rocksdb_transactiondb_batched_multi_get_cf_slice(
-    rocksdb_transactiondb_t* txn_db, const rocksdb_readoptions_t* options,
-    rocksdb_column_family_handle_t* column_family, size_t num_keys,
-    const rocksdb_slice_t* keys_list, rocksdb_pinnableslice_t** values,
-    char** errs, const bool sorted_input) {
-  PinnableSlice* value_slices = new PinnableSlice[num_keys];
-  Status* statuses = new Status[num_keys];
-
-  // Cast rocksdb_slice_t* to Slice* - they have identical memory layout
-  const Slice* key_slices = reinterpret_cast<const Slice*>(keys_list);
-
-  txn_db->rep->MultiGet(options->rep, column_family->rep, num_keys, key_slices,
-                        value_slices, statuses, sorted_input);
-
-  for (size_t i = 0; i < num_keys; ++i) {
-    if (statuses[i].ok()) {
-      values[i] = new (rocksdb_pinnableslice_t);
-      values[i]->rep = std::move(value_slices[i]);
-      errs[i] = nullptr;
-    } else {
-      values[i] = nullptr;
-      if (!statuses[i].IsNotFound()) {
-        errs[i] = strdup(statuses[i].ToString().c_str());
-      } else {
-        errs[i] = nullptr;
-      }
-    }
-  }
-
-  delete[] value_slices;
-  delete[] statuses;
-}
-
-void rocksdb_transactiondb_batched_multi_get_multi_cf(
-    rocksdb_transactiondb_t* txn_db, const rocksdb_readoptions_t* options,
-    rocksdb_column_family_handle_t* const* column_families, size_t num_keys,
-    const char* const* keys_list, const size_t* keys_list_sizes,
-    rocksdb_pinnableslice_t** values, char** errs) {
-  if (num_keys != 0) {
-    BatchedMultiGetMultiCFWithKeySizes(txn_db->rep, options->rep,
-                                       column_families, num_keys, keys_list,
-                                       keys_list_sizes, values, errs);
-  }
-}
-
-void rocksdb_transactiondb_batched_multi_get_multi_cf_slice(
-    rocksdb_transactiondb_t* txn_db, const rocksdb_readoptions_t* options,
-    rocksdb_column_family_handle_t* const* column_families, size_t num_keys,
-    const rocksdb_slice_t* keys_list, rocksdb_pinnableslice_t** values,
-    char** errs) {
-  if (num_keys != 0) {
-    BatchedMultiGetMultiCFWithSlices(txn_db->rep, options->rep, column_families,
-                                     num_keys, keys_list, values, errs);
-  }
-}
-
 void rocksdb_transaction_set_commit_timestamp(rocksdb_transaction_t* txn,
                                               uint64_t commit_timestamp) {
   txn->rep->SetCommitTimestamp(commit_timestamp);
@@ -13936,7 +13548,6 @@ void rocksdb_transactiondb_flush_cfs(
     rocksdb_column_family_handle_t** column_families, int num_column_families,
     char** errptr) {
   std::vector<ColumnFamilyHandle*> column_family_handles;
-  column_family_handles.reserve(num_column_families);
   for (int i = 0; i < num_column_families; i++) {
     column_family_handles.push_back(column_families[i]->rep);
   }
@@ -14006,7 +13617,6 @@ rocksdb_optimistictransactiondb_open_column_families(
     const rocksdb_options_t* const* column_family_options,
     rocksdb_column_family_handle_t** column_family_handles, char** errptr) {
   std::vector<ColumnFamilyDescriptor> column_families;
-  column_families.reserve(num_column_families);
   for (int i = 0; i < num_column_families; i++) {
     column_families.emplace_back(
         std::string(column_family_names[i]),
@@ -14216,7 +13826,6 @@ struct rocksdb_memory_usage_t {
 rocksdb_memory_usage_t* rocksdb_approximate_memory_usage_create(
     rocksdb_memory_consumers_t* consumers, char** errptr) {
   vector<DB*> dbs;
-  dbs.reserve(consumers->dbs.size());
   for (auto db : consumers->dbs) {
     dbs.push_back(db->rep);
   }

@@ -41,11 +41,11 @@ class TestIterator : public InternalIterator {
     data_.reserve(16);
   }
 
-  void AddPut(const std::string& argkey, const std::string& argvalue) {
+  void AddPut(std::string argkey, std::string argvalue) {
     Add(argkey, kTypeValue, argvalue);
   }
 
-  void AddTimedPut(const std::string& argkey, const std::string& argvalue,
+  void AddTimedPut(std::string argkey, std::string argvalue,
                    uint64_t write_unix_time) {
     std::string packed_value;
     [[maybe_unused]] auto packed_value_slice =
@@ -53,26 +53,24 @@ class TestIterator : public InternalIterator {
     Add(argkey, kTypeValuePreferredSeqno, packed_value);
   }
 
-  void AddDeletion(const std::string& argkey) {
+  void AddDeletion(std::string argkey) {
     Add(argkey, kTypeDeletion, std::string());
   }
 
-  void AddSingleDeletion(const std::string& argkey) {
+  void AddSingleDeletion(std::string argkey) {
     Add(argkey, kTypeSingleDeletion, std::string());
   }
 
-  void AddMerge(const std::string& argkey, const std::string& argvalue) {
+  void AddMerge(std::string argkey, std::string argvalue) {
     Add(argkey, kTypeMerge, argvalue);
   }
 
-  void Add(const std::string& argkey, ValueType type,
-           const std::string& argvalue) {
+  void Add(std::string argkey, ValueType type, std::string argvalue) {
     Add(argkey, type, argvalue, sequence_number_++);
   }
 
-  void Add(const std::string& argkey, ValueType type,
-           const std::string& argvalue, size_t seq_num,
-           bool update_iter = false) {
+  void Add(std::string argkey, ValueType type, std::string argvalue,
+           size_t seq_num, bool update_iter = false) {
     valid_ = true;
     ParsedInternalKey internal_key(argkey, seq_num, type);
     data_.emplace_back(std::string(), argvalue);
@@ -90,8 +88,8 @@ class TestIterator : public InternalIterator {
   void Finish() {
     initialized_ = true;
     std::sort(data_.begin(), data_.end(),
-              [this](const std::pair<std::string, std::string>& a,
-                     const std::pair<std::string, std::string>& b) {
+              [this](std::pair<std::string, std::string> a,
+                     std::pair<std::string, std::string> b) {
                 return (cmp.Compare(a.first, b.first) < 0);
               });
   }
@@ -102,7 +100,7 @@ class TestIterator : public InternalIterator {
   // apply next time the iterator moves.
   // Used for simulating ForwardIterator updating to a new version that doesn't
   // have some of the keys (e.g. after compaction with a filter).
-  void Vanish(const std::string& _key) {
+  void Vanish(std::string _key) {
     if (valid_ && data_[iter_].first == _key) {
       delete_current_ = true;
       return;
@@ -802,88 +800,6 @@ TEST_F(DBIteratorTest, DBIteratorUseSkipCountSkips) {
   ASSERT_TRUE(!db_iter->Valid());
   ASSERT_OK(db_iter->status());
   ASSERT_EQ(TestGetTickerCount(options, NUMBER_OF_RESEEKS_IN_ITERATION), 3u);
-}
-
-TEST_F(DBIteratorTest, BackwardIterationWithUnpinnedValues) {
-  class UnpinnedIterator : public TestIterator {
-   public:
-    UnpinnedIterator() : TestIterator(BytewiseComparator()) {}
-
-    bool IsValuePinned() const override { return false; }
-
-    Slice value() const override {
-      scratch_ = TestIterator::value().ToString();
-      return scratch_;
-    }
-
-    void Prev() override {
-      std::fill(scratch_.begin(), scratch_.end(), '?');
-      TestIterator::Prev();
-    }
-
-   private:
-    mutable std::string scratch_;
-  };
-
-  auto* inner = new UnpinnedIterator();
-  inner->AddPut("a", "previous");
-  inner->AddPut("b", "max");
-  inner->AddMerge("b", "low");
-  inner->Finish();
-
-  Options options;
-  options.statistics = CreateDBStatistics();
-  options.merge_operator = MergeOperators::CreateMaxOperator();
-  options.max_sequential_skip_in_iterations = 1;
-  std::unique_ptr<Iterator> iter(DBIter::NewIter(
-      env_, ReadOptions(), ImmutableOptions(options), MutableCFOptions(options),
-      BytewiseComparator(), inner, nullptr /* version */, 10 /* sequence */,
-      nullptr /* read_callback */, /*active_mem=*/nullptr));
-
-  iter->SeekToLast();
-  ASSERT_OK(iter->status());
-  ASSERT_TRUE(iter->Valid());
-  ASSERT_EQ(iter->key(), "b");
-  ASSERT_EQ(iter->value(), "max");
-  ASSERT_GT(TestGetTickerCount(options, NUMBER_OF_RESEEKS_IN_ITERATION), 0u);
-
-  iter->Prev();
-  ASSERT_OK(iter->status());
-  ASSERT_TRUE(iter->Valid());
-  ASSERT_EQ(iter->key(), "a");
-  ASSERT_EQ(iter->value(), "previous");
-}
-
-TEST_F(DBIteratorTest, BackwardIterationChecksMutabilityBeforeRead) {
-  class MutableIterator : public TestIterator {
-   public:
-    MutableIterator() : TestIterator(BytewiseComparator()) {}
-
-    bool IsValuePinned() const override { return false; }
-    bool IsValueMutable() const override { return true; }
-
-    uint64_t write_unix_time() const override {
-      ADD_FAILURE() << "Read write time from a mutable value";
-      return 0;
-    }
-  };
-
-  Options options;
-  for (auto max_skip : {0, 1}) {
-    options.max_sequential_skip_in_iterations = max_skip;
-    auto* inner = new MutableIterator();
-    inner->AddTimedPut("a", "value", 100);
-    inner->Finish();
-    std::unique_ptr<Iterator> iter(DBIter::NewIter(
-        env_, ReadOptions(), ImmutableOptions(options),
-        MutableCFOptions(options), BytewiseComparator(), inner,
-        nullptr /* version */, 10 /* sequence */, nullptr /* read_callback */,
-        /*active_mem=*/nullptr));
-
-    iter->SeekToLast();
-    ASSERT_FALSE(iter->Valid());
-    ASSERT_TRUE(iter->status().IsNotSupported());
-  }
 }
 
 TEST_F(DBIteratorTest, DBIteratorUseSkip) {
@@ -2775,7 +2691,7 @@ class DBIterWithMergeIterTest : public testing::Test {
   TestIterator* internal_iter1_;
   TestIterator* internal_iter2_;
   InternalKeyComparator icomp_;
-  Iterator* merge_iter_ = nullptr;
+  Iterator* merge_iter_;
   std::unique_ptr<Iterator> db_iter_;
 };
 

@@ -185,6 +185,21 @@ fn load_chain_with(allow_repair: bool) -> std::io::Result<Blockchain> {
 
     let expected_genesis_hash = genesis::expected_genesis_hash_for(spec::current_network());
 
+    // An empty index next to block files: the index was made new (it was made by another storage
+    // engine and moved aside, or it was removed). The files hold every block, so the index is
+    // built again from them (see `repair`).
+    if blocks.is_empty() && allow_repair && repair::has_block_records(store.directory()) {
+        eprintln!("[node] the block index is empty but block files exist. Building it from the block files...");
+        let report = repair::repair_index(&store, &expected_genesis_hash)
+            .map_err(|e| Error::other(format!("building the block index failed: {}", e)))?;
+        eprintln!("[node] block index built: {}", report.summary());
+        for line in &report.damaged {
+            eprintln!("[node] WARNING: a block file is damaged: {}", line);
+        }
+        drop(blocks);
+        return load_chain_with(false);
+    }
+
     // If the block store does not start with genesis, try to find it
     // among the stored blocks and prepend it. This handles datadirs that
     // were created by older versions of the code, which never persisted

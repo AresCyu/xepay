@@ -4,12 +4,7 @@
 //  (found in the LICENSE.Apache file in the root directory).
 //
 #pragma once
-
-#include <cstdint>
-#include <string>
-
 #include "db/dbformat.h"
-#include "rocksdb/rocksdb_namespace.h"
 #include "rocksdb/slice.h"
 #include "rocksdb/status.h"
 

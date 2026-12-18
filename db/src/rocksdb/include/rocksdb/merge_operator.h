@@ -5,7 +5,6 @@
 
 #pragma once
 
-#include <cassert>
 #include <deque>
 #include <memory>
 #include <string>
@@ -13,11 +12,8 @@
 #include <variant>
 #include <vector>
 
-#include "rocksdb/configurable.h"
 #include "rocksdb/customizable.h"
-#include "rocksdb/rocksdb_namespace.h"
 #include "rocksdb/slice.h"
-#include "rocksdb/status.h"
 #include "rocksdb/wide_columns.h"
 
 namespace ROCKSDB_NAMESPACE {
@@ -300,7 +296,7 @@ class MergeOperator : public Customizable {
   // Note: the merge operands are passed to this function in the reversed order
   // relative to how they were merged (passed to
   // FullMerge/FullMergeV2/FullMergeV3) for performance reasons, see also:
-  // https://github.com/meta/rocksdb/issues/3865
+  // https://github.com/facebook/rocksdb/issues/3865
   virtual bool ShouldMerge(const std::vector<Slice>& /*operands*/) const {
     return false;
   }

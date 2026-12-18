@@ -5,15 +5,7 @@
 
 #pragma once
 
-#include <cstdlib>
-#include <memory>
-#include <string>
-#include <vector>
-
 #include "rocksdb/db.h"
-#include "rocksdb/options.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/status.h"
 
 namespace ROCKSDB_NAMESPACE {
 
@@ -128,7 +120,6 @@ class DefaultHooks : public ToolHooks {
   Status Open(const Options& options, const blob_db::BlobDBOptions& bdb_options,
               const std::string& dbname, blob_db::BlobDB** blob_db) override;
 
-  // NOLINTNEXTLINE(concurrency-mt-unsafe)
   void Exit(int status) override { exit(status); }
 };
 

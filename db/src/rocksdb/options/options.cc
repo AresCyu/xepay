@@ -9,19 +9,13 @@
 
 #include "rocksdb/options.h"
 
-#include <cassert>
 #include <cinttypes>
 #include <limits>
-#include <map>
-#include <memory>
-#include <sstream>
 
 #include "logging/logging.h"
 #include "monitoring/statistics_impl.h"
 #include "options/db_options.h"
 #include "options/options_helper.h"
-#include "port/port.h"
-#include "rocksdb/advanced_cache.h"
 #include "rocksdb/cache.h"
 #include "rocksdb/compaction_filter.h"
 #include "rocksdb/comparator.h"
@@ -29,12 +23,13 @@
 #include "rocksdb/filter_policy.h"
 #include "rocksdb/memtablerep.h"
 #include "rocksdb/merge_operator.h"
+#include "rocksdb/slice.h"
 #include "rocksdb/slice_transform.h"
 #include "rocksdb/sst_file_manager.h"
 #include "rocksdb/sst_partitioner.h"
 #include "rocksdb/table.h"
 #include "rocksdb/table_properties.h"
-#include "rocksdb/universal_compaction.h"
+#include "rocksdb/wal_filter.h"
 #include "table/block_based/block_based_table_factory.h"
 #include "util/compression.h"
 
@@ -126,8 +121,6 @@ AdvancedColumnFamilyOptions::AdvancedColumnFamilyOptions(const Options& options)
           options.memtable_avg_op_scan_flush_trigger),
       min_tombstones_for_range_conversion(
           options.min_tombstones_for_range_conversion),
-      range_tombstone_conversion_cache_invalidation_threshold(
-          options.range_tombstone_conversion_cache_invalidation_threshold),
       memtable_batch_lookup_optimization(
           options.memtable_batch_lookup_optimization) {
   assert(memtable_factory.get() != nullptr);
@@ -313,11 +306,6 @@ void ColumnFamilyOptions::Dump(Logger* log) const {
   ROCKS_LOG_HEADER(log,
                    "     Options.min_tombstones_for_range_conversion: %" PRIu32,
                    min_tombstones_for_range_conversion);
-  ROCKS_LOG_HEADER(
-      log,
-      "      Options.range_tombstone_conversion_cache_invalidation_threshold: "
-      "%" PRIu32,
-      range_tombstone_conversion_cache_invalidation_threshold);
   ROCKS_LOG_HEADER(log,
                    "                   Options.max_compaction_bytes: %" PRIu64,
                    max_compaction_bytes);
@@ -566,7 +554,7 @@ Options* Options::OptimizeForSmallDb() {
 }
 
 Options* Options::DisableExtraChecks() {
-  // See https://github.com/meta/rocksdb/issues/9354
+  // See https://github.com/facebook/rocksdb/issues/9354
   force_consistency_checks = false;
   // Considered but no clear performance impact seen:
   // * paranoid_checks
@@ -656,7 +644,7 @@ ColumnFamilyOptions* ColumnFamilyOptions::OptimizeForSmallDb(
   // Two level iterator to avoid LRU cache imbalance
   table_options.index_type =
       BlockBasedTableOptions::IndexType::kTwoLevelIndexSearch;
-  table_factory = std::make_shared<BlockBasedTableFactory>(table_options);
+  table_factory.reset(new BlockBasedTableFactory(table_options));
 
   return this;
 }
@@ -670,7 +658,7 @@ ColumnFamilyOptions* ColumnFamilyOptions::OptimizeForPointLookup(
   block_based_options.filter_policy.reset(NewBloomFilterPolicy(10));
   block_based_options.block_cache =
       NewLRUCache(static_cast<size_t>(block_cache_size_mb * 1024 * 1024));
-  table_factory = std::make_shared<BlockBasedTableFactory>(block_based_options);
+  table_factory.reset(new BlockBasedTableFactory(block_based_options));
   memtable_prefix_bloom_size_ratio = 0.02;
   memtable_whole_key_filtering = true;
   return this;

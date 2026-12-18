@@ -2,10 +2,10 @@
 // Distributed under the Apache License, see the accompanying
 // file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
 
-//! Build script. It does nothing unless the `rocksdb` feature is on. With the feature it builds
-//! the copy of RocksDB in `db/src/rocksdb/` (Apache License 2.0, see `db/src/rocksdb/LICENSE.Apache`) with
-//! CMake and the system C++ compiler (C++20) and links it statically, so the node needs no
-//! installed library and no build crate. See `docs/NATIVE_ROCKSDB.md`.
+//! Build script. It builds the copy of RocksDB in `db/src/rocksdb/` (tag v11.13.2, Apache License
+//! 2.0, see `db/src/rocksdb/LICENSE.Apache`) with CMake and the system C++ compiler (C++20) and
+//! links it statically, so the node needs no installed library and no build crate. It is the
+//! database of the node: there is no other engine. See `docs/NATIVE_ROCKSDB.md`.
 //!
 //! The CMake options below are the ones that `scripts/src/check-rocksdb-build.sh` uses, and
 //! `tests/src/repo/test_kv.py` keeps the two in step.
@@ -43,9 +43,6 @@ fn main() {
     println!("cargo:rerun-if-env-changed=CXX");
     println!("cargo:rerun-if-env-changed=CC");
     println!("cargo:rerun-if-env-changed=CMAKE");
-    if env::var_os("CARGO_FEATURE_ROCKSDB").is_none() {
-        return;
-    }
     println!("cargo:rerun-if-changed=db/src/rocksdb");
     build_rocksdb();
 }
@@ -53,13 +50,13 @@ fn main() {
 fn build_rocksdb() {
     let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     if target_os == "windows" {
-        panic!("the rocksdb feature is not supported on Windows (the POSIX build of RocksDB is used)");
+        panic!("this build is not supported on Windows: the POSIX build of RocksDB is used (docs/NATIVE_ROCKSDB.md)");
     }
     let target = env::var("TARGET").unwrap_or_default();
     let host = env::var("HOST").unwrap_or_default();
     if !target.is_empty() && target != host {
         panic!(
-            "cross-compiling the rocksdb feature ({} from {}) is not supported: build on the target machine",
+            "cross-compiling the node ({} from {}) is not supported, because it builds RocksDB: build on the target machine",
             target, host
         );
     }

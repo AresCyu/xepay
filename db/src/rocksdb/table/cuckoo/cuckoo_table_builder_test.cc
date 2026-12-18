@@ -5,29 +5,18 @@
 
 #include "table/cuckoo/cuckoo_table_builder.h"
 
-#include <gtest/gtest.h>
-
-#include <algorithm>
-#include <cstddef>
-#include <initializer_list>
 #include <map>
-#include <memory>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
-#include "db/dbformat.h"
 #include "file/random_access_file_reader.h"
 #include "file/writable_file_writer.h"
-#include "options/cf_options.h"
 #include "rocksdb/db.h"
-#include "rocksdb/env.h"
 #include "rocksdb/file_system.h"
-#include "rocksdb/options.h"
-#include "rocksdb/table.h"
 #include "table/meta_blocks.h"
 #include "test_util/testharness.h"
+#include "test_util/testutil.h"
 
 namespace ROCKSDB_NAMESPACE {
 extern const uint64_t kCuckooTableMagicNumber;
@@ -53,7 +42,7 @@ class CuckooBuilderTest : public testing::Test {
   void CheckFileContents(const std::vector<std::string>& keys,
                          const std::vector<std::string>& values,
                          const std::vector<uint64_t>& expected_locations,
-                         const std::string& expected_unused_bucket,
+                         std::string expected_unused_bucket,
                          uint64_t expected_table_size,
                          uint32_t expected_num_hash_func,
                          bool expected_is_last_level,
@@ -217,7 +206,6 @@ TEST_F(CuckooBuilderTest, WriteSuccessNoCollisionFullKey) {
 
     std::vector<uint64_t> expected_locations = {0, 1, 2, 3};
     std::vector<std::string> keys;
-    keys.reserve(user_keys.size());
     for (auto& user_key : user_keys) {
       keys.push_back(GetInternalKey(user_key, false, type));
     }
@@ -266,7 +254,6 @@ TEST_F(CuckooBuilderTest, WriteSuccessWithCollisionFullKey) {
 
   std::vector<uint64_t> expected_locations = {0, 1, 2, 3};
   std::vector<std::string> keys;
-  keys.reserve(user_keys.size());
   for (auto& user_key : user_keys) {
     keys.push_back(GetInternalKey(user_key, false));
   }
@@ -314,7 +301,6 @@ TEST_F(CuckooBuilderTest, WriteSuccessWithCollisionAndCuckooBlock) {
 
   std::vector<uint64_t> expected_locations = {0, 1, 2, 3};
   std::vector<std::string> keys;
-  keys.reserve(user_keys.size());
   for (auto& user_key : user_keys) {
     keys.push_back(GetInternalKey(user_key, false));
   }
@@ -365,7 +351,6 @@ TEST_F(CuckooBuilderTest, WithCollisionPathFullKey) {
 
   std::vector<uint64_t> expected_locations = {0, 1, 3, 4, 2};
   std::vector<std::string> keys;
-  keys.reserve(user_keys.size());
   for (auto& user_key : user_keys) {
     keys.push_back(GetInternalKey(user_key, false));
   }
@@ -412,7 +397,6 @@ TEST_F(CuckooBuilderTest, WithCollisionPathFullKeyAndCuckooBlock) {
 
   std::vector<uint64_t> expected_locations = {2, 1, 3, 4, 0};
   std::vector<std::string> keys;
-  keys.reserve(user_keys.size());
   for (auto& user_key : user_keys) {
     keys.push_back(GetInternalKey(user_key, false));
   }

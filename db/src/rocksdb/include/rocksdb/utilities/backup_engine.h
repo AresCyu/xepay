@@ -9,22 +9,18 @@
 
 #pragma once
 
-#include <cassert>
 #include <climits>
 #include <cstdint>
 #include <forward_list>
 #include <functional>
 #include <map>
-#include <memory>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "rocksdb/env.h"
 #include "rocksdb/io_status.h"
 #include "rocksdb/metadata.h"
 #include "rocksdb/options.h"
-#include "rocksdb/rocksdb_namespace.h"
 #include "rocksdb/status.h"
 #include "rocksdb/utilities/checkpoint.h"
 
@@ -375,7 +371,7 @@ struct RestoreOptions {
   // Specifies the level of incremental restore. 'kPurgeAllFiles' by default.
   Mode mode;
 
-  // FIXME(https://github.com/meta/rocksdb/issues/13293)
+  // FIXME(https://github.com/facebook/rocksdb/issues/13293)
   explicit RestoreOptions(bool _keep_log_files = false,
                           Mode _mode = Mode::kPurgeAllFiles)
       : keep_log_files(_keep_log_files), mode(_mode) {}
@@ -568,7 +564,7 @@ class BackupEngineAppendOnlyBase {
       std::function<void()> progress_callback = []() {}) {
     CreateBackupOptions options;
     options.flush_before_backup = flush_before_backup;
-    options.progress_callback = std::move(progress_callback);
+    options.progress_callback = progress_callback;
     return CreateNewBackupWithMetadata(options, db, app_metadata);
   }
 
@@ -589,7 +585,7 @@ class BackupEngineAppendOnlyBase {
       std::function<void()> progress_callback = []() {}) {
     CreateBackupOptions options;
     options.flush_before_backup = flush_before_backup;
-    options.progress_callback = std::move(progress_callback);
+    options.progress_callback = progress_callback;
     return CreateNewBackup(options, db);
   }
 

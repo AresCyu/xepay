@@ -6,26 +6,15 @@
 #pragma once
 
 #include <cassert>
-#include <cstddef>
 #include <cstdint>
-#include <memory>
-#include <string>
-#include <vector>
 
 #include "rocksdb/advanced_iterator.h"
-#include "rocksdb/cleanable.h"
-#include "rocksdb/comparator.h"
 #include "rocksdb/customizable.h"
 #include "rocksdb/file_checksum.h"
 #include "rocksdb/file_system.h"
 #include "rocksdb/iterator_base.h"
 #include "rocksdb/options.h"
-#include "rocksdb/rocksdb_namespace.h"
-#include "rocksdb/slice.h"
 #include "rocksdb/status.h"
-#include "rocksdb/table.h"
-#include "rocksdb/table_properties.h"
-#include "rocksdb/types.h"
 #include "rocksdb/utilities/types_util.h"
 
 namespace ROCKSDB_NAMESPACE {
@@ -49,10 +38,6 @@ template <ExternalTableMode Mode>
 class CoroExternalTableReaderBase;
 
 class ExternalTableBuilderBase;
-class SliceTransform;
-
-struct TableReaderOptions;
-struct TableBuilderOptions;
 
 template <ExternalTableMode Mode>
 class ExternalTableFactoryBase;
@@ -204,21 +189,6 @@ class ExternalTableIteratorBase : public IteratorBase {
   // position is a valid key, kOutOfBound if the key is out of bound (i.e
   // scan has terminated), or kUnknown if end of file.
   virtual IterBoundCheck UpperBoundCheckResult() = 0;
-
-  // Pin the bytes returned by value() at the current position. On success,
-  // return true and keep those bytes valid until RocksDB runs the cleanups
-  // registered with pin. RocksDB can run those cleanups after this iterator
-  // and the table reader that created it are destroyed, so neither the bytes
-  // nor the cleanups may depend on them.
-  // When RocksDB runs the cleanups of a pin, it stops using the values that the
-  // same iterator pinned after it in the same pinning scope, such as one
-  // backward step, or the whole iteration with ReadOptions::pin_data. So an
-  // iterator can return true without registering cleanups while one of its own
-  // earlier pins in that scope, whose cleanups have not run, keeps these bytes
-  // valid. A pin that another iterator took gives no such guarantee.
-  // Return false and register no cleanups if pinning is unavailable.
-  // REQUIRES: Valid() and the current value has been prepared.
-  virtual bool PinValue(Cleanable& /*pin*/) const { return false; }
 };
 
 using ExternalTableIterator = ExternalTableIteratorBase;
@@ -494,13 +464,9 @@ struct ExternalTableOptions {
   const CompareInterface* internal_key_comparator;
   std::string column_family_name;
   const std::shared_ptr<FileSystem>& fs;
-  const FileOptions file_options;
+  const FileOptions& file_options;
   // Opaque implementation context valid only during NewTableReader().
   const void* native_args;
-
-  // Converts the options passed to TableFactory::NewTableReader().
-  ExternalTableOptions(const ReadOptions& read_options,
-                       const TableReaderOptions& table_options);
 
   ExternalTableOptions(
       const std::shared_ptr<const SliceTransform>& _prefix_extractor,
@@ -533,20 +499,12 @@ struct ExternalTableBuilderOptions {
   const std::shared_ptr<const SliceTransform>& prefix_extractor;
   const Comparator* comparator;
   const std::string& column_family_name;
-  // Database and session IDs may be empty when unavailable.
   const std::string db_id;
   const std::string db_session_id;
   const TableFileCreationReason reason;
   const std::shared_ptr<FileSystem>& fs;
   // Opaque implementation context valid only during NewTableBuilder().
   const void* native_args;
-  // LSM creation level and configured level count. -1 means unknown.
-  int level_at_creation = -1;
-  int num_levels = -1;
-
-  // Converts the options passed to TableFactory::NewTableBuilder().
-  explicit ExternalTableBuilderOptions(
-      const TableBuilderOptions& table_options);
 
   ExternalTableBuilderOptions(
       const ReadOptions& _read_options, const WriteOptions& _write_options,
@@ -597,15 +555,6 @@ class ExternalTableFactoryBase : public Customizable {
       const ExternalTableBuilderOptions& builder_options,
       const std::string& file_path, FSWritableFile* file) const = 0;
 
-  // Recognizes this factory's table format without taking ownership of file.
-  // On OK, matches reports recognition. I/O failures are returned as Status.
-  virtual Status FileIsValidTable(const IOOptions& /*io_options*/,
-                                  FSRandomAccessFile& /*file*/,
-                                  uint64_t /*file_size*/,
-                                  bool* /*matches*/) const {
-    return Status::NotSupported("External table format probing is unsupported");
-  }
-
   // Configures this factory using an implementation-defined string. RocksDB
   // calls this method while preparing the table factory, before it is used to
   // create table readers or builders. The configuration is immutable after
@@ -627,11 +576,6 @@ class ExternalTableFactoryBase : public Customizable {
   // requires the corresponding builder and reader to implement
   // PutRangeDeletionBlock() and GetRangeDeletionBlock(), respectively.
   virtual bool IsDeleteRangeSupported() const { return false; }
-
-  // Returns whether NewTableBuilder() can write tables. A factory that only
-  // reads files written elsewhere returns false; see
-  // TableFactory::IsTableBuilderSupported() for what RocksDB then requires.
-  virtual bool IsTableBuilderSupported() const { return true; }
 };
 
 using ExternalTableFactory =

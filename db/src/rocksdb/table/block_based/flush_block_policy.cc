@@ -6,17 +6,15 @@
 #include "rocksdb/flush_block_policy.h"
 
 #include <cassert>
-#include <memory>
 #include <mutex>
 
-#include "rocksdb/convenience.h"
 #include "rocksdb/options.h"
 #include "rocksdb/slice.h"
 #include "rocksdb/utilities/customizable_util.h"
-#include "rocksdb/utilities/object_registry.h"
 #include "table/block_based/block_based_table_reader.h"
 #include "table/block_based/block_builder.h"
 #include "table/block_based/flush_block_policy_impl.h"
+#include "table/format.h"
 
 namespace ROCKSDB_NAMESPACE {
 
@@ -131,7 +129,7 @@ Status FlushBlockPolicyFactory::CreateFromString(
   });
 
   if (value.empty()) {
-    *factory = std::make_shared<FlushBlockBySizePolicyFactory>();
+    factory->reset(new FlushBlockBySizePolicyFactory());
     return Status::OK();
   } else {
     return LoadSharedObject<FlushBlockPolicyFactory>(config_options, value,

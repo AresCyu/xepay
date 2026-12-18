@@ -15,7 +15,6 @@
 
 #include <string>
 
-#include "rocksdb/rocksdb_namespace.h"
 #include "rocksdb/thread_status.h"
 
 namespace ROCKSDB_NAMESPACE {
