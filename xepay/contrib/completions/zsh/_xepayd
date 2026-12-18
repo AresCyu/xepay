@@ -1,0 +1,33 @@
+#compdef xepayd
+#
+# zsh completion for xepayd (the XEPAY node)
+#
+# Copyright (c) 2026 Aldianokto
+# Distributed under the Apache License, see the accompanying
+# file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
+#
+# Install: copy this file to a folder of $fpath (for example
+# /usr/share/zsh/site-functions/_xepayd) and run "compinit".
+
+_arguments -s \
+  '(-regtest)-testnet[use the test network]' \
+  '(-testnet)-regtest[use the regression test network]' \
+  '-daemon[run the node in the background]' \
+  '-printtoconsole[print the log to the console]' \
+  '-reindex[rebuild the state database from the block files]' \
+  '(-help -h)-version[print the version]' \
+  '(-version)-help[print the options]' \
+  '-datadir=[data directory]:directory:_files -/' \
+  '-conf=[configuration file]:file:_files' \
+  '-pid=[PID file]:file:_files' \
+  '-rpcport=[RPC port]:port:' \
+  '-rpcbind=[RPC address]:address:' \
+  '-rpcuser=[RPC user]:user:' \
+  '-rpcpassword=[RPC password]:password:' \
+  '-rpcmaxconnections=[RPC connections at the same time]:number:' \
+  '-port=[P2P port]:port:' \
+  '-bind=[P2P listen address]:address:' \
+  '-listen=[P2P listen address]:address:' \
+  '-addnode=[node to connect to]:node:' \
+  '-bootstrap=[bootstrap node]:node:' \
+  '-miningaddress=[default mining address]:address:'

@@ -1,0 +1,40 @@
+.\" Copyright (c) 2026 Aldianokto
+.\" Distributed under the Apache License, see the accompanying
+.\" file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
+.TH XEPAY-MINER 1 "December 2026" "xepay 0.2.0" "XEPAY Manual"
+.SH NAME
+xepay\-miner \- simple CPU miner for XEPAY CHAIN
+.SH SYNOPSIS
+.B xepay\-miner
+.SH DESCRIPTION
+.B xepay\-miner
+asks the local node (\fBxepayd\fR(1)) for a block template, searches a proof of work (Xephash)
+and submits the block. It repeats this without end and stops when you press Ctrl+C.
+.PP
+The miner has no command line options. It reads the address that receives the block reward
+from the environment variable
+.BR XEPC_MINE_FOR .
+It uses the RPC address of the main network node (127.0.0.1:7554) and the cookie of the default data directory.
+If the variable is not set, the miner prints a message and exits.
+.PP
+This miner is meant for learning and for the test networks. Mining on the main network with a CPU is not profitable.
+.SH ENVIRONMENT
+.TP
+.B XEPC_MINE_FOR
+XEPAY address that receives the block reward. Required.
+.TP
+.B XEPC_DATADIR
+Data directory with the RPC cookie.
+.SH EXAMPLES
+.PP
+.RS
+.nf
+export XEPC_MINE_FOR=\fIyour_address\fR
+xepay\-miner
+.fi
+.RE
+.SH SEE ALSO
+.BR xepayd (1),
+.BR xepay (1)
+.SH AUTHOR
+Aldianokto and the XEPAY contributors. Licensed under the Apache License 2.0.

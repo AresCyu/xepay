@@ -1,0 +1,29 @@
+{
+  "description": "Network parameters. The magic is the chain id in the signing hash and the first 4 bytes of every P2P message.",
+  "networks": [
+    {
+      "name": "main",
+      "magic": "58455041",
+      "p2p_port": 7555,
+      "rpc_port": 7554,
+      "legacy_prefix": "4b",
+      "bech32_hrp": "xepay"
+    },
+    {
+      "name": "test",
+      "magic": "58544553",
+      "p2p_port": 12255,
+      "rpc_port": 12254,
+      "legacy_prefix": "6f",
+      "bech32_hrp": "xtes"
+    },
+    {
+      "name": "regtest",
+      "magic": "58524547",
+      "p2p_port": 18444,
+      "rpc_port": 18443,
+      "legacy_prefix": "6f",
+      "bech32_hrp": "xreg"
+    }
+  ]
+}

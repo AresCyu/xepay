@@ -1,0 +1,23 @@
+# Keep the build context small and the build reproducible.
+target/
+.git/
+.github/
+assets/
+docs/
+contrib/
+test-vectors/
+clients/
+scripts/
+man/
+fuzz/
+benches/
+packaging/
+tests/
+*.md
+!README.md
+/xepay
+/xepayd
+/xepay-miner
+/xepay-genesis
+*.log
+.DS_Store
