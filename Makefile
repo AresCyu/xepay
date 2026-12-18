@@ -30,8 +30,13 @@ check-cargo:
 		exit 1; \
 	}
 
+# The first build compiles RocksDB, and cargo shows nothing meanwhile: scripts/src/build-progress.sh
+# prints its percentage, the time spent and a guess of the time left, from the log of build.rs.
 build: check-cargo
-	XEPAY_ROCKSDB_JOBS=$(JOBS) $(CARGO) build --release --locked --bins -j $(JOBS) $(CARGO_TARGET)
+	@log="$(BIN_DIR)/rocksdb-build.log"; rm -f "$$log"; \
+	scripts/src/build-progress.sh "$$log" & progress=$$!; \
+	XEPAY_ROCKSDB_JOBS=$(JOBS) $(CARGO) build --release --locked --bins -j $(JOBS) $(CARGO_TARGET); \
+	status=$$?; kill $$progress 2>/dev/null; wait $$progress 2>/dev/null; exit $$status
 	@for bin in $(BINARIES); do \
 		cp "$(BIN_DIR)/$$bin" "./$$bin"; \
 	done

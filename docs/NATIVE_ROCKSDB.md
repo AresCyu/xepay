@@ -53,7 +53,8 @@ What you need on the build machine: **CMake 3.13 or newer** and a **C++20 compil
 or clang++ 14 or newer). The first build compiles about 760 C++ files: expect 20 to 60 minutes on two
 cores and about 1 GB of RAM per compiler process. `NUM_JOBS` (cargo sets it, `cargo build -j N`
 changes it) is the number of compilers that run at once, capped at 8. On a phone, use `-j 1` or `-j 2`.
-Cargo prints nothing while the build script runs. To see the progress, follow the log from another
+`make build` prints the percentage, the time spent and a guess of the time left every few seconds
+(`scripts/src/build-progress.sh`). Plain cargo prints nothing while the build script runs. To see the progress, follow the log from another
 terminal: `tail -f target/release/rocksdb-build.log` (`target/debug/` for `cargo clippy`); the last line
 shows `[ NN%]`, and `ps aux | grep -c cc1plus` shows the compilers at work. If the percentage does not
 move for several minutes and `free -m` shows no free memory, lower `JOBS`.
