@@ -25,10 +25,11 @@ engine in the binary is `xepay::storage::kv::ENGINE`.
 ## Where the engines come from
 
 The source of both engines is in `db/src/` (see `db/README.md`): `fjall` 3.1.13 and `redb` 5.0.1,
-unchanged, used as path dependencies of the `xepay` crate and listed in `exclude` of the
+used as path dependencies of the `xepay` crate and listed in `exclude` of the
 workspace, so `cargo fmt --all`, `cargo clippy` and `cargo test` do not run on them. The
 dependencies of fjall itself (`lsm-tree`, `byteview`, `dashmap`, `flume`, `xxhash-rust`, ...)
-still come from crates.io. redb has no required dependency.
+still come from crates.io. redb has no required dependency. The only edit is the manifest of redb (its own `[workspace]`
+table is removed, see `db/README.md`); the code in `src/` is as upstream.
 
 ## Requirements
 

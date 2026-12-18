@@ -31,6 +31,10 @@ class KvLayerTests(unittest.TestCase):
             manifest = read("db/src/%s/Cargo.toml" % engine)
             self.assertRegex(manifest, r'(?m)^version = "%s"' % re.escape(version))
             self.assertIn("MIT OR Apache-2.0", manifest)
+            # a [workspace] table inside the folder makes cargo refuse the dependency
+            self.assertNotRegex(manifest, r"(?m)^\[workspace")
+            code = "\n".join(l for l in manifest.splitlines() if not l.lstrip().startswith("#"))
+            self.assertNotIn("workspace = true", code)
             for lic in ("LICENSE-MIT", "LICENSE-APACHE"):
                 self.assertTrue((ROOT / "db/src" / engine / lic).is_file(), engine + lic)
             self.assertIn("db/src/%s" % engine, read("NOTICE"))
