@@ -6,7 +6,7 @@ This document says what is in place, and what is not.
 
 ## The cause of the stack-overflow aborts
 
-The block index (`<datadir>/blocks/index`) was a LevelDB of the pure-Rust engine that earlier builds used (it is RocksDB now). The store used to be opened and dropped
+The block index (`<datadir>/blocks/index`) was a LevelDB of the pure-Rust engine that earlier builds used (it is fjall or redb now). The store used to be opened and dropped
 again for **every** saved block, every uncle lookup and every reorganization step. Dropping an open
 handle of that engine that holds many entries was suspected of a deep recursion; once the index was big enough the stack ran out and the
 process aborted (`thread 'rpc-conn' has overflowed its stack`). Mining through RPC hits it first,
@@ -54,7 +54,7 @@ Topics: `save`, `mine`, or `all`. Off by default (`node/src/trace.rs`).
 | the state is behind the chain | the missing blocks are replayed and every declared state root is verified |
 | the state tip or root does not fit | the state is rebuilt from the blocks |
 | a reorganization was cut short | the journal finishes it or undoes it before the chain is read (`reorg_journal`) |
-| power loss | the same repair; the write-ahead log of RocksDB protects the index and the state |
+| power loss | the same repair; the journal of the engine (fjall) or its copy-on-write commit (redb) protects the index and the state |
 
 ## What is added in this change
 
@@ -131,7 +131,7 @@ listing of the index leaves one out. That was a bug of the key-value facade: its
 `seek_to_first()` and then `next()`, which steps past the first entry, so the block whose hash was the
 smallest was missing from every full pass (the block index, and in the same way the account state).
 Point reads (`get`) were never affected, and no data was damaged. The facade now lists from a fresh
-iterator without the extra seek (`storage/src/kv/rusty.rs`), and `kv_test.rs` checks that the smallest
+iterator without the extra seek (`storage/src/kv/mod.rs`, the engine files followed it), and `kv_test.rs` checks that the smallest
 and the largest key come back from the write buffer, from the log and after a reopen.
 
 The repair does not validate the blocks again. The node's normal start does check the structure and

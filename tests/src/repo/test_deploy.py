@@ -220,7 +220,7 @@ class PackagingTests(unittest.TestCase):
 class StandaloneCrateTests(unittest.TestCase):
     def test_workspace_excludes_fuzz_and_benches(self):
         workspace = tomllib.loads(read("Cargo.toml"))["workspace"]
-        self.assertEqual(set(workspace.get("exclude", [])), {"fuzz", "benches"})
+        self.assertEqual(set(workspace.get("exclude", [])), {"fuzz", "benches", "db"})
         self.assertNotIn("fuzz", workspace["members"])
         self.assertNotIn("benches", workspace["members"])
 

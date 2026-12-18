@@ -29,8 +29,8 @@ ROOT = Path(__file__).resolve().parents[3]
 # Folders that hold build output or third-party data.
 SKIP_DIRS = {"target", ".git", "node_modules", "corpus", "artifacts", "coverage"}
 
-# Third-party source that is copied into the repository unchanged (see docs/vendor/).
-SKIP_PREFIXES = ("db/src/rocksdb/",)
+# Third-party source that is copied into the repository unchanged (see db/README.md).
+SKIP_PREFIXES = ("db/src/",)
 
 BIN_NAMES = ["xepay", "xepayd", "xepay-miner", "xepay-genesis"]
 

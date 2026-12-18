@@ -5,35 +5,54 @@
 //! The key-value store under the state database and the block index.
 //!
 //! The node needs very little from its store: get, put, delete, an atomic batch with an optional
-//! fsync, a flush, and "every entry". This module is that small surface. The engine under it is
-//! RocksDB (C++), the copy in `db/src/rocksdb/` (tag v11.13.2), built by `build.rs` with CMake and
-//! linked statically, see `rocksdb.rs`. No database crate is imported.
+//! fsync, a flush, and "every entry". This module is that small surface. The engine under it is a
+//! Rust crate chosen when the node is built, and there is one of two:
 //!
-//! The contract, held by `tests/src/integration/kv_test.rs`:
+//! - `fjall` (the default): an LSM-tree, built for fast writes, which is what a syncing node does
+//!   (`fjall_engine.rs`);
+//! - `redb`: a copy-on-write B-tree with checksums, fast reads, one file (`redb_engine.rs`).
+//!
+//! `cargo build --release` builds the first one; `cargo build --release --no-default-features
+//! --features redb` the second. See `docs/STORAGE_ENGINES.md`.
+//!
+//! The contract, held by `tests/src/integration/kv_test.rs` for whichever engine is built:
 //!
 //! - a read that fails is an `Err`, never a `None` ("not found");
-//! - a value is never empty (an empty value cannot be told from "absent" through every C
-//!   allocator), so a write of one is refused;
+//! - a value is never empty, so a write of one is refused;
 //! - a write with `sync`, and `flush`, return only when the data is on disk: the engine syncs its
-//!   log, and then this module syncs the log, the manifest and the directory itself, so that a
-//!   file created since the last sync cannot vanish in a power loss;
+//!   log, and then this module syncs the directory itself;
+//! - one opener at a time: a directory is locked with a file next to it (`index.lock`), by this
+//!   module, whatever the engine;
 //! - a database directory records the engine that created it, in a file NEXT TO the directory
 //!   (`index` has `index.engine`), and a build of another engine refuses to open it (see
-//!   `docs/NATIVE_ROCKSDB.md`). Data folders from before RocksDB (made by the pure-Rust engine
-//!   that earlier builds used) are recognised as such; `set_aside` moves one out of the way so that
-//!   the node can rebuild it from the block files.
+//!   `docs/STORAGE_ENGINES.md`). Data folders from before (made by RocksDB or by the pure-Rust
+//!   engine of the earliest builds) are recognised as such; `set_aside` moves one out of the way so
+//!   that the node can rebuild it from the block files.
 
 use std::path::{Path, PathBuf};
 
-mod rocksdb;
+#[cfg(feature = "fjall")]
+mod fjall_engine;
+#[cfg(all(feature = "redb", not(feature = "fjall")))]
+mod redb_engine;
 
-use rocksdb::Engine;
+#[cfg(feature = "fjall")]
+use fjall_engine::Engine;
+#[cfg(all(feature = "redb", not(feature = "fjall")))]
+use redb_engine::Engine;
 
+#[cfg(not(any(feature = "fjall", feature = "redb")))]
+compile_error!("enable one storage engine: the feature `fjall` (the default) or `redb`");
+
+/// Which engine this build uses. With both features on, `fjall` is the one.
+#[cfg(feature = "fjall")]
+pub const ENGINE: &str = "fjall";
 /// Which engine this build uses.
-pub const ENGINE: &str = "rocksdb";
+#[cfg(all(feature = "redb", not(feature = "fjall")))]
+pub const ENGINE: &str = "redb";
 
-/// The engine that made every database before RocksDB: a directory that holds a database and has
-/// no marker was made by it.
+/// The engine of the earliest builds (the pure-Rust LevelDB): a directory that holds a LevelDB
+/// (a `CURRENT` file) and has no marker was made by it.
 pub const LEGACY_ENGINE: &str = "rusty-leveldb";
 
 /// The name that the first builds that had a marker gave to a file INSIDE the database
@@ -103,13 +122,54 @@ impl KvBatch {
 
 /// An open store. Not `Sync`: callers wrap it in a `Mutex`.
 pub struct KvDb {
+    // Declared first, so that it is dropped (and has stopped its threads) before the lock goes.
     engine: Engine,
     path: PathBuf,
+    _lock: std::fs::File,
 }
 
-/// True when `dir` already holds a LevelDB (it has a CURRENT file).
+/// True when `dir` is a directory with something in it: a database made by some engine.
 fn holds_a_database(dir: &Path) -> bool {
-    dir.join("CURRENT").is_file()
+    match std::fs::read_dir(dir) {
+        Ok(mut entries) => entries.next().is_some(),
+        Err(_) => false,
+    }
+}
+
+/// The lock file of the database directory `dir`: next to it, `index.lock` for `index`.
+pub fn lock_path(dir: &Path) -> PathBuf {
+    let name = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "db".to_string());
+    dir.with_file_name(format!("{}.lock", name))
+}
+
+/// Take the exclusive lock of `dir`, for as long as the returned file lives. It fails when another
+/// opener holds it, another process or this one. The text is the one that `is_lock_error` knows.
+fn lock_dir(dir: &Path) -> Result<std::fs::File, String> {
+    let path = lock_path(dir);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create {}: {}", parent.display(), e))?;
+    }
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+        .map_err(|e| format!("IO error: cannot open {}: {}", path.display(), e))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(std::fs::TryLockError::WouldBlock) => Err(format!(
+            "IO error: lock {}: Resource temporarily unavailable (the database is open elsewhere)",
+            path.display()
+        )),
+        Err(std::fs::TryLockError::Error(e)) => {
+            Err(format!("IO error: cannot lock {}: {}", path.display(), e))
+        }
+    }
 }
 
 /// Where the engine marker of the database directory `dir` is: a file next to it, named like the
@@ -149,7 +209,11 @@ fn engine_of(dir: &Path) -> Result<Option<String>, String> {
     let marker = marker_path(dir);
     match std::fs::read_to_string(&marker) {
         Ok(text) => Ok(Some(text.trim().to_string())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Some(LEGACY_ENGINE.to_string())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // No marker: a LevelDB of the earliest builds has a CURRENT file; anything else is not
+            // known.
+            Ok(Some(if dir.join("CURRENT").is_file() { LEGACY_ENGINE } else { "unknown-engine" }.to_string()))
+        }
         Err(e) => Err(format!("cannot read {}: {}", marker.display(), e)),
     }
 }
@@ -184,8 +248,8 @@ pub fn set_aside(dir: &Path) -> Result<Option<PathBuf>, String> {
 }
 
 /// Check the engine marker of `dir` before the engine touches it. A directory without a marker
-/// that holds a database was made before markers existed, by the pure-Rust engine. A marker of a
-/// directory that holds no database (it was wiped) says nothing: the database there is new.
+/// that holds a database was made before markers existed. A marker of a directory that holds no
+/// database (it was wiped) says nothing: the database there is new.
 fn check_marker(dir: &Path) -> Result<(), String> {
     let found = match engine_of(dir)? {
         Some(found) => found,
@@ -200,7 +264,7 @@ fn check_marker(dir: &Path) -> Result<(), String> {
     Err(format!(
         "{}: {} was written by {} and this build uses {}. The node moves such a folder aside and \
          rebuilds it from the block files; to open it anyway, back it up and set {}=1 \
-         (see docs/NATIVE_ROCKSDB.md)",
+         (see docs/STORAGE_ENGINES.md)",
         ENGINE_MISMATCH,
         dir.display(),
         found,
@@ -213,17 +277,32 @@ impl KvDb {
     /// Open the store in `path`, creating it when it does not exist.
     pub fn open(path: &Path) -> Result<Self, String> {
         check_marker(path)?;
+        let lock = lock_dir(path)?;
+        let marker = marker_path(path);
+        let stamped = |marker: &Path| {
+            std::fs::read_to_string(marker)
+                .map(|t| t.trim() == ENGINE)
+                .unwrap_or(false)
+        };
+        // A new database is stamped BEFORE the engine creates its files, so that a crash in
+        // between cannot leave a database that no marker names.
+        let new_database = !holds_a_database(path);
+        if new_database && !stamped(&marker) {
+            if let Some(parent) = marker.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("cannot create {}: {}", parent.display(), e))?;
+            }
+            std::fs::write(&marker, format!("{}\n", ENGINE))
+                .map_err(|e| format!("cannot write {}: {}", marker.display(), e))?;
+        }
         let engine = Engine::open(path)?;
         let db = KvDb {
             engine,
             path: path.to_path_buf(),
+            _lock: lock,
         };
-        // Stamped after the engine opened it, so a directory that did not open is left alone.
-        let marker = marker_path(path);
-        let stamped = std::fs::read_to_string(&marker)
-            .map(|t| t.trim() == ENGINE)
-            .unwrap_or(false);
-        if !stamped {
+        // A directory that was opened with the switch (SWITCH_ENV) is stamped after it opened.
+        if !stamped(&marker) {
             std::fs::write(&marker, format!("{}\n", ENGINE))
                 .map_err(|e| format!("cannot write {}: {}", marker.display(), e))?;
         }
@@ -277,8 +356,15 @@ impl KvDb {
         Ok(self.engine.entries()?.into_iter().map(|(k, _)| k).collect())
     }
 
+    /// Sync the directory itself, so that a file the engine created since the last sync cannot
+    /// vanish in a power loss. The engines sync their own files.
     fn sync_files(&self) -> Result<(), String> {
-        crate::datadir::sync_leveldb_dir(&self.path)
-            .map_err(|e| format!("cannot sync {}: {}", self.path.display(), e))
+        #[cfg(unix)]
+        {
+            std::fs::File::open(&self.path)
+                .and_then(|d| d.sync_all())
+                .map_err(|e| format!("cannot sync {}: {}", self.path.display(), e))?;
+        }
+        Ok(())
     }
 }

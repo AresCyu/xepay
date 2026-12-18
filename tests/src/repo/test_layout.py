@@ -58,8 +58,7 @@ class LayoutTests(unittest.TestCase):
     def test_there_is_no_src_folder_and_lib_rs_is_at_the_root(self):
         self.assertFalse((ROOT / "src").exists())
         self.assertTrue((ROOT / "lib.rs").is_file())
-        # build.rs is the build script of the optional RocksDB engine.
-        self.assertEqual(sorted(p.name for p in ROOT.glob("*.rs")), ["build.rs", "lib.rs"])
+        self.assertEqual(sorted(p.name for p in ROOT.glob("*.rs")), ["lib.rs"])
 
     def test_the_domain_folders_exist_and_are_all_declared_in_lib_rs(self):
         lib = (ROOT / "lib.rs").read_text(encoding="utf-8")
@@ -127,7 +126,7 @@ class LayoutTests(unittest.TestCase):
         # A folder holds more than its `src/`: a README.md that says what is in it. Every Rust
         # file of the node's folders must be named there, so a new file cannot go undescribed.
         rust_folders = ["chain", "consensus", "keys", "node", "p2p", "rpc", "storage", "version", "wallet", "cmd"]
-        other_folders = ["db", "man", "packaging", "scripts", "test-vectors", "tests"]
+        other_folders = ["man", "packaging", "scripts", "test-vectors", "tests"]
         for folder in rust_folders + other_folders:
             readme = ROOT / folder / "README.md"
             self.assertTrue(readme.is_file(), "%s has no README.md" % folder)

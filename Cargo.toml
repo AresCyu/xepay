@@ -9,15 +9,15 @@ members = [
     # Ed25519 account/consensus core (only external dependency: ed25519-dalek).
     "core"
 ]
-# Stand-alone crates with their own Cargo.lock (fuzz targets and benchmarks).
-exclude = ["fuzz", "benches"]
+# Stand-alone crates with their own Cargo.lock (fuzz targets and benchmarks), and the storage engines
+# copied unchanged into db/ (docs/STORAGE_ENGINES.md): they are dependencies, not members.
+exclude = ["fuzz", "benches", "db"]
 
 [package]
 name = "xepay"
 version = "0.2.0"
 edition = "2021"
-rust-version = "1.75"
-build = "build.rs"
+rust-version = "1.90"
 description = "XEPAY (XEPC) node, CLI, and miner with Ed25519 signatures and auto key-rotation"
 license = "Apache-2.0"
 repository = "https://github.com/xepay-project/xepay"
@@ -71,7 +71,10 @@ xepay-crypto = { path = "crypto" }
 # Address encoding: Base58Check and Bech32 are implemented from scratch in
 # crypto/src/base58.rs and crypto/src/bech32.rs (no external crates).
 
-# Storage: the database is RocksDB, the copy in db/src/rocksdb/, built by build.rs (no database crate).
+# Storage: the key-value engine under the state and the block index. One of the two is compiled in
+# (see the features below and docs/STORAGE_ENGINES.md).
+fjall = { path = "db/src/fjall", default-features = false, optional = true }
+redb = { path = "db/src/redb", optional = true }
 rlp = "0.5"
 
 # Signatures: Ed25519 with auto key-rotation (every transaction commits to the
@@ -88,5 +91,10 @@ tempfile = "3"
 serial_test = "3"
 
 [features]
+# The storage engine: `fjall` (LSM-tree, the default, fast writes) or `redb` (copy-on-write B-tree).
+# `cargo build --release --no-default-features --features redb` builds the second one.
+default = ["fjall"]
+fjall = ["dep:fjall"]
+redb = ["dep:redb"]
 # Test-only switch used by `#[cfg(feature = "skip-pow")]`; never enabled by default.
 skip-pow = []

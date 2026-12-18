@@ -251,29 +251,6 @@ pub fn sync_dir(dir: &Path) {
     }
 }
 
-/// Make a LevelDB directory durable: fsync its log, manifest and CURRENT files, and then the
-/// directory itself, so that a file created since the last sync cannot vanish in a power loss
-/// (the file contents alone do not keep the directory entry). A file that LevelDB removed in the
-/// meantime is skipped. Any other failure is an error: a write that was asked to be durable must
-/// not be reported as done when it is not.
-pub fn sync_leveldb_dir(dir: &Path) -> std::io::Result<()> {
-    for entry in std::fs::read_dir(dir)?.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        if name.ends_with(".log") || name.starts_with("MANIFEST") || name == "CURRENT" {
-            match std::fs::File::open(entry.path()) {
-                Ok(f) => f.sync_all()?,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e),
-            }
-        }
-    }
-    #[cfg(unix)]
-    {
-        std::fs::File::open(dir)?.sync_all()?;
-    }
-    Ok(())
-}
-
 /// Replace `path` with `data` atomically and durably.
 ///
 /// The data is written to `<path>.tmp`, synced to disk, and only then

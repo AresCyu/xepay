@@ -2,8 +2,9 @@
 // Distributed under the Apache License, see the accompanying
 // file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
 
-//! The key-value store under the state database and the block index. The engine is RocksDB; these
-//! tests hold it to the contract of `storage/src/kv/mod.rs`.
+//! The key-value store under the state database and the block index. The engine is fjall (the default) or
+//! redb, chosen when the node is built; the same tests hold either one to the contract of
+//! `storage/src/kv/mod.rs`.
 
 use tempfile::tempdir;
 use xepay::storage::kv::{
@@ -167,7 +168,9 @@ fn a_directory_that_cannot_be_a_database_is_an_error() {
 
 #[test]
 fn the_engine_has_a_name() {
-    assert_eq!(xepay::storage::kv::ENGINE, "rocksdb");
+    // `ENGINE` is a constant per build, so compare it through a runtime value.
+    let name: String = ENGINE.to_string();
+    assert!(name == "fjall" || name == "redb", "{}", name);
 }
 
 #[test]
@@ -209,7 +212,9 @@ fn a_database_from_before_the_marker_is_taken_for_the_old_engine_and_refused() {
         db.put(b"k", b"v").expect("put");
         db.flush().expect("flush");
     }
+    // A LevelDB of the earliest builds: a CURRENT file, and no marker.
     std::fs::remove_file(marker_path(&path)).expect("remove the marker");
+    std::fs::write(path.join("CURRENT"), b"MANIFEST-000001\n").expect("CURRENT");
     let reopened = KvDb::open(&path);
     assert!(
         matches!(&reopened, Err(m) if m.starts_with(ENGINE_MISMATCH) && m.contains(LEGACY_ENGINE)),
@@ -231,7 +236,7 @@ fn a_database_of_another_engine_is_moved_aside_and_a_new_one_opens() {
 
     let moved = set_aside(&path).expect("set aside").expect("a folder was moved");
     assert_eq!(moved, dir.path().join(format!("db.{}", LEGACY_ENGINE)));
-    assert!(moved.join("CURRENT").is_file(), "nothing was deleted");
+    assert!(moved.is_dir(), "nothing was deleted");
     assert!(!path.exists());
     assert!(!marker_path(&path).exists());
 
@@ -257,11 +262,11 @@ fn a_database_of_this_engine_and_a_missing_folder_are_not_set_aside() {
     assert_eq!(set_aside(&path), Ok(None));
     drop(KvDb::open(&path).expect("open"));
     assert_eq!(set_aside(&path), Ok(None));
-    assert!(path.join("CURRENT").is_file());
+    assert!(path.is_dir());
 }
 
 #[test]
-fn a_synced_write_leaves_its_log_and_the_marker_on_disk() {
+fn a_synced_write_leaves_its_files_the_marker_and_the_lock_on_disk() {
     let dir = tempdir().expect("tempdir");
     let path = dir.path().join("db");
     let mut db = KvDb::open(&path).expect("open");
@@ -273,11 +278,30 @@ fn a_synced_write_leaves_its_log_and_the_marker_on_disk() {
         .flatten()
         .map(|e| e.file_name().to_string_lossy().to_string())
         .collect();
-    assert!(names.iter().any(|n| n.ends_with(".log")), "{:?}", names);
-    assert!(names.iter().any(|n| n == "CURRENT"), "{:?}", names);
-    // The marker is NOT inside the directory (an engine may refuse a file it does not know).
-    assert!(!names.iter().any(|n| n.contains("XEPAY") || n.ends_with(".engine")), "{:?}", names);
+    assert!(!names.is_empty(), "the engine wrote its files");
+    // The marker and the lock are NOT inside the directory (an engine may refuse a file it does not
+    // know); they are next to it.
+    assert!(!names.iter().any(|n| n.contains("XEPAY") || n.ends_with(".engine") || n.ends_with(".lock")), "{:?}", names);
     assert!(marker_path(&path).is_file());
+    assert!(xepay::storage::kv::lock_path(&path).is_file());
+}
+
+/// One opener at a time, whatever the engine: the lock is the store's own.
+#[test]
+fn a_database_that_is_open_cannot_be_opened_a_second_time() {
+    let dir = tempdir().expect("tempdir");
+    let path = dir.path().join("db");
+    let first = KvDb::open(&path).expect("open");
+    let second = KvDb::open(&path);
+    assert!(
+        matches!(&second, Err(m) if m.contains("temporarily unavailable") && m.contains(".lock")),
+        "{:?}",
+        second.err()
+    );
+    assert!(xepay::storage::block_index::is_lock_error(&second.err().unwrap()));
+    drop(first);
+    // Let go, and it opens again.
+    drop(KvDb::open(&path).expect("open after the first was dropped"));
 }
 
 /// The bug that stopped a node on its second start: the marker used to be written inside the

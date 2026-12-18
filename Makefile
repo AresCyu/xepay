@@ -4,9 +4,9 @@
 
 SHELL := /bin/bash
 CARGO ?= cargo
-# Compilers that run at once: every CPU by default (`make build JOBS=4` to change it). RocksDB takes
-# about 1 GB of RAM per compiler, so lower it on a machine with little memory.
-JOBS ?= $(shell nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)
+# The storage engine (docs/STORAGE_ENGINES.md): fjall (the default) or redb.
+ENGINE ?= fjall
+ENGINE_FLAGS := $(if $(filter redb,$(ENGINE)),--no-default-features --features redb,)
 TARGET ?=
 
 .DEFAULT_GOAL := all
@@ -30,13 +30,8 @@ check-cargo:
 		exit 1; \
 	}
 
-# The first build compiles RocksDB, and cargo shows nothing meanwhile: scripts/src/build-progress.sh
-# prints its percentage, the time spent and a guess of the time left, from the log of build.rs.
 build: check-cargo
-	@log="$(BIN_DIR)/rocksdb-build.log"; rm -f "$$log"; \
-	bash scripts/src/build-progress.sh "$$log" & progress=$$!; \
-	XEPAY_ROCKSDB_JOBS=$(JOBS) $(CARGO) build --release --locked --bins -j $(JOBS) $(CARGO_TARGET); \
-	status=$$?; kill $$progress 2>/dev/null; wait $$progress 2>/dev/null; exit $$status
+	$(CARGO) build --release --bins $(ENGINE_FLAGS) $(CARGO_TARGET)
 	@for bin in $(BINARIES); do \
 		cp "$(BIN_DIR)/$$bin" "./$$bin"; \
 	done
@@ -98,7 +93,7 @@ clean:
 help:
 	@echo "Available targets:"
 	@echo "  all        - build all binaries (default)"
-	@echo "  build      - build release binaries on every CPU (JOBS=N to change) and copy them to the repository root"
+	@echo "  build      - build release binaries (ENGINE=redb for the redb engine) and copy them to the repository root"
 	@echo "  test       - run all tests, including documentation tests"
 	@echo "  fmt        - format the source code"
 	@echo "  fmt-check  - check formatting without modifying files"

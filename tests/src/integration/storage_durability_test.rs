@@ -100,30 +100,24 @@ fn lock_errors_are_recognised_but_corruption_is_not() {
 }
 
 #[test]
-fn the_rocksdb_lock_messages_are_recognised() {
-    // The texts below are the ones RocksDB 11.17 gave in scripts/src/check-rocksdb-build.sh and in a
-    // second process on the same directory.
+fn the_lock_messages_of_the_store_and_of_redb_are_recognised() {
     for msg in [
-        "IO error: While lock file: /root/.xepay/chainstate/state/LOCK: Resource temporarily unavailable",
-        "IO error: lock hold by current process, acquire time 1797462427 acquiring thread 6991: /root/.xepay/blocks/index/LOCK: No locks available",
+        // Our own lock file (storage/src/kv/mod.rs, `lock_dir`).
+        "IO error: lock /root/.xepay/chainstate/state.lock: Resource temporarily unavailable (the database is open elsewhere)",
+        "IO error: lock /root/.xepay/blocks/index.lock: already held by process",
+        // redb, when its file is open in this or another process.
+        "Database already open. Cannot acquire lock.",
+        // fjall, when its own lock file is taken.
+        "FjallError: Locked",
     ] {
         assert!(is_lock_error(msg), "{}", msg);
     }
-    assert!(!is_lock_error("IO error: `/x/plain' exists but is not a directory"));
-}
-
-#[test]
-fn the_leveldb_style_lock_messages_are_recognised() {
-    for msg in [
-        "IO error: lock /root/.xepay/chainstate/state/LOCK: already held by process",
-        "IO error: lock /root/.xepay/chainstate/state/LOCK: Resource temporarily unavailable",
-        "IO error: lock /root/.xepay/chainstate/state/LOCK: Permission denied",
-    ] {
-        assert!(is_lock_error(msg), "{}", msg);
-    }
-    // Not locks: a corrupt table, and a file that merely has "lock" in its name.
+    // Not locks: a corrupt table, a path that is not a directory, and a file that merely has
+    // "lock" in its name.
     assert!(!is_lock_error("Corruption: bad block contents"));
-    assert!(!is_lock_error("IO error: /root/.xepay/blocks/index/000005.ldb: No such file"));
+    assert!(!is_lock_error("DB corrupted: invalid block header"));
+    assert!(!is_lock_error("IO error: `/x/plain' exists but is not a directory"));
+    assert!(!is_lock_error("IO error: /root/.xepay/blocks/blk00000.dat: No such file"));
 }
 
 #[test]
@@ -132,17 +126,23 @@ fn only_real_damage_counts_as_corruption() {
         "Corruption: truncated block read",
         "Status { code: Corruption, err: \"bad block\" }",
         "corrupt account record: RLP decode error: RlpIsTooShort",
-        "Corruption: block checksum mismatch: stored(context removed) = 3318501288, computed = 1509610921, type = 4  in /x/000009.sst offset 81 size 1190, block_type = Properties  The file /x/MANIFEST-000013 may be corrupted.",
+        "DB corrupted: the table tree is damaged",
+        "Unrecoverable: a journal could not be read back",
+        "FjallError: JournalRecovery(RecoveryError(ChecksumMismatch))",
+        "FjallError: InvalidTrailer",
     ] {
         assert!(is_corruption_error(msg), "{}", msg);
     }
     // These must never lead to a database being wiped.
     for msg in [
-        "IO error: lock /x/LOCK: already held by process",
-        "IO error: While lock file: /x/LOCK: Resource temporarily unavailable",
-        "IO error: /x/000007.log: No space left on device",
-        "IO error: /x/000007.ldb: Too many open files",
-        "IO error: /x/CURRENT: Permission denied",
+        "IO error: lock /x.lock: already held by process",
+        "IO error: lock /x.lock: Resource temporarily unavailable (the database is open elsewhere)",
+        "Database already open. Cannot acquire lock.",
+        "FjallError: Locked",
+        "FjallError: Poisoned",
+        "IO error: /x/journal: No space left on device",
+        "IO error: /x/data.redb: Too many open files",
+        "IO error: /x/data.redb: Permission denied",
         "engine mismatch: /x was written by another engine",
     ] {
         assert!(!is_corruption_error(msg), "{}", msg);

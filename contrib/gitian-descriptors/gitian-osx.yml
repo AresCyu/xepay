@@ -1,5 +1,3 @@
-# NOTE: this descriptor does not build at present. The node builds RocksDB with CMake for the machine it
-# is compiled on (build.rs refuses cross builds), see docs/NATIVE_ROCKSDB.md.
 ---
 name: "xepay-osx"
 suites:

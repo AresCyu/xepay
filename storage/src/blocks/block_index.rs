@@ -2,7 +2,7 @@
 // Distributed under the Apache License, see the accompanying
 // file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
 
-//! Persistent block index backed by RocksDB (through `storage/src/kv`). Stores the file number,
+//! Persistent block index backed by the key-value store (through `storage/src/kv`). Stores the file number,
 //! byte offset, height, previous hash, chainwork, and validation status
 //! for each block hash.
 //!
@@ -29,7 +29,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use crate::storage::kv::{KvBatch as WriteBatch, KvDb as LevelDB};
+use crate::storage::kv::{KvBatch as WriteBatch, KvDb};
 
 /// Validation status of a block in the block tree.
 ///
@@ -75,36 +75,43 @@ pub struct BlockIndexEntry {
 /// the same directory open). Such an error is transient and must never be
 /// treated as corruption.
 ///
-/// Messages that count: every error that names the LOCK file (`IO error: lock <dir>/LOCK: ...`, whatever the reason that the operating
-/// system gives: "already held by process", "Resource temporarily unavailable", "Permission
-/// denied" on systems whose `fcntl` answers EACCES to a lock that is taken).
+/// Messages that count: the lock of `storage/src/kv/mod.rs` (`IO error: lock <dir>.lock: Resource
+/// temporarily unavailable ...`), "already held by process", and what an engine says of its own
+/// lock (redb: "Database already open. Cannot acquire lock."; fjall: "FjallError: Locked").
 pub fn is_lock_error(msg: &str) -> bool {
     msg.contains("temporarily unavailable")
         || msg.contains("already held")
-        || (msg.contains("IO error: lock ") && msg.contains("/LOCK"))
-        // RocksDB: "IO error: While lock file: <dir>/LOCK: Resource temporarily unavailable" and
-        // "IO error: lock hold by current process, ...: <dir>/LOCK: ...".
-        || (msg.contains("While lock file") && msg.contains("/LOCK"))
-        || (msg.contains("lock hold by current process") && msg.contains("/LOCK"))
+        || (msg.contains("IO error: lock ") && msg.contains(".lock"))
+        || msg.contains("already open")
+        || msg.contains("Cannot acquire lock")
+        || msg.contains("FjallError: Locked")
 }
 
 /// True when a database error message says that the database files themselves are damaged.
 /// Only such an error may lead to a database being wiped and rebuilt; every other failure of an
 /// open (a full disk, too many open files, a permission, a lock) is returned as it is and no file
-/// is touched. Messages that count: `Corruption`, and the decode errors of our own records.
+/// is touched. Messages that count: anything that says "corrupt" (redb: "DB corrupted: ..."), an
+/// engine that says it cannot recover or that a journal or table is damaged (fjall:
+/// `Unrecoverable`, `ChecksumMismatch`, `InsufficientLength`, `InvalidTrailer`, `InvalidTag`), and
+/// the decode errors of our own records. Not counted: `Poisoned` (an earlier write failed; the
+/// files are not known to be damaged) and `InvalidVersion`.
 pub fn is_corruption_error(msg: &str) -> bool {
-    msg.contains("Corruption")
-        || msg.contains("corrupt account record")
+    msg.contains("orrupt")
+        || msg.contains("Unrecoverable")
+        || msg.contains("ChecksumMismatch")
+        || msg.contains("InsufficientLength")
+        || msg.contains("InvalidTrailer")
+        || msg.contains("InvalidTag")
         || msg.contains("RLP decode error")
 }
 
 pub struct BlockIndex {
-    db: Mutex<LevelDB>,
+    db: Mutex<KvDb>,
 }
 
 impl BlockIndex {
     pub fn open(path: &Path) -> Result<Self, String> {
-        let db = LevelDB::open(path)?;
+        let db = KvDb::open(path)?;
         Ok(BlockIndex {
             db: Mutex::new(db),
         })
@@ -152,7 +159,7 @@ impl BlockIndex {
             chainwork,
             status,
         )?;
-        // One synced write: the store syncs the LevelDB log and its directory before it returns,
+        // One synced write: the store syncs the database files and its directory before it returns,
         // so the entry survives a power loss (the block data itself has already been synced by
         // the block store before this point).
         let mut batch = WriteBatch::new();

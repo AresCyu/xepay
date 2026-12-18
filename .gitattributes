@@ -46,6 +46,7 @@ Cargo.lock                  linguist-generated=true -diff
 docs/images/**              linguist-documentation
 docs/whitepaper/**          linguist-documentation
 assets/**                   linguist-vendored
+db/src/**                   linguist-vendored
 
 # Files that are not part of a source archive made with `git archive`
 .github/                    export-ignore
@@ -53,5 +54,3 @@ assets/**                   linguist-vendored
 .gitignore                  export-ignore
 .mailmap                    export-ignore
 
-# The copy of RocksDB is stored byte for byte: docs/vendor/rocksdb.sha256 lists the hash of every file.
-db/src/rocksdb/** -text -diff

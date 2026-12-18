@@ -11,10 +11,6 @@
 
 # ---- build stage ----
 FROM rust:1-slim-bookworm AS builder
-# The node builds its database (RocksDB, C++) while it compiles: it needs CMake and a C++ compiler.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends cmake g++ make \
-    && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY . .
 RUN cargo build --release --locked --bins

@@ -256,7 +256,7 @@ fn a_damaged_tail_of_a_block_file_is_reported_and_the_earlier_blocks_are_used() 
     });
 }
 
-/// A data folder from before RocksDB: its block index was made by the pure-Rust engine, which
+/// A data folder from the earliest builds: its block index was made by the old pure-Rust engine, which
 /// this build cannot read. The old folder is moved aside (nothing is deleted), a new index is
 /// made from the block files, and the node starts with the whole chain.
 #[test]

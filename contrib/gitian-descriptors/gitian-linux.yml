@@ -7,8 +7,6 @@ architectures:
 packages:
 - "curl"
 - "g++"
-- "cmake"
-- "make"
 - "git"
 - "pkg-config"
 - "autoconf"

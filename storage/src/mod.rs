@@ -769,7 +769,7 @@ pub fn save_state_snapshot(chain: &Blockchain) -> std::io::Result<()> {
         &format!("snapshot: reading {} accounts", chain.addresses.len()),
     );
     // One pass of a single iterator instead of one `get` per account. In the field the process
-    // overflowed its stack INSIDE a LevelDB `get` (4 KiB of 256 MiB in use when the call began),
+    // overflowed its stack INSIDE a database `get` (4 KiB of 256 MiB in use when the call began),
     // always about 200 reads into the save, only after a long mining run; a pass of one
     // iterator does not make those reads.
     let (mut stored, _keys) = chain

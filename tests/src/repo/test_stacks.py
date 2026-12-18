@@ -36,7 +36,7 @@ class StackSizeTests(unittest.TestCase):
         # Plain std::thread::spawn is only allowed for tiny jobs (the wallet lock timer in rpc/src/handlers/wallet.rs).
         for path in ROOT.rglob("*.rs"):
             rel = path.relative_to(ROOT).as_posix()
-            if rel.startswith(("target/", "fuzz/", "benches/", "tests/")) or "/tests/" in rel:
+            if rel.startswith(("target/", "fuzz/", "benches/", "tests/", "db/src/")) or "/tests/" in rel:
                 continue
             for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 if "std::thread::spawn(" in line:

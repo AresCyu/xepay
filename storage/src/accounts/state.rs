@@ -2,7 +2,7 @@
 // Distributed under the Apache License, see the accompanying
 // file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
 
-//! Flat key-value state database backed by RocksDB.
+//! Flat key-value state database backed by the key-value store.
 //!
 //! Each account is stored under its address bytes. The value is the RLP
 //! encoding of the account. On top of the flat store an in-memory Merkle
@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Mutex;
 
-use crate::storage::kv::{KvBatch as WriteBatch, KvDb as LevelDB};
+use crate::storage::kv::{KvBatch as WriteBatch, KvDb};
 
 use super::account::Account;
 use super::trie::{Hash32, StateTrie};
@@ -190,7 +190,7 @@ pub struct StateTip {
 }
 
 pub struct StateDB {
-    db: Mutex<LevelDB>,
+    db: Mutex<KvDb>,
     trie: Mutex<StateTrie>,
     /// Pending writes of the block being applied. `None` = no open block.
     overlay: Option<BTreeMap<String, Account>>,
@@ -206,7 +206,7 @@ pub struct StateDB {
 
 impl StateDB {
     pub fn open(path: &Path) -> Result<Self, String> {
-        let mut db = LevelDB::open(path)?;
+        let mut db = KvDb::open(path)?;
 
         // Rebuild the in-memory trie from the flat store.
         let mut trie = StateTrie::new();
@@ -926,7 +926,7 @@ fn empty_account() -> Account {
 /// engine under it does not do that by itself, the store takes care of it),
 /// which the previous version of `reset` got wrong and so left stale
 /// accounts in the database.
-fn collect_keys(db: &mut LevelDB) -> Result<Vec<Vec<u8>>, String> {
+fn collect_keys(db: &mut KvDb) -> Result<Vec<Vec<u8>>, String> {
     db.keys()
 }
 

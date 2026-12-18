@@ -53,7 +53,7 @@ arguments. `keys/` is the thin node side that fills in the prefixes of the netwo
    - `crypto/src/ed25519/`: Ed25519 keys, key chain, signing, strict verification and address / auth-hash derivation (Base58Check and Bech32).
 
 3. **Storage (`storage/src/mod.rs`, `storage/`)**
-   - `state.rs`: the account state in RocksDB with an in-memory block batch, one atomic synced commit per block, undo data for reorgs (last 1,000 blocks) and the state root. The public key registry code is present but disabled.
+   - `state.rs`: the account state in the key-value store (fjall or redb) with an in-memory block batch, one atomic synced commit per block, undo data for reorgs (last 1,000 blocks) and the state root. The public key registry code is present but disabled.
    - `trie.rs`: the Merkle Patricia Trie with cached subtree hashes.
    - `snapshot.rs`: verifiable state snapshots, loaded with `-loadsnapshot` (`docs/SNAPSHOTS.md`).
    - `block_store.rs`, `block_index.rs`: block files (Bincode, 128 MiB each) and the block index.

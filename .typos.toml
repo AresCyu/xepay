@@ -24,5 +24,4 @@ extend-exclude = [
     "Cargo.lock",
     "assets/",
     "docs/images/",
-    "db/src/rocksdb/",
 ]

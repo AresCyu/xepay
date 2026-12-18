@@ -17,8 +17,10 @@ limitations under the License.
 
 Third-party software
 
-The directory db/src/rocksdb/ holds a copy of RocksDB v11.13.2, Copyright (c) Meta Platforms, Inc. and
-affiliates, and its authors (see db/src/rocksdb/AUTHORS). RocksDB is dual licensed under the Apache
-License 2.0 and the GPLv2; this project uses it under the Apache License 2.0 (see
-db/src/rocksdb/LICENSE.Apache). Some files derive from LevelDB, Copyright (c) 2011 The LevelDB Authors,
-BSD 3-clause (see db/src/rocksdb/LICENSE.leveldb). It is compiled into every build of the node (build.rs).
+fjall (db/src/fjall) is a log-structured key-value store,
+Copyright (c) 2024-present, fjall-rs, licensed under the MIT license or the
+Apache License, Version 2.0 (db/src/fjall/LICENSE-MIT, LICENSE-APACHE).
+
+redb (db/src/redb) is an embedded key-value database,
+Copyright (c) Christopher Berner, licensed under the MIT license or the
+Apache License, Version 2.0 (db/src/redb/LICENSE-MIT, LICENSE-APACHE).
