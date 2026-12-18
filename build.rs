@@ -107,13 +107,47 @@ fn build_rocksdb() {
         .args(["--config", "Release"])
         .arg("--parallel")
         .arg(jobs.to_string());
-    run(build, "build RocksDB (it needs a C++20 compiler: g++ 11 or newer, or clang++ 14 or newer)");
+    // Cargo shows nothing of a build script until it ends, so the output of the compilers goes to a
+    // file that can be followed from another terminal:
+    //   tail -f target/release/rocksdb-build.log      (target/debug/... for a debug build)
+    let log = log_path();
+    run_logged(
+        build,
+        &log,
+        "build RocksDB (it needs a C++20 compiler: g++ 11 or newer, or clang++ 14 or newer)",
+    );
 
     let library = build_dir.join("librocksdb.a");
     if !library.is_file() {
         panic!("RocksDB was built but {} does not exist", library.display());
     }
     emit_link(&build_dir, &target_os);
+}
+
+/// `<target>/<profile>/rocksdb-build.log`, or a file in `OUT_DIR` when the layout is unexpected.
+fn log_path() -> PathBuf {
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap_or_else(|_| ".".to_string()));
+    let profile_dir = out.ancestors().nth(3).map(Path::to_path_buf).unwrap_or_else(|| out.clone());
+    profile_dir.join("rocksdb-build.log")
+}
+
+/// Run `command` with its output in `log`; when it fails, the end of the log is in the message.
+fn run_logged(mut command: Command, log: &Path, what: &str) {
+    let file = std::fs::File::create(log)
+        .unwrap_or_else(|e| panic!("cannot create {}: {}", log.display(), e));
+    let err = file
+        .try_clone()
+        .unwrap_or_else(|e| panic!("cannot use {}: {}", log.display(), e));
+    command.stdout(file).stderr(err);
+    let status = command
+        .status()
+        .unwrap_or_else(|e| panic!("cannot start the program to {}: {}", what, e));
+    if !status.success() {
+        let text = std::fs::read_to_string(log).unwrap_or_default();
+        let lines: Vec<&str> = text.lines().collect();
+        let tail = lines[lines.len().saturating_sub(40)..].join("\n");
+        panic!("failed to {}: {}\nthe end of {}:\n{}", what, status, log.display(), tail);
+    }
 }
 
 fn run(mut command: Command, what: &str) {
