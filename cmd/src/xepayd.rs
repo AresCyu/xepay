@@ -140,7 +140,6 @@ fn main() {
         &[
             ("version", xepay::version::banner()),
             ("network", selected_network.name().to_string()),
-            ("storage", xepay::storage::kv::ENGINE.to_string()),
         ],
     );
     if is_daemon_child {
@@ -172,8 +171,6 @@ async fn async_main(selected_network: Network, is_daemon_child: bool) {
     println!("[config] rpc_addr     : {}", config.rpc_addr);
     println!("[config] listen_addr  : {}", config.listen_addr);
     println!("[config] bootstrap    : {:?}", config.bootstrap);
-    println!("[config] mining_addr  : {}", config.mining_address);
-    println!("[config] location     : {}", Config::default_path());
 
     // Like the reference node, no configuration file is created: every
     // setting has a default and the file is optional (RPC uses the cookie).
