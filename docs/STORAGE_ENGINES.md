@@ -29,7 +29,7 @@ used as path dependencies of the `xepay` crate and listed in `exclude` of the
 workspace, so `cargo fmt --all`, `cargo clippy` and `cargo test` do not run on them. The
 dependencies of fjall itself (`lsm-tree`, `byteview`, `dashmap`, `flume`, `xxhash-rust`, ...)
 still come from crates.io. redb has no required dependency. The only edit is the manifest of redb (its own `[workspace]`
-table is removed, see `db/README.md`); the code in `src/` is as upstream.
+table is removed, see `db/README.md`); the code in `src/` is as upstream, except one `#![allow(dead_code)]` line in fjall's `lib.rs`.
 
 ## Requirements
 

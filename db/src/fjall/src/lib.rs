@@ -79,6 +79,9 @@
 #![warn(clippy::expect_used)]
 #![allow(clippy::missing_const_for_fn, clippy::significant_drop_tightening)]
 #![warn(clippy::multiple_crate_versions)]
+// XEPAY: the only change to this crate. A path dependency shows the warnings of the compiler, and
+// upstream has two items that nothing uses yet (`RecoveryMode`, `backpressure_lock`).
+#![allow(dead_code)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 macro_rules! fail_iter {
