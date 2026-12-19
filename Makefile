@@ -10,7 +10,7 @@ ENGINE_FLAGS := $(if $(filter redb,$(ENGINE)),--no-default-features --features r
 TARGET ?=
 
 .DEFAULT_GOAL := all
-.PHONY: all build test repo-check fmt fmt-check clippy check audit clean help vectors vectors-check bump release man-check
+.PHONY: all build vendor vendor-check test repo-check fmt fmt-check clippy check audit clean help vectors vectors-check bump release man-check
 
 ifneq ($(TARGET),)
 CARGO_TARGET := --target $(TARGET)
@@ -90,9 +90,16 @@ clean:
 	$(CARGO) clean
 	@rm -f $(BINARIES)
 
+vendor:
+	bash scripts/src/vendor.sh
+
+vendor-check:
+	bash scripts/src/vendor.sh --check
+
 help:
 	@echo "Available targets:"
 	@echo "  all        - build all binaries (default)"
+	@echo "  vendor     - copy the source of every dependency into vendor/ (needs the network once; docs/VENDORING.md)"
 	@echo "  build      - build release binaries (ENGINE=redb for the redb engine) and copy them to the repository root"
 	@echo "  test       - run all tests, including documentation tests"
 	@echo "  fmt        - format the source code"

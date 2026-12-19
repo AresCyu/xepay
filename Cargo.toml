@@ -9,9 +9,9 @@ members = [
     # Ed25519 account/consensus core (only external dependency: ed25519-dalek).
     "core"
 ]
-# Stand-alone crates with their own Cargo.lock (fuzz targets and benchmarks), and the storage engines
-# copied unchanged into db/ (docs/STORAGE_ENGINES.md): they are dependencies, not members.
-exclude = ["fuzz", "benches", "db"]
+# Stand-alone crates with their own Cargo.lock (fuzz targets and benchmarks), and the third-party crates
+# copied into db/ (storage engines, docs/STORAGE_ENGINES.md) and crypto/src/ (the dalek crates): they are dependencies, not members.
+exclude = ["fuzz", "benches", "db", "crypto/src/ed25519-dalek", "crypto/src/curve25519-dalek", "crypto/src/curve25519-derive"]
 
 [package]
 name = "xepay"
@@ -79,7 +79,7 @@ rlp = "0.5"
 
 # Signatures: Ed25519 with auto key-rotation (every transaction commits to the
 # hash of the NEXT public key, so a key is only exposed while it is being used).
-ed25519-dalek = "2.1"
+ed25519-dalek = { version = "2.2", path = "crypto/src/ed25519-dalek" }
 
 # Daemonization (`xepayd -daemon`). Unix only: on Windows the background node is started with
 # process creation flags from the standard library instead.

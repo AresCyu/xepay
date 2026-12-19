@@ -47,6 +47,10 @@ docs/images/**              linguist-documentation
 docs/whitepaper/**          linguist-documentation
 assets/**                   linguist-vendored
 db/src/**                   linguist-vendored
+vendor/**                   linguist-vendored
+crypto/src/ed25519-dalek/**     linguist-vendored
+crypto/src/curve25519-dalek/**  linguist-vendored
+crypto/src/curve25519-derive/** linguist-vendored
 
 # Files that are not part of a source archive made with `git archive`
 .github/                    export-ignore

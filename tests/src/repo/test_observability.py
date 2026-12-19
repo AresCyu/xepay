@@ -15,7 +15,7 @@ class VersionFileTests(unittest.TestCase):
         holders = []
         for path in ROOT.rglob("*.rs"):
             rel = path.relative_to(ROOT).as_posix()
-            if rel.startswith(("target/", "fuzz/target/", "benches/target/")):
+            if rel.startswith(("target/", "fuzz/target/", "benches/target/", "vendor/", "db/src/", "crypto/src/ed25519-dalek/", "crypto/src/curve25519-dalek/", "crypto/src/curve25519-derive/")):
                 continue
             if re.search(r'pub const VERSION: &str = "', path.read_text(encoding="utf-8")):
                 holders.append(rel)

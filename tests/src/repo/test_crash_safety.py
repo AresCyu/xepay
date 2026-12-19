@@ -27,7 +27,7 @@ class SharedIndexTests(unittest.TestCase):
     def test_nothing_else_opens_the_block_index_directly(self):
         for path in ROOT.rglob("*.rs"):
             rel = path.relative_to(ROOT).as_posix()
-            if rel.startswith(("target/", "fuzz/", "benches/")) or rel.startswith("tests/"):
+            if rel.startswith(("target/", "fuzz/", "benches/", "vendor/", "db/src/", "crypto/src/ed25519-dalek/", "crypto/src/curve25519-dalek/", "crypto/src/curve25519-derive/")) or rel.startswith("tests/"):
                 continue
             if "BlockIndex::open(" in path.read_text(encoding="utf-8"):
                 self.assertEqual(rel, "storage/src/blocks/block_store.rs", rel)

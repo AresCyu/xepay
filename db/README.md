@@ -21,7 +21,7 @@ Rules for this folder:
   `NOTICE` and `docs/STORAGE_ENGINES.md`.
 - The folder is listed in `exclude` of the workspace in `Cargo.toml`, so it is a dependency and not
   a member: `cargo fmt --all`, `cargo clippy` and `cargo test` do not run on it.
-- xepay is named in each engine folder, and only in places that are not the copyright: an
+- xepay is named in each storage engine folder, and only in places that are not the copyright: an
   `XEPAY.md`, a banner on top of the `README.md`, the `description` in `Cargo.toml`, and one
   `// XEPAY:` comment line at the top of every `.rs` file. The license files, the copyright lines
   and the authors are not touched.

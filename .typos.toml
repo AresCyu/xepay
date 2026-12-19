@@ -24,4 +24,9 @@ extend-exclude = [
     "Cargo.lock",
     "assets/",
     "docs/images/",
+    "db/src/",
+    "vendor/",
+    "crypto/src/ed25519-dalek/",
+    "crypto/src/curve25519-dalek/",
+    "crypto/src/curve25519-derive/",
 ]

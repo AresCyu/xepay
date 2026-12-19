@@ -45,7 +45,7 @@ class KvLayerTests(unittest.TestCase):
             self.assertFalse((ROOT / rel).exists(), rel)
         for path in ROOT.rglob("*.rs"):
             rel = path.relative_to(ROOT).as_posix()
-            if rel.startswith(("target/", "fuzz/target/", "benches/target/")):
+            if rel.startswith(("target/", "fuzz/target/", "benches/target/", "vendor/", "db/src/", "crypto/src/ed25519-dalek/", "crypto/src/curve25519-dalek/", "crypto/src/curve25519-derive/")):
                 continue
             text = path.read_text(encoding="utf-8")
             for gone in ("rusty_leveldb", "rocksdb_open", "librocksdb"):

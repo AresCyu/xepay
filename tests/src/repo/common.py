@@ -30,7 +30,8 @@ ROOT = Path(__file__).resolve().parents[3]
 SKIP_DIRS = {"target", ".git", "node_modules", "corpus", "artifacts", "coverage"}
 
 # Third-party source that is copied into the repository unchanged (see db/README.md).
-SKIP_PREFIXES = ("db/src/",)
+SKIP_PREFIXES = ("db/src/", "vendor/", "crypto/src/ed25519-dalek/", "crypto/src/curve25519-dalek/",
+                 "crypto/src/curve25519-derive/")
 
 BIN_NAMES = ["xepay", "xepayd", "xepay-miner", "xepay-genesis"]
 

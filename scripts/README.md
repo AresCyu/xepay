@@ -6,6 +6,7 @@ Maintenance programs, in `src/`. None of them compiles the node.
 |---|---|
 | `bump-version.py` | Changes the version in every place at once (`--check` only compares them) |
 | `release.sh` | Makes the release archive of one platform from a built binary |
+| `vendor.sh` | Copies the source of every crates.io dependency into `vendor/` and points cargo at it (`docs/VENDORING.md`) |
 | `symbolize-crash.py` | Turns the fault report of `node/src/segv_trace.rs` into function names |
 | `xepay-stress-stop.sh` | Starts, mines and stops the node over and over and halts at the first unclean run (`docs/CRASH_RECOVERY.md`) |
 | `xepayd-keepalive.sh` | Starts the node, and starts it again when it stops with an error; a clean stop ends the script |
