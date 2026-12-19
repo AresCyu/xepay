@@ -1,0 +1,36 @@
+{
+    "version": "0.2.0",
+    "description": "XEPAY CHAIN (XEPC) node, command line tool and miner",
+    "homepage": "https://github.com/xepay-project/xepay",
+    "license": "Apache-2.0",
+    "notes": [
+        "The node keeps its data (including wallet.dat) in %APPDATA%\\Xepay.",
+        "Back up wallet.dat and encrypt the wallet: xepay encryptwallet \"<passphrase>\"",
+        "Windows support is new; report problems at https://github.com/xepay-project/xepay/issues"
+    ],
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/xepay-project/xepay/releases/download/v0.2.0/xepay-windows-x64.zip",
+            "hash": "@SHA256_WINDOWS_X64@"
+        }
+    },
+    "bin": [
+        "xepay.exe",
+        "xepayd.exe",
+        "xepay-miner.exe",
+        "xepay-genesis.exe"
+    ],
+    "checkver": {
+        "github": "https://github.com/xepay-project/xepay"
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/xepay-project/xepay/releases/download/v$version/xepay-windows-x64.zip",
+                "hash": {
+                    "url": "$url.sha256"
+                }
+            }
+        }
+    }
+}

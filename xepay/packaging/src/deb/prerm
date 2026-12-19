@@ -1,0 +1,12 @@
+#!/bin/sh
+# Copyright (c) 2026 Aldianokto
+# Distributed under the Apache License, see the accompanying
+# file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
+set -e
+
+# Stop the node cleanly before the binaries are removed or replaced.
+# /var/lib/xepay (blocks and wallet.dat) is never removed by this package.
+if [ -d /run/systemd/system ] && { [ "$1" = "remove" ] || [ "$1" = "upgrade" ]; }; then
+    systemctl stop xepayd >/dev/null 2>&1 || true
+fi
+exit 0

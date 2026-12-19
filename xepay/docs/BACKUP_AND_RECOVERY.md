@@ -1,0 +1,113 @@
+# Backup and Recovery
+
+This page explains what to back up, how to restore it, and what to do when something goes wrong. Commands use the `xepay` command line tool; the node (`xepayd`) must be running for the RPC commands.
+
+## What matters
+
+| Item | Needs a backup? | Why |
+|---|---|---|
+| `wallet.dat` | **Yes, always** | It holds your keys. Without it your coins are lost for ever. |
+| Your passphrase | **Yes**, in a safe place (not next to the wallet) | Without it an encrypted `wallet.dat` cannot be opened. |
+| `xepay.conf` | Optional | Easy to recreate; may hold `rpcpassword`, so keep it private. |
+| `blocks/`, `chainstate/`, `undo/` | No | The network has the blocks. Delete them and let the node download them again (or run `-reindex`). |
+| `peers.json`, `mempool.json`, `anchors.dat`, `banlist.json`, `chainstate/reorg.journal` | No | Peer lists, pending transactions and a journal that the node recreates. Do not copy a `reorg.journal` to another machine. |
+| `debug.log`, `.cookie`, `xepayd.pid` | No | Temporary files. |
+
+## Where the data directory is
+
+| System | Mainnet | Testnet | Regtest |
+|---|---|---|---|
+| Linux and other Unix | `~/.xepay` | `~/.xepay-testnet` | `~/.xepay-regtest` |
+| macOS | `~/Library/Application Support/Xepay` | `.../Xepay-testnet` | `.../Xepay-regtest` |
+| Windows | `%APPDATA%\Xepay` | `%APPDATA%\Xepay-testnet` | `%APPDATA%\Xepay-regtest` |
+| Docker | the volume mounted at `/data` | | |
+
+`xepay getinfo` prints the real path in the `datadir` field. `-datadir=<dir>` and the `XEPC_DATADIR` variable change it.
+
+> **Upgrading from a build before 0.2.0:** the genesis blocks changed, so this is a new network. Keep `wallet.dat`
+> (your keys and addresses stay valid), remove the old block data and sync again. See `docs/release-history/release-v0.2.0.md`.
+
+## 1. Encrypt the wallet first
+
+```
+xepay encryptwallet "<a long passphrase>"
+```
+
+Use a long passphrase that you do not use anywhere else. Encryption protects a COPY of the file (a backup, a stolen disk). It does not protect a server that someone else controls while the wallet is unlocked.
+
+Unlock only when you need it, and lock it again:
+
+```
+xepay walletpassphrase "<passphrase>" 60     # unlocked for 60 seconds
+xepay walletlock                              # lock it now
+```
+
+## 2. Make a backup
+
+While the node runs:
+
+```
+xepay backupwallet "/safe/place/wallet-backup.dat"
+```
+
+The destination must be a new file name. The command refuses to overwrite an existing file (use a name with the date, for example `wallet-2026-12-11.dat`). This protects you from emptying the wallet by naming the wallet itself as the destination.
+
+Or stop the node (`xepay stop`) and copy `wallet.dat` from the data directory.
+
+Rules for a good backup:
+
+- Keep **at least two copies** in different places (for example an offline USB drive and an encrypted cloud folder).
+- Back up again **after you create new addresses**. A backup only knows the addresses that existed when it was made.
+- Do not keep the passphrase in the same place as the backup.
+- Test the restore once, on a testnet or on another machine, before you need it.
+- Treat an unencrypted backup like cash: anyone who finds it can spend your coins.
+
+## 3. Restore a wallet
+
+1. Stop the node: `xepay stop` (or `systemctl stop xepayd`, `docker compose stop`).
+2. Move the current `wallet.dat` away (do not delete it yet).
+3. Copy your backup to the data directory and name it `wallet.dat`. On Unix make it private: `chmod 600 wallet.dat`.
+4. Start the node. If the wallet is encrypted, run `xepay walletpassphrase "<passphrase>" 60` when you need to spend.
+5. Check `xepay getlistwallet` and `xepay getbalance`. The balance appears once the node has synced.
+
+The same steps move a wallet to a new computer. Install the node there, copy `wallet.dat`, start the node and wait for it to sync.
+
+## 4. Restore only the keys
+
+If you only have a private key (for example from `dumpprivkey`):
+
+```
+xepay importprivkey "<secret>"
+```
+
+Do this on a machine you trust. The key is printed and passed as a command argument, so it can stay in your shell history; clear the history afterwards.
+
+## 5. The node does not start or the chain looks wrong
+
+| Problem | What to do |
+|---|---|
+| The node stopped badly (power loss, crash, even in the middle of a chain reorganization) | Just start it again. It checks its state at start, finishes or undoes an interrupted reorganization from its journal and recovers. |
+| "state tip/root mismatch" or another state root error | Start once with `xepayd -reindex`. It rebuilds the state from the stored blocks. |
+| The blocks are damaged | Stop the node, move `blocks/`, `chainstate/` and `undo/` away (keep `wallet.dat`), start the node and let it sync again. |
+| "consensus failure: the genesis block on disk ... does not match the expected genesis hash" | The data directory belongs to another network or an old version (version 0.2.0 has new genesis blocks, so the block data of an earlier build cannot be used; `-reindex` does not help). Use the right network flag, or move `blocks/`, `chainstate/`, `undo/`, `peers.json` and `mempool.json` away and keep `wallet.dat`. The `rm -rf` command printed in the message removes the WHOLE data directory including `wallet.dat`: back the wallet up first. |
+| `wallet.dat` is lost and there is no backup | The coins cannot be recovered. This is why the backup comes first. |
+| The wallet will not unlock | Check the passphrase (keyboard layout, spaces). It cannot be reset: the passphrase is the only key. |
+
+## 6. If a passphrase or a wallet file may have leaked
+
+Builds before 0.1.1 wrote the passphrase of an encrypted wallet into `wallet.dat` in plaintext (see `SECURITY_AUDIT.md`). If you encrypted a wallet with such a build, or you are not sure:
+
+1. Update to 0.1.1 or later.
+2. Create a **new** wallet: use a new data directory, or move the old `wallet.dat` away and start the node, then create new addresses.
+3. Encrypt the new wallet with a **new** passphrase.
+4. Send all coins from the old addresses to the new ones. Each transaction pays the normal fee.
+5. Treat the old `wallet.dat` and every backup of it as exposed. Do not reuse its passphrase anywhere.
+
+Changing only the passphrase of the old wallet is not enough, because the private keys are in the same file.
+
+The same steps apply if a computer that held an unlocked wallet was compromised, or a backup was lost or stolen.
+
+## 7. Docker and systemd
+
+- **Docker:** `docker compose exec xepayd xepay backupwallet /data/wallet-backup.dat`, then copy it out with `docker compose cp xepayd:/data/wallet-backup.dat .`. Do not run `docker compose down -v` before you have a backup; `-v` removes the data volume.
+- **systemd:** the data directory is `/var/lib/xepay`. Run the CLI as the node user: `sudo -u xepay xepay -datadir=/var/lib/xepay backupwallet /var/lib/xepay/wallet-backup.dat`, then copy the file away and remove it from the server.

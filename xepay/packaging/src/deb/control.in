@@ -1,0 +1,15 @@
+Package: xepay
+Version: @VERSION@
+Section: net
+Priority: optional
+Architecture: @ARCH@
+Depends: adduser, systemd
+Maintainer: Aldianokto <aldianokto@proton.me>
+Homepage: https://github.com/xepay-project/xepay
+Description: XEPAY CHAIN node, command line tool and miner
+ XEPAY CHAIN (XEPC) is a Proof-of-Work blockchain with account-based
+ state and Ed25519 signatures. This package installs the node (xepayd),
+ the command line tool (xepay), the miner and the genesis tool, and a
+ systemd service that is not enabled by default.
+ .
+ Enable it with: systemctl enable --now xepayd
