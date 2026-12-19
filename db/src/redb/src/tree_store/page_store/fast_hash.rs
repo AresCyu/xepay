@@ -1,3 +1,4 @@
+// XEPAY: redb as used by the xepay node (storage engine for its block index and state database; see db/README.md).
 // The lookup tables that redb uses on hot paths, all keyed by an integer. `alloc` has no hash map,
 // so builds without std substitute the ordered collections. That costs O(log n) lookups, but the
 // iteration order of these tables is never observable, so nothing else changes.

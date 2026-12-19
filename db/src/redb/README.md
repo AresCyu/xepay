@@ -1,3 +1,7 @@
+> **xepay:** this folder is the copy of `redb` that the **xepay** node uses as a storage engine for its
+> block index and its state database. See `XEPAY.md`, `db/README.md` and `docs/STORAGE_ENGINES.md`.
+> The README below, the code and the copyright are upstream.
+
 # redb
 
 ![CI](https://github.com/cberner/redb/actions/workflows/ci.yml/badge.svg)

@@ -1,3 +1,4 @@
+// XEPAY: redb as used by the xepay node (storage engine for its block index and state database; see db/README.md).
 use crate::tree_store::page_store::bitmap::{BtreeBitmap, read_u32};
 use crate::tree_store::page_store::page_manager::MAX_MAX_PAGE_ORDER;
 use alloc::vec;

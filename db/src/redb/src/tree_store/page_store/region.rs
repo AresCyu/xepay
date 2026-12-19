@@ -1,3 +1,4 @@
+// XEPAY: redb as used by the xepay node (storage engine for its block index and state database; see db/README.md).
 use crate::tree_store::page_store::base::MAX_REGIONS;
 use crate::tree_store::page_store::bitmap::{BtreeBitmap, read_u32};
 use crate::tree_store::page_store::buddy_allocator::BuddyAllocator;

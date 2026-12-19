@@ -1,3 +1,4 @@
+// XEPAY: redb as used by the xepay node (storage engine for its block index and state database; see db/README.md).
 use crate::tree_store::page_store::{
     MAX_PAIR_LENGTH, MAX_VALUE_LENGTH, Page, PageImpl, PageMut, xxh3_checksum,
 };

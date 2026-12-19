@@ -1,3 +1,4 @@
+// XEPAY: redb as used by the xepay node (storage engine for its block index and state database; see db/README.md).
 use crate::sealed::Sealed;
 use crate::tree_store::encode_bounds;
 use crate::types::Key;

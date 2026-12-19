@@ -1,3 +1,4 @@
+// XEPAY: redb as used by the xepay node (storage engine for its block index and state database; see db/README.md).
 // Packs the entries of a tree into fewer pages, for the maximum compaction mode.
 //
 // The tree is walked bottom-up. At each branch whose children are leaves, the pairs of those

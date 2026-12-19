@@ -1,3 +1,4 @@
+// XEPAY: redb as used by the xepay node (storage engine for its block index and state database; see db/README.md).
 use crate::db::StorageBackend;
 use crate::error::LockResultExt;
 use crate::sync::{Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard};

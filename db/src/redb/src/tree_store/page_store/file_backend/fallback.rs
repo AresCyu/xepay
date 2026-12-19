@@ -1,3 +1,4 @@
+// XEPAY: redb as used by the xepay node (storage engine for its block index and state database; see db/README.md).
 use crate::BackendError;
 use crate::db::FULL_RANGE;
 use crate::{Result, StorageBackend};

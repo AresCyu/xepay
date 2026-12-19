@@ -1,3 +1,4 @@
+// XEPAY: redb as used by the xepay node (storage engine for its block index and state database; see db/README.md).
 // The synchronization primitives redb locks with. std's are used whenever it is available; builds
 // without it get the spinning implementations below.
 

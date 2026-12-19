@@ -1,3 +1,4 @@
+// XEPAY: redb as used by the xepay node (storage engine for its block index and state database; see db/README.md).
 use crate::tree_store::page_store::xxh3_checksum;
 use alloc::vec;
 use alloc::vec::Vec;

@@ -1,3 +1,4 @@
+// XEPAY: fjall as used by the xepay node (storage engine for its block index and state database; see db/README.md).
 use crate::{Database, KeyspaceCreateOptions, UserKey, UserValue};
 
 #[test_log::test]

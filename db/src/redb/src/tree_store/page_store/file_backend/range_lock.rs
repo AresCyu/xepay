@@ -1,3 +1,4 @@
+// XEPAY: redb as used by the xepay node (storage engine for its block index and state database; see db/README.md).
 use std::fs::File;
 use std::io;
 #[cfg(any(target_os = "linux", target_vendor = "apple", windows))]

@@ -1,3 +1,7 @@
+> **xepay:** this folder is the copy of `fjall` that the **xepay** node uses as a storage engine for its
+> block index and its state database. See `XEPAY.md`, `db/README.md` and `docs/STORAGE_ENGINES.md`.
+> The README below, the code and the copyright are upstream.
+
 <p align="center">
   <img src="/kawaii.png" height="200">
 </p>

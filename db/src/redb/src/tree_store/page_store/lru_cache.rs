@@ -1,3 +1,4 @@
+// XEPAY: redb as used by the xepay node (storage engine for its block index and state database; see db/README.md).
 use crate::tree_store::page_store::fast_hash::{FastHashMapU64, Shrink};
 use alloc::collections::VecDeque;
 use core::sync::atomic::{AtomicBool, Ordering};
