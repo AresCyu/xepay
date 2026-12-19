@@ -1,4 +1,4 @@
-// XEPAY: redb as used by the xepay node (storage engine for its block index and state database; see db/README.md).
+// XEPAY: redb, as used by xepay (see db/README.md).
 #[cfg(any(windows, unix, target_os = "wasi"))]
 mod optimized;
 #[cfg(any(windows, unix, target_os = "wasi"))]

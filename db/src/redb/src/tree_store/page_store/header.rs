@@ -1,4 +1,4 @@
-// XEPAY: redb as used by the xepay node (storage engine for its block index and state database; see db/README.md).
+// XEPAY: redb, as used by xepay (see db/README.md).
 use crate::transaction_tracker::TransactionId;
 use crate::tree_store::btree_base::{BtreeHeader, Checksum};
 use crate::tree_store::page_store::base::{MAX_PAGE_INDEX, MAX_REGIONS};

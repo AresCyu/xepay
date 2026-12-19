@@ -1,4 +1,4 @@
-// XEPAY: redb as used by the xepay node (storage engine for its block index and state database; see db/README.md).
+// XEPAY: redb, as used by xepay (see db/README.md).
 use crate::BackendError;
 #[cfg(target_os = "linux")]
 use crate::db::MODE_RANGE;

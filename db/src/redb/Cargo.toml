@@ -1,7 +1,7 @@
 [package]
 # XEPAY: the description names xepay; the license and authors below are upstream.
 name = "redb"
-description = "Rust Embedded DataBase (copy used by xepay as a storage engine)"
+description = "Rust Embedded DataBase (copy used by xepay)"
 readme = "README.md"
 version = "5.0.1"
 # Development and CI files. maturin builds the redb-python sdist from this same file list, so

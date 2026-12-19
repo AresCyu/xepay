@@ -1,4 +1,4 @@
-// XEPAY: redb as used by the xepay node (storage engine for its block index and state database; see db/README.md).
+// XEPAY: redb, as used by xepay (see db/README.md).
 //! The active transaction range of the multi-process locking protocol (`docs/design.md`): a
 //! handle reading transaction `t` holds the byte `TXN_BASE + t` shared for as long as it reads
 //! it, and a writer about to reclaim pages asks which of those bytes other processes hold.

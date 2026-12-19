@@ -1,4 +1,4 @@
-// XEPAY: redb as used by the xepay node (storage engine for its block index and state database; see db/README.md).
+// XEPAY: redb, as used by xepay (see db/README.md).
 //! Types that open the tables written before redb 5.0, when the built-in types had no niche
 
 use crate::{Key, TypeName, Value};

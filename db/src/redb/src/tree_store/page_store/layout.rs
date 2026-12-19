@@ -1,4 +1,4 @@
-// XEPAY: redb as used by the xepay node (storage engine for its block index and state database; see db/README.md).
+// XEPAY: redb, as used by xepay (see db/README.md).
 use core::ops::Range;
 
 fn round_up_to_multiple_of(value: u64, multiple: u64) -> u64 {
