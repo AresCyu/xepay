@@ -25,6 +25,8 @@ The folders are listed in `exclude` of the workspace in `Cargo.toml`: they are d
 members, so `cargo fmt --all`, `cargo clippy` and `cargo test` do not run on them. Their files are
 the upstream ones except that tests, test vectors and unused docs were left out, and that the
 `path` of `curve25519-dalek-derive` in `curve25519-dalek/Cargo.toml` names the folder
-`../curve25519-derive` (marked with a `XEPAY:` comment). Take a newer
+`../curve25519-derive` (marked with a `XEPAY:` comment). In `ed25519-dalek/Cargo.toml` the `[dev-dependencies]` and `[[bench]]` are
+left out (they name a path dependency on `x25519-dalek` that is not copied, and cargo reads it even for a
+dependency). Take a newer
 version only with the care of a consensus change: a different `ed25519-dalek` can accept or refuse
 a signature that the old one did the other way.

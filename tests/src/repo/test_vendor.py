@@ -3,6 +3,7 @@
 # file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
 """Vendored sources (docs/VENDORING.md, scripts/src/vendor.sh)."""
 import os
+import re
 import subprocess
 import unittest
 from pathlib import Path
@@ -64,6 +65,12 @@ class VendorTests(unittest.TestCase):
         dalek = read("crypto/src/curve25519-dalek/Cargo.toml")
         self.assertIn('path = "../curve25519-derive"', dalek)
         self.assertTrue((ROOT / "crypto/src/curve25519-derive/Cargo.toml").is_file())
+        # No path dependency points at a folder that is not there (cargo reads the dev-dependencies
+        # of a path dependency too).
+        for crate in ("ed25519-dalek", "curve25519-dalek", "curve25519-derive"):
+            manifest = read("crypto/src/%s/Cargo.toml" % crate)
+            for rel in re.findall(r'path\s*=\s*"([^"]+)"', manifest):
+                self.assertTrue((ROOT / "crypto/src" / crate / rel / "Cargo.toml").is_file(), crate + " " + rel)
         # They are path dependencies of every crate that used them, at a version the lock had.
         self.assertIn('path = "crypto/src/ed25519-dalek"', read("Cargo.toml"))
         self.assertIn('path = "../crypto/src/ed25519-dalek"', read("core/Cargo.toml"))
