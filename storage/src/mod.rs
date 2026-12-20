@@ -573,7 +573,23 @@ fn open_state_db(db_path: &std::path::Path) -> std::io::Result<crate::storage::S
                     || e.starts_with(crate::storage::kv::ENGINE_MISMATCH) =>
             {
                 eprintln!("[node] state db unreadable ({}); recreating", e);
-                if let Err(rm) = std::fs::remove_dir_all(db_path) {
+                if e.starts_with(crate::storage::kv::ENGINE_MISMATCH) {
+                    // Another engine made it and it is not damaged: move it aside, as the message
+                    // of the store says, instead of deleting it.
+                    match crate::storage::kv::set_aside(db_path) {
+                        Ok(Some(moved)) => {
+                            eprintln!("[node] the old state db was moved to {}", moved.display())
+                        }
+                        Ok(None) => {}
+                        Err(why) => {
+                            return Err(Error::other(format!(
+                                "cannot move the state db {} aside: {}",
+                                db_path.display(),
+                                why
+                            )))
+                        }
+                    }
+                } else if let Err(rm) = std::fs::remove_dir_all(db_path) {
                     return Err(Error::other(format!(
                         "cannot remove the damaged state db {}: {}",
                         db_path.display(),

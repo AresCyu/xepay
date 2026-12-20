@@ -1,7 +1,7 @@
 # Storage engines
 
 The node keeps two small databases: the **block index** (`<datadir>/blocks/index`) and the **state
-database** (`<datadir>/chainstate/state`). Both go through one door, `storage/src/kv/mod.rs`, and
+database** (`<datadir>/chainstate/state_db`). Both go through one door, `storage/src/kv/mod.rs`, and
 under that door there is one of two engines, chosen when the node is built. Both are Rust crates:
 there is no C or C++ to compile, and no CMake.
 
@@ -85,7 +85,9 @@ fjall or redb, so on start:
   `index.rocksdb`, `index.rusty-leveldb`; a number is added if the name is taken), and a new index
   is made from the block files (`blk*.dat`), as `-repair` does: the tree is built from genesis and
   the tip is the chain with the most work.
-- The **state database** of another engine is wiped and rebuilt by replaying the active chain.
+- The **state database** of another engine is moved to `chainstate/state_db.<engine>` and a new one is
+  built by replaying the active chain. A state database that is damaged (not just made by another
+  engine) is deleted and rebuilt.
 - Block files, wallet, peers and configuration are not touched. Nothing is deleted: the moved
   index can be removed by hand once the node runs.
 

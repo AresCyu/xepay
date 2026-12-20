@@ -89,7 +89,7 @@ class KvLayerTests(unittest.TestCase):
     def test_the_state_database_is_wiped_only_for_damage_or_another_engine(self):
         text = read("storage/src/mod.rs")
         start = text.index("fn open_state_db")
-        body = text[start:start + 3000]
+        body = text[start:start + 4500]
         self.assertIn("is_corruption_error(&e)", body)
         self.assertIn("ENGINE_MISMATCH", body)
         self.assertIn("It was not touched", body)
