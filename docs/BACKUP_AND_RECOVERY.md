@@ -10,6 +10,7 @@ This page explains what to back up, how to restore it, and what to do when somet
 | Your passphrase | **Yes**, in a safe place (not next to the wallet) | Without it an encrypted `wallet.dat` cannot be opened. |
 | `xepay.conf` | Optional | Easy to recreate; may hold `rpcpassword`, so keep it private. |
 | `blocks/`, `chainstate/`, `undo/` | No | The network has the blocks. Delete them and let the node download them again (or run `-reindex`). |
+| `blocks/index.<engine>`, `chainstate/state_db.<engine>`, `*.engine`, `*.lock` | No | The old index or state that a build moved aside when it found data of another storage engine (for example `index.rusty-leveldb`), and the marker and lock files of the store (`docs/STORAGE_ENGINES.md`). The old folders may be deleted once the node runs. |
 | `peers.json`, `mempool.json`, `anchors.dat`, `banlist.json`, `chainstate/reorg.journal` | No | Peer lists, pending transactions and a journal that the node recreates. Do not copy a `reorg.journal` to another machine. |
 | `debug.log`, `.cookie`, `xepayd.pid` | No | Temporary files. |
 

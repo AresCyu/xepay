@@ -14,7 +14,23 @@ This guide will help you build, configure, and run an XEPAY CHAIN node from sour
 
     git clone https://github.com/xepay-project/xepay.git
     cd xepay
-    cargo build --release
+    make build            # or: cargo build --release --bins
+
+This builds the four programs (`xepayd`, `xepay`, `xepay-miner`, `xepay-genesis`) and copies them next to the
+`Makefile`. The storage engine is chosen when you build: `fjall` (default) or `redb`:
+
+    ENGINE=redb make build
+    cargo build --release --no-default-features --features redb
+
+The engines and the Ed25519 crates are in the repository (`db/`, `crypto/src/`), so only the other
+dependencies come from crates.io. To build with no network at all, copy them once with `make vendor` and then
+build with `cargo build --release --offline` (`docs/VENDORING.md`).
+
+The first time after a change of dependencies, Cargo has to add them to `Cargo.lock`, so do not pass `--locked`
+until `Cargo.lock` has been committed with them.
+
+An existing data directory from an earlier build keeps working: its block index and state are rebuilt from the
+block files when the engine is another one (`docs/STORAGE_ENGINES.md`). Back it up first.
 
 ## 3. Network Selection
 
@@ -42,6 +58,11 @@ new folder exists, so no data is hidden or moved. To choose any other place, use
 ## 4. Running a Node
 
     ./xepayd -regtest
+
+The node prints the network, the RPC and P2P addresses and the bootstrap list, then its log lines. With no
+`bootstrap` and no reachable DNS seed it has no peers: set `addnode=` or `bootstrap=` in `xepay.conf`. Set
+`miningaddress=` in `xepay.conf` to the address that should receive the mining reward (the default is a
+placeholder). `./xepay stop` stops it.
 
 ## 5. Interacting with the Node
 

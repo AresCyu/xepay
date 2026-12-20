@@ -315,7 +315,7 @@ class ManPageContent(unittest.TestCase):
 
     def test_environment_variables_exist_in_the_code(self):
         sources = "".join(read(p) for p in (
-            "node/src/datadir.rs", "storage/src/mod.rs", "consensus/src/spec.rs", "cmd/src/xepay-miner.rs"))
+            "node/src/datadir.rs", "storage/src/mod.rs", "storage/src/kv/mod.rs", "consensus/src/spec.rs", "cmd/src/xepay-miner.rs"))
         for rel in MAN_PAGES:
             for var in re.findall(r"\\fB(X[A-Z_]+)\\fR|^\.B (X[A-Z_]+)$", man_text(rel), re.M):
                 name = var[0] or var[1]

@@ -21,6 +21,7 @@ p2p/          peer-to-peer network (network.rs ties it together)
   relay/      headers-first sync, header tree, inventory
 rpc/          JSON-RPC server (rpc.rs), its login (auth.rs) and the commands, one file per topic (handlers/: network, node, mining, chain, transactions, mempool, snapshot, wallet, checkpoints)
 storage/      (mod.rs: save and load the chain)
+  kv/         the key-value store under the block index and the state (mod.rs), with the engines fjall_engine.rs and redb_engine.rs (docs/STORAGE_ENGINES.md)
   blocks/     block store, block index, undo data, reorganization journal
   accounts/   account, state database, state trie
 wallet/       wallet.rs (Wallet), entry.rs (one key), accounts.rs (new address), file.rs (wallet.dat), encrypt.rs
@@ -29,7 +30,9 @@ lib.rs        module list; re-exports the flat paths (xepay::block, xepay::rpc_a
               each folder's mod.rs re-exports its subfolders' modules, so xepay::p2p::sync and
               xepay::storage::state still work
 tests/        integration/ (Rust tests, one binary) and repo/ (Python checks of the repository)
-crypto/       the crate xepay-crypto: SHA3, Xephash, AES-GCM, PBKDF2, ed25519/, base58, bech32, transport (X25519 + HKDF session keys)
+crypto/       the crate xepay-crypto: SHA3, Xephash, AES-GCM, PBKDF2, ed25519/ (keys, addresses, signing; xepay code on top of ed25519-dalek), base58, bech32, transport (X25519 + HKDF session keys); src/ed25519-dalek, src/curve25519-dalek, src/curve25519-derive are copies of the upstream crates (crypto/README.md)
+db/           the storage engines fjall and redb, copied from upstream (db/README.md)
+vendor/       created by `make vendor`: the other crates.io dependencies, for builds without a network (docs/VENDORING.md)
 core/         the crate xepay-core
 docs/ man/ scripts/ packaging/ docker/ clients/ contrib/ test-vectors/ fuzz/ benches/ assets/
 ```
@@ -56,6 +59,7 @@ arguments. `keys/` is the thin node side that fills in the prefixes of the netwo
    - `state.rs`: the account state in the key-value store (fjall or redb) with an in-memory block batch, one atomic synced commit per block, undo data for reorgs (last 1,000 blocks) and the state root. The public key registry code is present but disabled.
    - `trie.rs`: the Merkle Patricia Trie with cached subtree hashes.
    - `snapshot.rs`: verifiable state snapshots, loaded with `-loadsnapshot` (`docs/SNAPSHOTS.md`).
+   - `kv/`: the key-value store with the two engines (`fjall`, `redb`), its lock files and engine markers.
    - `block_store.rs`, `block_index.rs`: block files (Bincode, 128 MiB each) and the block index.
    - `reorg_journal.rs`: the journal of a reorganization (`chainstate/reorg.journal`), written before the chain is changed and used at the next start to finish or undo an interrupted reorganization.
    - `storage.rs`: loading the chain, crash recovery (`recover_state`), reindex, checkpoint verification.

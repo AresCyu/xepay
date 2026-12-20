@@ -112,6 +112,9 @@ Rebuild the state database at start. The option \fB\-reindex\fR sets it.
 .TP
 .B XEPAY_NETWORK
 Network name (main, test or regtest).
+.TP
+.B XEPAY_ALLOW_ENGINE_SWITCH
+Set to 1 to open a database that another storage engine made, instead of moving it aside and rebuilding it. Back the data directory up first.
 .SH FILES
 All files are in the data directory (\fI~/.xepay/\fR on Linux, see
 .BR xepay (1)
@@ -142,7 +145,7 @@ Identity of the node in the network.
 PID file.
 .TP
 .IR blocks/ ", " chainstate/ ", " undo/
-Block files, state database and undo data.
+Block files, state database and undo data. The databases in them are made by the storage engine of the build (fjall or redb); next to each one are a \fI.engine\fR file that names the engine and a \fI.lock\fR file.
 .SH EXIT STATUS
 0 after a normal stop or after
 .BR \-help " and " \-version .

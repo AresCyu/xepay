@@ -314,10 +314,12 @@ async fn async_main(selected_network: Network, is_daemon_child: bool) {
     let _ = std::fs::remove_file(xepay::datadir::pid_path());
 
     // All data is already saved and flushed at this point. Exit right away
-    // instead of letting Rust tear down the runtime and the chain state: that
-    // teardown (dropping the LevelDB handles) ended in an infinite recursion
-    // and aborted the process with "stack overflow" after "shutdown complete".
-    // The OS releases the file handles and locks when the process exits.
+    // instead of letting Rust tear down the runtime and the chain state: with the
+    // earlier storage engine that teardown (dropping the database handles) ended in an
+    // infinite recursion and aborted the process with "stack overflow" after "shutdown
+    // complete". The present engines (fjall, redb) have not been tested to drop cleanly
+    // at this point, and everything is already on disk, so the exit stays. The OS
+    // releases the file handles and the lock files when the process exits.
     std::process::exit(0);
 }
 
