@@ -394,7 +394,8 @@ pub fn validate_schedule() -> Result<(), String> {
     validate_schedule_in(MAIN_RULE_SCHEDULE)?;
     validate_schedule_in(TEST_RULE_SCHEDULE)?;
     validate_schedule_in(REGTEST_RULE_SCHEDULE)?;
-    crate::consensus::asert::validate_params()
+    crate::consensus::asert::validate_params()?;
+    crate::consensus::sigscheme::validate_params()
 }
 
 /// Text form of the base rules and of `schedule` (informational fingerprint

@@ -17,7 +17,7 @@
 It uses an account-based ledger, a Merkle Patricia Trie state root, fjall or redb storage and a
 headers-first peer-to-peer protocol. It focuses on one job: fast, verifiable value transfer.
 
-* **Light, quantum-aware signatures:** every transaction is signed with Ed25519 (32-byte key, 64-byte signature). Auto key-rotation makes each public key single-use: a transaction announces the hash of the NEXT key, so a key is only exposed while it is being spent. A Falcon-512 upgrade path is prepared in the stand-alone `core` crate (`docs/FALCON_HARDFORK.md`); the node itself does not use it yet.
+* **Light, quantum-aware signatures:** every transaction is signed with Ed25519 (32-byte key, 64-byte signature). Auto key-rotation makes each public key single-use: a transaction announces the hash of the NEXT key, so a key is only exposed while it is being spent. A Falcon-512 upgrade path is prepared in the stand-alone `core` crate (`docs/FALCON_HARDFORK.md`); the node itself does not use it yet, and only `consensus/src/sigscheme.rs` (a switch that is off) prepares it.
 * **Memory-hard proof of work:** Xephash (SHA3-256 based) keeps verification light (a few milliseconds) while mining depends on memory bandwidth. See `docs/XEPHASH.md`.
 * **Verifiable by construction:** every block commits to its parent, to its transactions and to the full state (state root); nodes verify everything from genesis.
 * **Safe by design:** atomic state commits, crash recovery, overflow-checked arithmetic, a per-block money-conservation check and hard-coded checkpoints.

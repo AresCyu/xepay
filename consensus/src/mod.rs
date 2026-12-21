@@ -8,6 +8,7 @@ pub mod asert;
 pub mod genesis;
 pub mod pow;
 pub mod rules;
+pub mod sigscheme;
 pub mod spec;
 
 use crate::blockchain;

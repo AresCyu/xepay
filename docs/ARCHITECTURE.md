@@ -70,7 +70,7 @@ arguments. `keys/` is the thin node side that fills in the prefixes of the netwo
 5. **RPC and CLI (`rpc/src/rpc.rs`, `rpc/src/handlers/`, `rpc/src/auth.rs`, `cmd/src/xepay.rs`)**
    JSON over HTTP (`POST /` with `{"method", "params"}`) with cookie or Basic authentication on the loopback interface only, and the `xepay` command line client.
 
-6. **Core crate (`core/`)**: `xepay-core`, a stand-alone Ed25519 account and consensus core prepared for a Falcon-512 upgrade. The node does not depend on it yet (see `core/README.md`).
+6. **Core crate (`core/`)**: `xepay-core`, a stand-alone Ed25519 account and consensus core prepared for a Falcon-512 upgrade. The node does not depend on it yet (see `core/README.md`); the node's own preparation for Falcon-512 is `consensus/src/sigscheme.rs` (not active, `docs/FALCON_HARDFORK.md`).
 
 7. **Binaries**: `xepayd` (node), `xepay` (client), `xepay-miner`, `xepay-genesis`, `xephash` (crate `xepay-crypto`).
 

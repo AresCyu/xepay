@@ -109,3 +109,58 @@ prefixes) against about 300 bytes for an Ed25519 transaction of the node. Review
 * Old Ed25519 keys cannot spend after the account rotated to a Falcon key
   (the existing `old_key_cannot_be_used_after_rotation` test, extended).
 * A Falcon signature with a flipped bit, and one with a wrong length, are rejected.
+
+## Node side (`consensus/src/sigscheme.rs`)
+
+The sections above are about the stand-alone `xepay-core` crate. The node has its own preparation, in
+one small module, so that the migration is a short and reviewable change. **It is preparation only:
+Falcon-512 is not active, no validation code calls the module yet, and the node accepts exactly what it
+accepted before.**
+
+What is there:
+
+* `SigAlgo` (`Ed25519`, `Falcon512`): the id that goes into the signing hash, the exact public key and
+  signature sizes (32 / 64 and 897 / 666), and `from_public_key_len`.
+* `FALCON_ACTIVATION_MAIN`, `_TEST`, `_REGTEST`: all `None`.
+* `FALCON_VERIFIER_BUILT_IN = false` and `validate_params()` (called by `rules::validate_schedule`): an
+  activation height is **refused** while no verifier is compiled in, and must lie above the Xephash
+  activation. So a release cannot announce a height that its own code cannot honour.
+* `check_witness(public_key_len, signature_len, height, network)`: the check a validation hook will
+  call: the key length picks the scheme, the signature must have that scheme's exact size, and the
+  scheme must be active at `height`.
+
+### Why no new transaction field is needed
+
+The signing hash already contains the algorithm id, and every transaction carries its public key, whose
+length belongs to one scheme only. The address and the `auth_hash` do not depend on the scheme. So an
+account changes scheme through an ordinary transaction: it signs with its Ed25519 key and announces
+`next_auth_hash = hash(FalconPubKey)`; the next transaction carries the Falcon key and signature. Same
+address, same balance, same nonce, and no change to the transaction encoding.
+
+### What the migration changes in the node (checklist, in this order)
+
+1. **Dependency.** Add one reviewed Falcon-512 implementation (`Cargo.toml`, `deny.toml`, vendored under
+   `crypto/src/` like the dalek crates, `docs/VENDORING.md`). It must verify the 666-byte padded format
+   and derive keys deterministically from a 32-byte seed.
+2. **Verifier.** Add `falcon` next to `crypto/src/ed25519/verify.rs` (never panics on bad input) and set
+   `FALCON_VERIFIER_BUILT_IN = true`.
+3. **Signing hash.** `chain/src/types/transaction.rs` (`signing_hash`) passes `ALGO_ED25519` today; it
+   must pass the id of the scheme of the key. For Ed25519 the bytes are identical, so no existing
+   signature or txid changes. Add a known-answer vector for a Falcon transaction to `test-vectors/`.
+4. **Validation hook.** `rule_signature_with` (`chain/src/validation.rs`): call `check_witness` with the
+   height of the block, then verify with the scheme it returns. The mempool path needs the height of the
+   next block.
+5. **Sizes.** The genesis fingerprint keeps the Ed25519 sizes on purpose (they are genesis parameters and
+   must not change). Check: the transaction size counted in `blockchain.rs` (mempool bytes), the P2P
+   message limits, `MAX_TX_PER_BLOCK` against the block size (a Falcon transaction is about 1.7 KB, an
+   Ed25519 one about 0.3 KB), `min_fee` per byte, and the wallet file filter in `wallet/src/file.rs`
+   (it accepts 64 hex characters only).
+6. **Wallet.** Keep the index where the scheme switches (`algo_switch_index`, like in `core/`), and make
+   key recovery try both schemes so that a wallet restored without that value still finds its keys.
+7. **Activation.** Set `FALCON_ACTIVATION_TEST` first, run a test network through the migration, then
+   announce the mainnet height in `docs/SOFT_FORK_ANNOUNCEMENT.md` and update `docs/CONSENSUS.md` and
+   `docs/GENESIS_AND_RULES.md`. This is a rule change: it needs the approval that `AGENTS.md` asks for,
+   and the release must be out well before the height.
+
+Until step 7 nothing of this reaches consensus. The Python test `tests/src/repo/test_falcon_ready.py`
+keeps the module and this guide in step, and checks that every activation height is `None`.

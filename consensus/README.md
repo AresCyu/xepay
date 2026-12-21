@@ -10,6 +10,7 @@ Guarded by `tests/src/integration/genesis_immutability_test.rs` and `tests/src/r
 
 | File | What it holds |
 |---|---|
+| `sigscheme.rs` | Signature schemes and the switch for a future Falcon-512 migration: preparation only, NOT active (`docs/FALCON_HARDFORK.md`). |
 | `asert.rs` | ASERT per-block difficulty rule: implemented, tests prepared, NOT active (`docs/ASERT_DIFFICULTY.md`). |
 | `genesis.rs` | Genesis consensus parameters for XEPAY. |
 | `mod.rs` | Consensus module for XEPAY. |
