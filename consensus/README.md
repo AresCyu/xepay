@@ -10,6 +10,7 @@ Guarded by `tests/src/integration/genesis_immutability_test.rs` and `tests/src/r
 
 | File | What it holds |
 |---|---|
+| `asert.rs` | ASERT per-block difficulty rule: implemented, tests prepared, NOT active (`docs/ASERT_DIFFICULTY.md`). |
 | `genesis.rs` | Genesis consensus parameters for XEPAY. |
 | `mod.rs` | Consensus module for XEPAY. |
 | `pow.rs` | Proof-of-work consensus parameters for XEPAY. |

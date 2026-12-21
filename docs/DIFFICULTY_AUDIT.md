@@ -102,6 +102,11 @@ extreme timestamps (`u128::MAX`, zero, going backwards), `scale_target` and `tar
 recomputation after a restart or reorg, and that the genesis block and every historical hash are
 untouched (nothing in `consensus/src/genesis.rs` or `consensus/src/spec.rs` changed).
 
+## 5b. A rule that answers the slow recovery (not active)
+
+`docs/ASERT_DIFFICULTY.md` describes a per-block rule that is implemented and inactive; the model puts the recovery
+from an 80 % loss at about 4 hours instead of about 50.
+
 ## 6. Compatibility
 
 * D-1 changes only the block a miner builds. The validation rules are unchanged, so old and new

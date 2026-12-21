@@ -1070,6 +1070,26 @@ pub fn rule_header_nbits_path(prev: &Block, h: &Block) -> Result<(), ValidationE
         }
         return Ok(());
     }
+    // ASERT (not active unless a release sets it): the first ASERT block is
+    // checked exactly; later headers against the bound of `asert::header_nbits_ok_in`
+    // (the exact rule needs the anchor and runs when the block is checked).
+    if let Some(ok) = crate::consensus::asert::header_nbits_ok(
+        prev.index,
+        prev.nbits,
+        h.nbits,
+        rules::target_spacing_at(prev.index),
+    ) {
+        if !ok {
+            return Err(ValidationError::new(
+                "E063",
+                format!(
+                    "nbits of header {} does not follow the ASERT schedule",
+                    h.index
+                ),
+            ));
+        }
+        return Ok(());
+    }
     let retarget_boundary = rules::retarget_after(prev.index);
     let ok = if !retarget_boundary {
         h.nbits == prev.nbits
@@ -1728,9 +1748,12 @@ pub fn validate_chain(chain: &mut Blockchain) -> Result<(), ValidationError> {
     let expected_next = {
         let blocks = &chain.chain;
         match blocks.last() {
-            Some(tip) => Blockchain::nbits_after_view(tip.index, tip.nbits, &|h| {
-                blocks.get(h as usize).map(|b| b.timestamp)
-            }),
+            Some(tip) => Blockchain::nbits_after_view_anchored(
+                tip.index,
+                tip.nbits,
+                &|h| blocks.get(h as usize).map(|b| b.timestamp),
+                &|h| blocks.get(h as usize).map(|b| b.nbits),
+            ),
             None => chain.nbits,
         }
     };

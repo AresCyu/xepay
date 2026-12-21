@@ -4,6 +4,7 @@
 
 //! Consensus module for XEPAY.
 
+pub mod asert;
 pub mod genesis;
 pub mod pow;
 pub mod rules;

@@ -393,7 +393,8 @@ pub fn validate_schedule_in(schedule: &[RuleEra]) -> Result<(), String> {
 pub fn validate_schedule() -> Result<(), String> {
     validate_schedule_in(MAIN_RULE_SCHEDULE)?;
     validate_schedule_in(TEST_RULE_SCHEDULE)?;
-    validate_schedule_in(REGTEST_RULE_SCHEDULE)
+    validate_schedule_in(REGTEST_RULE_SCHEDULE)?;
+    crate::consensus::asert::validate_params()
 }
 
 /// Text form of the base rules and of `schedule` (informational fingerprint
@@ -584,6 +585,7 @@ pub fn retarget_interval_at(height: u64) -> u64 {
 pub fn nbits_may_change_after(height: u64) -> bool {
     use crate::consensus::spec::{self, Network};
     retarget_after(height)
+        || crate::consensus::asert::active_after(height)
         || (spec::current_network() != Network::Regtest
             && height.saturating_add(1) == xephash_activation_height())
 }

@@ -68,6 +68,11 @@ block times later than the median of its 11 predecessors gets a target eased by 
 | Changes needed in the code | rule schedule only | many paths | few paths |
 | Old and new nodes | split at activation | split at activation | split at activation |
 
+## Update: option D (ASERT) is coded but not active
+
+A per-block schedule rule (option D) is implemented in `consensus/src/asert.rs` with tests and a reference model,
+and left inactive (no activation height). See `docs/ASERT_DIFFICULTY.md`. The rest of this document is unchanged.
+
 ## 4. What every option needs before it can be activated
 
 1. A decision to change the consensus rules (a hard fork, since old nodes would refuse blocks with

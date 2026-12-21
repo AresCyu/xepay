@@ -1813,10 +1813,11 @@ impl Blockchain {
             return None;
         }
         let parent = &blocks[height - 1];
-        Some(Blockchain::nbits_after_view(
+        Some(Blockchain::nbits_after_view_anchored(
             parent.index,
             parent.nbits,
             &|h| blocks.get(h as usize).map(|b| b.timestamp),
+            &|h| blocks.get(h as usize).map(|b| b.nbits),
         ))
     }
 
@@ -1829,6 +1830,20 @@ impl Blockchain {
     /// The window is measured with the median-time-past at both ends, so single
     /// timestamps cannot skew it, and `compute_retarget` applies the 0.25x-4x clamp.
     pub fn nbits_after_view(tip: u64, tip_nbits: u32, ts_at: &dyn Fn(u64) -> Option<u128>) -> u32 {
+        // No view of the `nbits` of older blocks: the window rule needs none.
+        Blockchain::nbits_after_view_anchored(tip, tip_nbits, ts_at, &|_| None)
+    }
+
+    /// `nbits_after_view` with a second view, `nbits_at(i)` = the `nbits` of
+    /// block `i` of the same branch. The window rule does not need it; ASERT
+    /// (`consensus/src/asert.rs`, not active unless a release sets it) reads the
+    /// `nbits` and the timestamp of its anchor block from the branch.
+    pub fn nbits_after_view_anchored(
+        tip: u64,
+        tip_nbits: u32,
+        ts_at: &dyn Fn(u64) -> Option<u128>,
+        nbits_at: &dyn Fn(u64) -> Option<u32>,
+    ) -> u32 {
         let net = spec::current_network();
         if net == spec::Network::Regtest {
             return net.genesis_nbits(); // regtest never retargets
@@ -1836,6 +1851,18 @@ impl Blockchain {
         if tip.saturating_add(1) == rules::xephash_activation_height() {
             // The first Xephash block restarts the difficulty.
             return rules::xephash_start_nbits();
+        }
+        // ASERT (not active unless a release sets an anchor, see
+        // `consensus/src/asert.rs`): every block follows the schedule of the
+        // anchor and of the tip's timestamp; the window rule below is not used.
+        if crate::consensus::asert::active_after(tip) {
+            return crate::consensus::asert::nbits_from_view(
+                tip,
+                ts_at,
+                nbits_at,
+                rules::target_spacing_at(tip),
+            )
+            .unwrap_or(tip_nbits); // history not available
         }
         if !rules::retarget_after(tip) {
             return tip_nbits;
@@ -1893,9 +1920,12 @@ impl Blockchain {
             None => spec::current_network().genesis_nbits(),
         };
         let chain = &self.chain;
-        self.nbits = Blockchain::nbits_after_view(tip, tip_nbits, &|i| {
-            chain.get(i as usize).map(|b| b.timestamp)
-        });
+        self.nbits = Blockchain::nbits_after_view_anchored(
+            tip,
+            tip_nbits,
+            &|i| chain.get(i as usize).map(|b| b.timestamp),
+            &|i| chain.get(i as usize).map(|b| b.nbits),
+        );
     }
 
     pub fn is_valid(&mut self) -> bool {
@@ -1975,7 +2005,7 @@ pub(crate) fn retarget_bounds(current_nbits: u32) -> (u32, u32) {
     )
 }
 
-fn target_to_nbits(target: &[u8; 32]) -> u32 {
+pub(crate) fn target_to_nbits(target: &[u8; 32]) -> u32 {
     let mut i = 0;
     while i < 32 && target[i] == 0 {
         i += 1;

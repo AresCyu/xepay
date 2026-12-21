@@ -71,6 +71,9 @@ Reward note: `SUBSIDY_HALVING_INTERVAL` selects the era with `era = height / int
 that changes the interval moves the era counter, so use it only for changes that do not let the reward grow.
 `MAX_SUPPLY`, a fatal parameter, stays the hard cap (`rule_total_supply`).
 
+A rule that is coded but waits for an activation height is `consensus/src/asert.rs` (ASERT difficulty, setting
+`MAIN_ASERT`/`TEST_ASERT`, both `None`): it changes nothing until a release sets one (`docs/ASERT_DIFFICULTY.md`).
+
 ## 3. The hard rules
 
 1. Change a fatal parameter (including the signature logic) -> the genesis hash changes -> hard fork, the

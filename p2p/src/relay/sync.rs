@@ -1092,10 +1092,20 @@ fn branch_nbits_after(
             None
         }
     };
-    Some(Blockchain::nbits_after_view(
+    let nbits_at = |i: u64| -> Option<u32> {
+        if i <= fork_index {
+            chain.chain.get(i as usize).map(|b| b.nbits)
+        } else if i <= parent.index {
+            side.get((parent.index - i) as usize).map(|b| b.nbits)
+        } else {
+            None
+        }
+    };
+    Some(Blockchain::nbits_after_view_anchored(
         parent.index,
         parent.nbits,
         &ts_at,
+        &nbits_at,
     ))
 }
 
