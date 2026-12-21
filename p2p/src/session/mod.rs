@@ -8,4 +8,5 @@ pub mod banman;
 pub mod handshake;
 pub mod peer;
 pub mod peer_manager;
+pub mod peer_score;
 pub mod upgrade;

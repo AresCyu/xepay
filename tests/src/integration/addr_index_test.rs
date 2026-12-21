@@ -8,7 +8,7 @@
 use tempfile::tempdir;
 use xepay::block::Block;
 use xepay::consensus::spec::Network;
-use xepay::storage::index::addr_index::{entries_of, AddrIndex, Role, POS_COINBASE};
+use xepay::storage::index::addr_index::{entries_of, AddrIndex, Role, MAX_PAGE, POS_COINBASE};
 use xepay::transaction::Transaction;
 
 fn tx(id: &str, from: &str, to: &str) -> Transaction {
@@ -200,4 +200,21 @@ fn a_chain_out_of_height_order_is_an_error_not_a_guess() {
     chain[2].index = 9;
     let err = idx.sync(&chain, 100).expect_err("not in height order");
     assert!(err.contains("not in height order"), "{}", err);
+}
+
+#[test]
+fn a_page_of_the_largest_size_can_still_show_that_another_page_follows() {
+    // The RPC asks for one entry more than the page (`MAX_PAGE`) to know whether there is a next page.
+    let dir = tempdir().expect("tempdir");
+    let mut idx = open(dir.path());
+    let chain: Vec<Block> = (0..(MAX_PAGE as u64 + 20))
+        .map(|h| block(h, &format!("h{}", h), "alice", vec![]))
+        .collect();
+    idx.sync(&chain, 10_000).expect("sync");
+    let rows = idx.txs_of("alice", None, MAX_PAGE + 1).expect("list");
+    assert_eq!(rows.len(), MAX_PAGE + 1);
+    // and no more than that, whatever is asked
+    assert_eq!(idx.txs_of("alice", None, 100_000).expect("list").len(), MAX_PAGE + 1);
+    let next = idx.txs_of("alice", Some(&rows[MAX_PAGE - 1].cursor), MAX_PAGE + 1).expect("next page");
+    assert_eq!(next.len(), 20);
 }

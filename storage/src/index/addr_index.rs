@@ -372,8 +372,9 @@ impl AddrIndex {
         Ok(report)
     }
 
-    /// The history of `address`, newest first: at most `limit` entries (`MAX_PAGE` at most),
-    /// after `cursor` (the `cursor` of the last entry of the page before) when given.
+    /// The history of `address`, newest first: at most `limit` entries (`MAX_PAGE + 1` at most: the
+    /// RPC asks for one more than a page, to know whether another page follows), after `cursor`
+    /// (the `cursor` of the last entry of the page before) when given.
     pub fn txs_of(
         &mut self,
         address: &str,
@@ -393,7 +394,7 @@ impl AddrIndex {
             start.extend_from_slice(&rest);
             start.push(0); // the first key after the cursor's own
         }
-        let rows = self.db.scan(&prefix, &start, limit.min(MAX_PAGE))?;
+        let rows = self.db.scan(&prefix, &start, limit.min(MAX_PAGE.saturating_add(1)))?;
         let mut out = Vec::with_capacity(rows.len());
         for (key, value) in rows {
             let damaged = || "the address index has a damaged entry".to_string();

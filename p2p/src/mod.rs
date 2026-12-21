@@ -23,7 +23,7 @@ pub mod wire;
 // The module paths that existed before the files were sorted into folders.
 pub use discovery::{addnode, addr_book, anchors, dns_seed, natpmp, peers};
 pub use relay::{header_tree, inv, sync};
-pub use session::{banman, handshake, peer, peer_manager, upgrade};
+pub use session::{banman, handshake, peer, peer_manager, peer_score, upgrade};
 pub use wire::{framing, message};
 
 pub use message::{Message, NetAddr, VersionMessage, PROTOCOL_VERSION, USER_AGENT};

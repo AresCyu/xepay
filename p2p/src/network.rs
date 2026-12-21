@@ -19,6 +19,7 @@ use crate::p2p::addnode::{self, AddedNodeList};
 use crate::p2p::addr_book::AddrBook;
 use crate::p2p::anchors::{self, Anchor, MAX_BLOCK_RELAY_ONLY_ANCHORS};
 use crate::p2p::banman::BanMan;
+use crate::p2p::peer_score::{PeerScores, Verdict};
 use crate::p2p::dns_seed;
 use crate::p2p::framing::{read_message, write_message, HEADER_LEN, MAX_PAYLOAD_LEN};
 use crate::p2p::handshake;
@@ -40,6 +41,8 @@ use crate::validation;
 const ASMAP_JSON: &str = include_str!("asmap.json");
 
 const MAX_WRITE_BUFFER: usize = 16 * 1024 * 1024;
+/// How long a node without any peer waits before it asks the DNS seeds again.
+const SEED_REQUERY_INTERVAL: Duration = Duration::from_secs(120);
 const MAX_TX_PER_SECOND: u32 = 50;
 const MAX_INV_PER_SECOND: u32 = 100;
 const MAX_HEADERS_PER_SECOND: u32 = 20;
@@ -285,6 +288,10 @@ pub struct Network {
     command_rx: mpsc::Receiver<NetworkCommand>,
     asmap: HashMap<String, u32>,
     banman: BanMan,
+    /// Points of misbehaving peers, per IP address (`session/peer_score.rs`).
+    peer_scores: PeerScores,
+    /// Earliest time the DNS seeds are asked again when the node has no peer at all.
+    next_seed_query_at: Instant,
     anchors: Vec<Anchor>,
     block_relay_peers: Vec<SocketAddr>,
     sync_state: SyncState,
@@ -364,6 +371,8 @@ impl Network {
             command_rx,
             asmap,
             banman: BanMan::new(),
+            peer_scores: PeerScores::new(),
+            next_seed_query_at: Instant::now() + SEED_REQUERY_INTERVAL,
             anchors,
             block_relay_peers: Vec::new(),
             sync_state: SyncState::new(),
@@ -658,6 +667,8 @@ impl Network {
     async fn on_tick(&mut self) {
         self.peer_manager.tick();
         self.addr_book.prune(Duration::from_secs(3600));
+        self.peer_scores.prune(Instant::now());
+        self.requery_seeds_if_isolated().await;
         self.sync_state.expire_requests();
         self.process_due_future_blocks().await;
 
@@ -896,6 +907,23 @@ impl Network {
     #[allow(dead_code)]
     fn header_at_height(&self, height: u64) -> Option<Block> {
         self.header_ref_at_height(height).cloned()
+    }
+
+    /// A node with no peer and no address left to try asks the DNS seeds again (at most once per
+    /// `SEED_REQUERY_INTERVAL`). Without this a node whose book emptied stayed alone until restart.
+    /// `bootstrap` entries replace the DNS seeds, so with them nothing is asked.
+    async fn requery_seeds_if_isolated(&mut self) {
+        if Instant::now() < self.next_seed_query_at
+            || !self.config.bootstrap.is_empty()
+            || !self.peer_manager.connected_peers().is_empty()
+            || !self.addr_book.candidates(Duration::from_secs(60), 1).is_empty()
+        {
+            return;
+        }
+        self.next_seed_query_at = Instant::now() + SEED_REQUERY_INTERVAL;
+        let seeds = dns_seed::resolve_seeds().await;
+        let n = self.addr_book.add_many(&seeds);
+        println!("[p2p] no peers: asked the DNS seeds again, {} new address(es)", n);
     }
 
     async fn try_connect(&mut self) {
@@ -2327,13 +2355,27 @@ impl Network {
         }
     }
 
-    async fn punish(&mut self, id: u64, _score: u32, reason: &str) {
+    /// A peer broke a rule worth `score` points. The points add up per IP address and fade
+    /// (`session/peer_score.rs`): a small offence is tolerated, a serious one ends the connection,
+    /// and enough of them discourage the address.
+    async fn punish(&mut self, id: u64, score: u32, reason: &str) {
         let peer_ip = match self.peer_manager.get(id) {
             Some(p) => p.addr.ip(),
             None => return,
         };
-        self.banman.discourage(peer_ip);
-        self.disconnect(id, reason).await;
+        let verdict = self.peer_scores.add(peer_ip, score, Instant::now());
+        match verdict {
+            Verdict::Tolerate => {
+                println!("[p2p] peer {} misbehaved (+{}): {}; connection kept", id, score, reason);
+            }
+            Verdict::Disconnect => {
+                self.disconnect(id, reason).await;
+            }
+            Verdict::Discourage => {
+                self.banman.discourage(peer_ip);
+                self.disconnect(id, reason).await;
+            }
+        }
     }
 
     async fn disconnect(&mut self, id: u64, reason: &str) {

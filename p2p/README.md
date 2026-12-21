@@ -27,6 +27,7 @@ Everything that arrives from a peer is untrusted: no `unwrap`/`expect` on networ
 | `session/handshake.rs` | Version and Verack handshaking for the XEPAY peer-to-peer network. |
 | `session/mod.rs` | One peer connection |
 | `session/peer.rs` | Peer state for the XEPAY peer-to-peer network. |
+| `session/peer_score.rs` | Peer scoring: points per offence, kept per IP address, fading with time; decides whether a peer is tolerated, disconnected or discouraged (`docs/P2P_NETWORK.md`). |
 | `session/peer_manager.rs` | Peer management for the XEPAY peer-to-peer network. |
 | `session/upgrade.rs` | Upgrade of a plain peer connection to the encrypted transport. |
 | `wire/framing.rs` | Message framing for the XEPAY peer-to-peer protocol. |

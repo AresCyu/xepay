@@ -39,6 +39,7 @@ mod mempool_eviction_test;
 mod mempool_overdraft_test;
 mod monetary_audit_test;
 mod network_limits_test;
+mod peer_scoring_test;
 mod observability_test;
 mod pow_test;
 mod reorg_recovery_test;

@@ -69,6 +69,11 @@ class WiringTests(unittest.TestCase):
         # the node starts it only with the flag
         self.assertRegex(read("cmd/src/xepayd.rs"), r"if config\.addrindex \{\s*start_address_index")
 
+    def test_the_scan_can_hold_the_one_extra_entry_the_rpc_asks_for(self):
+        # the RPC asks for limit + 1 to know whether a next page exists; limit may be MAX_PAGE
+        self.assertIn("limit.min(MAX_PAGE.saturating_add(1))", read("storage/src/index/addr_index.rs"))
+        self.assertIn("limit.saturating_add(1)", read("rpc/src/handlers/addrindex.rs"))
+
     def test_no_unwrap_or_expect_on_the_data_paths(self):
         for rel in ("storage/src/index/addr_index.rs", "rpc/src/handlers/addrindex.rs"):
             text = read(rel)
