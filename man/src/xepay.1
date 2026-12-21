@@ -181,6 +181,10 @@ Check a snapshot file: the state root is computed again from the entries and com
 \fIaddress\fR [\fIblockhash\fR]
 The account (balance, nonce, hash of the key that must sign next) with a Merkle proof against the \fBstate_root\fR of the tip block header, or a proof that the account does not exist. Only the tip can be proven (\fIblockhash\fR may be the tip hash or \fBlatest\fR). See docs/LIGHT_CLIENT_PROOFS.md.
 .TP
+.B getaddresstxs
+\fIaddress\fR [\fIlimit\fR] [\fIcursor\fR]
+The history of an address, newest block first: where it sent, received or mined (and mined an uncle), at most \fIlimit\fR entries (default 50, at most 500) per call. \fBnext_cursor\fR of the answer is the \fIcursor\fR of the next call. A sender entry carries the hash of the key that signed and of the next key. The node must run with \fB\-addrindex\fR. See docs/ADDRESS_INDEX.md.
+.TP
 .B txpoolstatus
 Number of pending transactions (in the mempool) and queued transactions (waiting for an earlier nonce).
 .TP

@@ -15,6 +15,7 @@ _arguments -s \
   '-daemon[run the node in the background]' \
   '-printtoconsole[print the log to the console]' \
   '-reindex[rebuild the state database from the block files]' \
+  '-addrindex[keep the address index]' \
   '(-help -h)-version[print the version]' \
   '(-version)-help[print the options]' \
   '-datadir=[data directory]:directory:_files -/' \

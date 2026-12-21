@@ -836,6 +836,7 @@ impl RpcHandler {
             "dumpsnapshot" => self.m_dumpsnapshot(req),
             "verifysnapshot" => self.m_verifysnapshot(req),
             "getaccountproof" => self.m_getaccountproof(req),
+            "getaddresstxs" => self.m_getaddresstxs(req),
             "txpoolstatus" => self.m_txpoolstatus(),
             "txpoolcontent" => self.m_txpoolcontent(req),
             "estimatefee" => self.m_estimatefee(),

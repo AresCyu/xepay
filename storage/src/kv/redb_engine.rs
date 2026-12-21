@@ -112,4 +112,33 @@ impl Engine {
         }
         Ok(out)
     }
+
+    /// Up to `limit` entries whose key starts with `prefix`, in key order, from the first key
+    /// that is `>= start`.
+    pub fn scan(
+        &mut self,
+        prefix: &[u8],
+        start: &[u8],
+        limit: usize,
+    ) -> Result<Vec<(Vec<u8>, Vec<u8>)>, String> {
+        let txn = self
+            .db
+            .begin_read()
+            .map_err(|e| format!("read failed: {}", e))?;
+        let table = txn
+            .open_table(TABLE)
+            .map_err(|e| format!("read failed: {}", e))?;
+        let mut out = Vec::new();
+        for item in table.range(start..).map_err(|e| format!("read failed: {}", e))? {
+            if out.len() >= limit {
+                break;
+            }
+            let (key, value) = item.map_err(|e| format!("read failed: {}", e))?;
+            if !key.value().starts_with(prefix) {
+                break;
+            }
+            out.push((key.value().to_vec(), value.value().to_vec()));
+        }
+        Ok(out)
+    }
 }

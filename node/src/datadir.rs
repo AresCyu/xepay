@@ -139,6 +139,11 @@ pub fn undo_file(height: u64) -> PathBuf {
 pub fn state_db_path() -> PathBuf {
     chainstate_dir().join(STATE_DB_DIR)
 }
+/// The address index (`-addrindex`): a key-value store of its own, next to `chainstate/`.
+/// Deleting it is safe: the node builds it again.
+pub fn addr_index_path() -> PathBuf {
+    datadir().join("addrindex")
+}
 pub fn wallet_path() -> PathBuf {
     datadir().join(WALLET_FILE)
 }

@@ -61,6 +61,8 @@ Client for scripts: `clients/python/xepay_rpc.py` (documentation in the file, ex
 - `getnonce [address]`: next expected nonce.
 - `getaccountproof <address> [blockhash]`: the account (balance in Aldian, nonce, `next_key_hash`, `key_rotated`) with a Merkle proof against the `state_root` of the tip block header; for an unknown address a proof of absence. `blockhash` may only be the tip hash or `latest`. See `docs/LIGHT_CLIENT_PROOFS.md`.
 
+- `getaddresstxs <address> [limit] [cursor]`: the history of an address, newest block first, from the address index (the node must run with `-addrindex`). Entries have a `role` (`sender`, `receiver`, `miner`, `uncle_miner`), `height`, `block_hash`, and for transactions `txid`, `from`, `to`, `amount_ald`, `fee_ald`, `nonce`; a `sender` entry also has `key_hash` (the key that signed) and `next_key_hash`. `limit` is 1 to 500 (default 50). `next_cursor` is `null` at the end, else pass it as `cursor`. `synced` says whether the index has caught up with the chain. See `docs/ADDRESS_INDEX.md`.
+
 ## Wallet
 
 - `getbalance [address]`, `getlistwallet`, `getaddressinfo <address>`, `setlabel <address> <label>`.

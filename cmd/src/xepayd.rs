@@ -45,6 +45,10 @@ fn main() {
             "-testnet" | "--testnet" => selected_network = Network::Test,
             "-regtest" | "--regtest" => selected_network = Network::Regtest,
             "-reindex" | "--reindex" => reindex = true,
+            // The bare flag is `addrindex=1` of the configuration file; `-addrindex=0` also works.
+            "-addrindex" | "--addrindex" => {
+                let _ = xepay::config::apply_cli_option("-addrindex=1");
+            }
             "-daemon" | "--daemon" => daemon = true,
             "-printtoconsole" | "--printtoconsole" => print_to_console = true,
             "-version" | "-v" => {
@@ -73,6 +77,7 @@ fn main() {
                 println!("  -bootstrap=<host:port>   bootstrap node instead of the DNS seeds (repeatable)");
                 println!("  -miningaddress=<addr> default mining address");
                 println!("  -reindex              rebuild the state database from the block files");
+                println!("  -addrindex            keep the address index, for getaddresstxs (see docs/ADDRESS_INDEX.md)");
                 println!("  -loadsnapshot=<name>  start from a verified snapshot in <datadir>/snapshots (see dumpsnapshot)");
                 println!("  -version, -help       show the version or this help");
                 println!("Every option also works with a double dash (--daemon).");
@@ -197,6 +202,12 @@ async fn async_main(selected_network: Network, is_daemon_child: bool) {
     // Only now, with the chain loaded (the database lock is ours), the PID file
     // is written: a second start that fails on the lock never touches it.
     write_pid_file();
+
+    // `-addrindex`: the address index follows the active chain in the background. It is not
+    // part of consensus; a failure here is reported and the node keeps running without it.
+    if config.addrindex {
+        start_address_index(chain.clone());
+    }
 
     let peer_registry: PeerRegistry = Arc::new(Mutex::new(Vec::new()));
     let (cmd_tx, cmd_rx) = mpsc::channel::<NetworkCommand>(100);
@@ -514,6 +525,71 @@ async fn check_after_unclean_shutdown(chain: &Arc<RwLock<xepay::blockchain::Bloc
             xepay::datadir::append_debug_log(&format!("RECOVERY tail check FAILED: {}", e));
         }
     }
+}
+
+/// How many blocks one pass of the address index adds while it holds the chain lock.
+const ADDRINDEX_BLOCKS_PER_PASS: usize = 500;
+
+/// Open the address index and keep it in line with the chain (`docs/ADDRESS_INDEX.md`).
+fn start_address_index(chain: Arc<RwLock<xepay::blockchain::Blockchain>>) {
+    use xepay::storage::index::addr_index::{self, AddrIndex};
+    let path = xepay::datadir::addr_index_path();
+    let index = match AddrIndex::open(&path) {
+        Ok(i) => i,
+        Err(e) => {
+            eprintln!("[index] cannot open the address index ({}): {}", path.display(), e);
+            eprintln!("[index] the node runs without it; getaddresstxs will say so");
+            return;
+        }
+    };
+    if !addr_index::install(index) {
+        return;
+    }
+    println!("[index] address index on ({})", path.display());
+    tokio::spawn(async move {
+        let mut announced_behind = false;
+        loop {
+            let chain = chain.clone();
+            let pass = tokio::task::spawn_blocking(move || {
+                let guard = chain.blocking_read();
+                match addr_index::global() {
+                    Some(m) => {
+                        let mut idx = m.lock().unwrap_or_else(|e| e.into_inner());
+                        idx.sync(&guard.chain, ADDRINDEX_BLOCKS_PER_PASS)
+                    }
+                    None => Err("the address index is not installed".to_string()),
+                }
+            })
+            .await;
+            let wait = match pass {
+                Ok(Ok(r)) => {
+                    if r.removed > 0 {
+                        println!("[index] reorganization: {} block(s) taken out of the address index", r.removed);
+                    }
+                    if r.behind && !announced_behind {
+                        println!("[index] building the address index (tip {:?}) ...", r.tip);
+                        announced_behind = true;
+                    }
+                    if !r.behind && announced_behind {
+                        println!("[index] the address index is complete (tip {:?})", r.tip);
+                        announced_behind = false;
+                    }
+                    // Still behind: go on right away (the chain lock was released in between).
+                    if r.behind { Duration::from_millis(20) } else { Duration::from_secs(2) }
+                }
+                Ok(Err(e)) => {
+                    eprintln!("[index] stopped: {}", e);
+                    eprintln!("[index] delete the folder addrindex in the data directory to rebuild it");
+                    return;
+                }
+                Err(e) => {
+                    eprintln!("[index] stopped: {}", e);
+                    return;
+                }
+            };
+            tokio::time::sleep(wait).await;
+        }
+    });
 }
 
 /// Write the PID of this node to the PID file (`-pid=`, default `xepayd.pid`

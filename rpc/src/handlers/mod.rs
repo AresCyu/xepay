@@ -5,6 +5,8 @@
 //! The RPC commands, one file per topic. Every file adds methods to `RpcHandler`
 //! (`rpc/src/rpc.rs` reads the request and calls `RpcHandler::dispatch`).
 
+#[path = "addrindex.rs"]
+pub(super) mod addrindex;
 #[path = "chain.rs"]
 pub(super) mod chain;
 #[path = "checkpoints.rs"]

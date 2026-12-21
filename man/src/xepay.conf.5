@@ -78,6 +78,9 @@ Number of RPC connections handled at the same time, from 1 to 1024. A value outs
 .B miningaddress
 Address that receives the block reward when the node mines.
 .TP
+.B addrindex
+Set to 1 to keep the address index (the option \fB\-addrindex\fR does the same). It costs disk space and some work at start while the node builds it; the \fBgetaddresstxs\fR command needs it.
+.TP
 .B protocolversion
 Version of the P2P protocol that the node announces. Leave it alone: a wrong value cuts the node off from the network.
 .SH EXAMPLE

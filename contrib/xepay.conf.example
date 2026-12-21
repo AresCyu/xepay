@@ -38,3 +38,7 @@
 # --- Mining ----------------------------------------------------------------
 # Address that receives the block reward when you mine with this node.
 #miningaddress=
+
+# --- Index -----------------------------------------------------------------
+# Keep the address index (history of an address, for getaddresstxs). Off by default.
+#addrindex=1

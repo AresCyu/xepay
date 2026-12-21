@@ -30,11 +30,18 @@ rejected as before (error E022).
 
 | Constant | Value | Meaning |
 |---|---|---|
+| `MAX_PENDING_TXS_PER_SENDER` | 25 | pending transactions of one address (the per-account quota of the mempool: a 26th is refused) |
+| `MEMPOOL_MAX_TXS` | 20 blocks' worth (`MAX_TX_PER_BLOCK * 20`) | pending transactions in total |
+| `MAX_MEMPOOL_SIZE_BYTES` | 300 MiB | size of the pending list |
 | `MAX_QUEUED_TXS_PER_SENDER` | 16 | queued transactions of one address |
 | `MAX_QUEUED_TXS` | 1024 | queued transactions in total |
 | `MAX_NONCE_GAP` | 64 | how far ahead of the expected nonce a queued nonce may be |
 | `QUEUED_TX_LIFETIME_SECS` | 3 hours | a queued transaction is dropped after this |
 | `RBF_MIN_FEE_BUMP_PERCENT` | 10 | a replacement must pay a fee rate at least this much higher |
+
+When the pending list is full, a new transaction gets in only if it pays a higher fee rate than the
+cheapest one, which is then evicted (`make_room_for`). So one address cannot fill the pool: it is
+held to its quota, and to push others out it has to pay more per byte than they do.
 
 A queued transaction with the same sender and nonce as another queued one replaces it only with a
 higher fee rate (the same percentage rule as replace-by-fee in the pending list).
@@ -44,7 +51,8 @@ consensus. Nothing in this file changes validation of blocks.
 
 ## RPC and CLI
 
-* `txpoolstatus`: counts (pending, queued, limits).
+* `txpoolstatus`: counts (pending, queued) and the limits (`max_pending`, `max_pending_per_sender`,
+  `max_queued`, `max_queued_per_sender`, `max_nonce_gap`).
 * `txpoolcontent [address]`: the transactions of both lists, grouped by sender; the optional
   address filters it.
 

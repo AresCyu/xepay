@@ -5,7 +5,7 @@
 //! The key-value store under the state database and the block index.
 //!
 //! The node needs very little from its store: get, put, delete, an atomic batch with an optional
-//! fsync, a flush, and "every entry". This module is that small surface. The engine under it is a
+//! fsync, a flush, "every entry", and a scan of the keys under a prefix. This module is that small surface. The engine under it is a
 //! Rust crate chosen when the node is built, and there is one of two:
 //!
 //! - `fjall` (the default): an LSM-tree, built for fast writes, which is what a syncing node does
@@ -349,6 +349,23 @@ impl KvDb {
     /// Every entry, in key order.
     pub fn entries(&mut self) -> Result<Vec<(Vec<u8>, Vec<u8>)>, String> {
         self.engine.entries()
+    }
+
+    /// Up to `limit` entries whose key starts with `prefix`, in key order, beginning at the first
+    /// key that is `>= start` (use `start = prefix` for the first page, and the last key of a
+    /// page plus a zero byte for the next one). It reads only what it returns.
+    pub fn scan(
+        &mut self,
+        prefix: &[u8],
+        start: &[u8],
+        limit: usize,
+    ) -> Result<Vec<(Vec<u8>, Vec<u8>)>, String> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        // A start below the prefix would return keys that do not belong to it.
+        let start = if start < prefix { prefix } else { start };
+        self.engine.scan(prefix, start, limit)
     }
 
     /// Every key, in key order.

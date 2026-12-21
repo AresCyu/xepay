@@ -63,6 +63,7 @@ commands=(
   'dumpsnapshot:save all accounts to a snapshot file'
   'verifysnapshot:check a snapshot file'
   'getaccountproof:account with a Merkle proof against the state root'
+  'getaddresstxs:history of an address (needs xepayd -addrindex)'
   'txpoolstatus:pending and queued transaction counts'
   'txpoolcontent:pending and queued transactions by sender'
   'getnonce:next expected nonce of an address'

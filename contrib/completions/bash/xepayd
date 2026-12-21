@@ -11,7 +11,7 @@
 #
 # It works without the bash-completion package.
 
-_xepayd_flags="-testnet -regtest -daemon -printtoconsole -reindex -version -help"
+_xepayd_flags="-testnet -regtest -daemon -printtoconsole -reindex -addrindex -version -help"
 
 # Options that take a value. They end with "=" so that no space is added after them.
 _xepayd_value_options="-datadir= -conf= -pid= -rpcport= -rpcbind= -rpcuser= -rpcpassword= \

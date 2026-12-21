@@ -5,6 +5,7 @@
 //! Integration tests for XEPAY.
 
 mod addnode_test;
+mod addr_index_test;
 mod amount_unit_test;
 mod arithmetic_safety_test;
 mod account_proof_test;
@@ -31,6 +32,7 @@ mod hashrate_test;
 mod header_competition_test;
 mod header_tree_test;
 mod key_rotation_test;
+mod kv_scan_test;
 mod kv_test;
 mod mempool_cleanup_test;
 mod mempool_eviction_test;

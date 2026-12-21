@@ -75,4 +75,27 @@ impl Engine {
         }
         Ok(out)
     }
+
+    /// Up to `limit` entries whose key starts with `prefix`, in key order, from the first key
+    /// that is `>= start` (an iterator over the range, so a deep page does not read the ones
+    /// before it).
+    pub fn scan(
+        &mut self,
+        prefix: &[u8],
+        start: &[u8],
+        limit: usize,
+    ) -> Result<Vec<(Vec<u8>, Vec<u8>)>, String> {
+        let mut out = Vec::new();
+        for guard in self.keyspace.range::<Vec<u8>, _>(start.to_vec()..) {
+            if out.len() >= limit {
+                break;
+            }
+            let (key, value) = guard.into_inner().map_err(|e| format!("read failed: {}", e))?;
+            if !key.starts_with(prefix) {
+                break;
+            }
+            out.push((key.to_vec(), value.to_vec()));
+        }
+        Ok(out)
+    }
 }

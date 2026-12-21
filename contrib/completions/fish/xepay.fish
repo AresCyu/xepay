@@ -114,6 +114,7 @@ complete -c xepay -n __xepay_needs_command -a getmetrics -d 'node counters since
 complete -c xepay -n __xepay_needs_command -a dumpsnapshot -d 'save all accounts to a snapshot file'
 complete -c xepay -n __xepay_needs_command -a verifysnapshot -d 'check a snapshot file'
 complete -c xepay -n __xepay_needs_command -a getaccountproof -d 'account with a Merkle proof against the state root'
+complete -c xepay -n __xepay_needs_command -a getaddresstxs -d 'history of an address (needs xepayd -addrindex)'
 complete -c xepay -n __xepay_needs_command -a txpoolstatus -d 'pending and queued transaction counts'
 complete -c xepay -n __xepay_needs_command -a txpoolcontent -d 'pending and queued transactions by sender'
 complete -c xepay -n __xepay_needs_command -a getnonce -d 'next expected nonce of an address'

@@ -37,6 +37,9 @@ pub struct Config {
     #[serde(default)]
     pub addnode: Vec<String>,
     pub mining_address: String,
+    /// `addrindex=1` (`-addrindex`): keep the address index (`docs/ADDRESS_INDEX.md`).
+    #[serde(default)]
+    pub addrindex: bool,
     pub created_at: u128,
     pub protocol_version: u32,
 }
@@ -54,6 +57,7 @@ impl Config {
             bootstrap: Vec::new(),
             addnode: Vec::new(),
             mining_address: "XEPCMINERDEFAULT".to_string(),
+            addrindex: false,
             created_at: crate::utils::now_millis(),
             protocol_version: crate::blockchain::protocol_version(),
         }
@@ -149,6 +153,7 @@ impl Config {
             "bootstrap" => cfg.bootstrap.push(value.to_string()),
             "addnode" => cfg.addnode.push(value.to_string()),
             "miningaddress" => cfg.mining_address = value.to_string(),
+            "addrindex" => cfg.addrindex = matches!(value, "1" | "true" | "yes" | "on"),
             "protocolversion" => {
                 if let Ok(v) = value.parse::<u32>() {
                     cfg.protocol_version = v;
@@ -182,6 +187,9 @@ impl Config {
         out.push_str(&format!("port={}\n", port));
         out.push_str(&format!("listen={}\n", self.listen_addr));
         out.push_str(&format!("miningaddress={}\n", self.mining_address));
+        if self.addrindex {
+            out.push_str("addrindex=1\n");
+        }
         out.push_str(&format!("protocolversion={}\n", self.protocol_version));
 
         for b in &self.bootstrap {
@@ -249,7 +257,7 @@ fn cli_overrides() -> MutexGuard<'static, Vec<(String, String)>> {
 /// `--addnode=host:7555`, ...). Returns `Ok(true)` when `arg` was one of them,
 /// `Ok(false)` when it is something else, and `Err` for a bad value.
 /// Supported: `rpcport`, `rpcbind`, `rpcuser`, `rpcpassword`, `rpcmaxconnections`, `port`, `listen`,
-/// `bind` (same as `listen`), `addnode`, `bootstrap`, `miningaddress`.
+/// `bind` (same as `listen`), `addnode`, `bootstrap`, `miningaddress`, `addrindex` (`0` or `1`).
 pub fn apply_cli_option(arg: &str) -> Result<bool, String> {
     let stripped = match arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')) {
         Some(s) => s,
@@ -262,7 +270,7 @@ pub fn apply_cli_option(arg: &str) -> Result<bool, String> {
     let value = value.trim().trim_matches('"');
     let key = match key {
         "rpcport" | "rpcbind" | "rpcuser" | "rpcpassword" | "rpcmaxconnections" | "port"
-        | "listen" | "addnode" | "bootstrap" | "miningaddress" => key,
+        | "listen" | "addnode" | "bootstrap" | "miningaddress" | "addrindex" => key,
         "bind" => "listen",
         _ => return Ok(false),
     };
@@ -274,6 +282,9 @@ pub fn apply_cli_option(arg: &str) -> Result<bool, String> {
             "option -{}: '{}' is not a valid port (1-65535)",
             key, value
         ));
+    }
+    if key == "addrindex" && !matches!(value, "0" | "1" | "true" | "false" | "yes" | "no" | "on" | "off") {
+        return Err(format!("option -{}: '{}' is not valid (use 0 or 1)", key, value));
     }
     if key == "rpcmaxconnections"
         && !matches!(value.parse::<usize>(), Ok(n) if (1..=MAX_RPC_MAX_CONNECTIONS).contains(&n))

@@ -20,6 +20,8 @@ impl RpcHandler {
         RpcResponse::ok(json!({
             "pending": pending,
             "queued": queued,
+            "max_pending": crate::blockchain::MEMPOOL_MAX_TXS,
+            "max_pending_per_sender": crate::blockchain::MAX_PENDING_TXS_PER_SENDER,
             "max_queued": crate::txpool::MAX_QUEUED_TXS,
             "max_queued_per_sender": crate::txpool::MAX_QUEUED_TXS_PER_SENDER,
             "max_nonce_gap": crate::txpool::MAX_NONCE_GAP,

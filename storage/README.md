@@ -2,7 +2,7 @@
 
 Everything that is written to disk: block files, the block index, the account state and its trie, snapshots, and the key-value engine under them.
 
-`blocks/` (append-only block files, index, undo data, reorganization journal), `accounts/` (the state database, the trie, snapshots), `kv/` (the one door to the key-value engine: fjall or redb, see `docs/STORAGE_ENGINES.md`).
+`blocks/` (append-only block files, index, undo data, reorganization journal), `accounts/` (the state database, the trie, snapshots), `index/` (optional indexes, not consensus: the address index), `kv/` (the one door to the key-value engine: fjall or redb, see `docs/STORAGE_ENGINES.md`).
 
 Rules of the store: a failed read is an error, never "not found"; a synced write is on disk when it returns (`storage/src/kv/mod.rs`).
 
@@ -23,6 +23,8 @@ Rules of the store: a failed read is an error, never "not found"; a synced write
 | `blocks/reorg_journal.rs` | Journal of a chain reorganization. |
 | `blocks/repair.rs` | Repair of the block index from the block files (`blk*.dat`) when the stored chain has a gap. |
 | `blocks/undo.rs` | Undo data for fast chain reorganization. |
+| `index/mod.rs` | Optional indexes that the node keeps next to its consensus data. |
+| `index/addr_index.rs` | The address index (`-addrindex`): history of an address, newest first, kept in step with the active chain (`docs/ADDRESS_INDEX.md`). |
 | `kv/mod.rs` | The key-value store under the state database and the block index. |
 | `kv/fjall_engine.rs` | The fjall engine (LSM-tree), the default. |
 | `kv/redb_engine.rs` | The redb engine (copy-on-write B-tree), with `--no-default-features --features redb`. |

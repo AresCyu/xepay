@@ -81,6 +81,9 @@ Start from the verified snapshot \fIname\fR in the snapshot folder of the data d
 .B \-reindex
 Rebuild the state database from the block files.
 .TP
+.B \-addrindex
+Keep the address index: for every address the blocks in which it sent, received or mined, newest first, for the \fBgetaddresstxs\fR command. It is a second store in the folder \fIaddrindex\fR of the data directory, built while the node runs and safe to delete. Also \fB\-addrindex=0\fR and \fB\-addrindex=1\fR, and \fBaddrindex=1\fR in the configuration file.
+.TP
 .BR \-version ", " \-v
 Print the version and exit.
 .TP
