@@ -28,7 +28,7 @@ pub fn empty_root() -> Hash32 {
 }
 
 /// Return the i-th nibble (4 bits) of a 32-byte key.
-fn nibble(key: &Hash32, i: usize) -> u8 {
+pub(super) fn nibble(key: &Hash32, i: usize) -> u8 {
     if i % 2 == 0 {
         key[i / 2] >> 4 // even index: high nibble of the byte
     } else {
@@ -37,7 +37,7 @@ fn nibble(key: &Hash32, i: usize) -> u8 {
 }
 
 /// Expand a 32-byte key into its 64 nibbles.
-fn key_nibbles(key: &Hash32) -> Vec<u8> {
+pub(super) fn key_nibbles(key: &Hash32) -> Vec<u8> {
     (0..64).map(|i| nibble(key, i)).collect() // one entry per nibble
 }
 
@@ -80,24 +80,34 @@ fn bounds(prefix: &[u8]) -> (Hash32, Hash32) {
     (lo, hi) // inclusive range of keys below this prefix
 }
 
-/// Hash of a leaf node: [hex-prefix(rest of path), value].
-fn leaf_hash(rest: &[u8], value: &Hash32) -> Hash32 {
+/// RLP encoding of a leaf node: [hex-prefix(rest of path), value].
+fn leaf_rlp(rest: &[u8], value: &Hash32) -> Vec<u8> {
     let mut s = RlpStream::new_list(2); // a leaf is a list of two items
     s.append(&hex_prefix(rest, true)); // item 1: remaining path, leaf flag set
     s.append(&value.to_vec()); // item 2: the value hash
-    sha3_256(&s.out()) // node hash = hash of its RLP encoding
+    s.out().to_vec() // the bytes whose hash is the node hash
 }
 
-/// Hash of an extension node: [hex-prefix(shared path), child hash].
-fn ext_hash(path: &[u8], child: &Hash32) -> Hash32 {
+/// Hash of a leaf node.
+fn leaf_hash(rest: &[u8], value: &Hash32) -> Hash32 {
+    sha3_256(&leaf_rlp(rest, value)) // node hash = hash of its RLP encoding
+}
+
+/// RLP encoding of an extension node: [hex-prefix(shared path), child hash].
+fn ext_rlp(path: &[u8], child: &Hash32) -> Vec<u8> {
     let mut s = RlpStream::new_list(2); // an extension is a list of two items
     s.append(&hex_prefix(path, false)); // item 1: shared path, leaf flag clear
     s.append(&child.to_vec()); // item 2: hash of the child node
-    sha3_256(&s.out()) // node hash = hash of its RLP encoding
+    s.out().to_vec() // the bytes whose hash is the node hash
 }
 
-/// Hash of a branch node: 16 child slots plus an (always empty) value slot.
-fn branch_hash(items: &[Option<Hash32>; 16]) -> Hash32 {
+/// Hash of an extension node.
+fn ext_hash(path: &[u8], child: &Hash32) -> Hash32 {
+    sha3_256(&ext_rlp(path, child)) // node hash = hash of its RLP encoding
+}
+
+/// RLP encoding of a branch node: 16 child slots plus an (always empty) value slot.
+fn branch_rlp(items: &[Option<Hash32>; 16]) -> Vec<u8> {
     let mut s = RlpStream::new_list(17); // 16 children + 1 value slot
     for it in items.iter() {
         match it {
@@ -110,7 +120,12 @@ fn branch_hash(items: &[Option<Hash32>; 16]) -> Hash32 {
         }
     }
     s.append_empty_data(); // the value slot is never used (keys have fixed length)
-    sha3_256(&s.out()) // node hash = hash of its RLP encoding
+    s.out().to_vec() // the bytes whose hash is the node hash
+}
+
+/// Hash of a branch node.
+fn branch_hash(items: &[Option<Hash32>; 16]) -> Hash32 {
+    sha3_256(&branch_rlp(items)) // node hash = hash of its RLP encoding
 }
 
 /// The state trie: all leaves in memory plus a cache of subtree hashes.
@@ -167,6 +182,68 @@ impl StateTrie {
         match self.node(&[]) {
             Some(h) => h,         // non-empty trie: hash of the top node
             None => empty_root(), // no leaves: the constant empty root
+        }
+    }
+
+    /// Merkle proof for `key`: the RLP encodings of the nodes on the path from the
+    /// root, in order (see `proof.rs`, which checks them). When the key is in the trie
+    /// the last node is its leaf; when it is not, the nodes end where the path leaves
+    /// the trie (a leaf or extension of another key, or an empty branch slot), which
+    /// proves its absence. An empty trie gives an empty proof.
+    pub fn prove(&mut self, key: &Hash32) -> Vec<Vec<u8>> {
+        let nibs = key_nibbles(key); // the path of the key
+        let mut out: Vec<Vec<u8>> = Vec::new(); // encoded nodes, root first
+        let mut prefix: Vec<u8> = Vec::new(); // path of the node being looked at
+        loop {
+            let (lo, hi) = bounds(&prefix); // key range below this prefix
+            let (first, many) = {
+                let mut it = self.leaves.range(lo..=hi); // leaves below the prefix
+                let f = match it.next() {
+                    Some((k, v)) => (*k, *v),
+                    None => return out, // nothing below: the key is absent
+                };
+                (f, it.next().is_some())
+            };
+            if !many {
+                let rest: Vec<u8> = (prefix.len()..64).map(|i| nibble(&first.0, i)).collect();
+                out.push(leaf_rlp(&rest, &first.1)); // a lone leaf ends the path
+                return out;
+            }
+            let last = match self.leaves.range(lo..=hi).next_back() {
+                Some((k, _)) => *k, // largest key below the prefix
+                None => return out,
+            };
+            let mut e = prefix.len(); // end of the shared path (exclusive)
+            while e < 64 && nibble(&first.0, e) == nibble(&last, e) {
+                e += 1;
+            }
+            let mut branch_prefix: Vec<u8> = prefix.clone();
+            for i in prefix.len()..e {
+                branch_prefix.push(nibble(&first.0, i));
+            }
+            let mut items: [Option<Hash32>; 16] = [None; 16];
+            for n in 0..16u8 {
+                let mut p = branch_prefix.clone();
+                p.push(n);
+                items[n as usize] = self.node(&p);
+            }
+            if e > prefix.len() {
+                let shared = &branch_prefix[prefix.len()..];
+                out.push(ext_rlp(shared, &branch_hash(&items))); // extension in front of the branch
+                if nibs[prefix.len()..e] != *shared {
+                    return out; // the key leaves the path here: absent
+                }
+            }
+            out.push(branch_rlp(&items)); // the branch node
+            if e >= 64 {
+                return out; // cannot happen (keys are 64 nibbles and differ), stop safely
+            }
+            let n = nibs[e]; // the child the key follows
+            if items[n as usize].is_none() {
+                return out; // empty slot: the key is absent
+            }
+            prefix = branch_prefix;
+            prefix.push(n);
         }
     }
 

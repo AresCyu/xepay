@@ -165,6 +165,16 @@ fn leaf_value(account: &Account) -> Hash32 {
     sha3_256(&rlp::encode(account))
 }
 
+/// Key of an account in the state trie (what a Merkle proof is asked for).
+pub fn account_leaf_key(address: &str) -> Hash32 {
+    leaf_key(address)
+}
+
+/// Value of an account in the state trie: SHA3-256 of its RLP encoding.
+pub fn account_leaf_value(account: &Account) -> Hash32 {
+    leaf_value(account)
+}
+
 /// The state root (hex) of a set of accounts and registered keys, computed in the same way as the
 /// state database does. Used to verify a snapshot without opening a database.
 pub fn root_of_entries(
@@ -310,6 +320,21 @@ impl StateDB {
     /// Committed state root (hex). Valid only when no block is open.
     pub fn state_root(&self) -> String {
         hex::encode(self.trie.lock().unwrap().root())
+    }
+
+    /// Merkle proof of `address` in the committed state: the nodes on the path from the
+    /// state root to the account (`proof::verify` checks them). A path that ends elsewhere
+    /// proves that the account does not exist. Not allowed while a block is open.
+    pub fn prove_account(&self, address: &str) -> Result<Vec<Vec<u8>>, String> {
+        if self.overlay.is_some() {
+            return Err("a block is open: the state cannot be proven now".to_string());
+        }
+        self.check_fault()?;
+        let mut trie = self
+            .trie
+            .lock()
+            .map_err(|_| "state trie lock poisoned".to_string())?;
+        Ok(trie.prove(&leaf_key(address)))
     }
 
     /// Tip marker written by the last atomic commit, if any.

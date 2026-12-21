@@ -177,6 +177,10 @@ Write every account of the current state to \fIdatadir\fR/snapshots/\fIname\fR (
 \fIname\fR
 Check a snapshot file: the state root is computed again from the entries and compared with the block header of this node.
 .TP
+.B getaccountproof
+\fIaddress\fR [\fIblockhash\fR]
+The account (balance, nonce, hash of the key that must sign next) with a Merkle proof against the \fBstate_root\fR of the tip block header, or a proof that the account does not exist. Only the tip can be proven (\fIblockhash\fR may be the tip hash or \fBlatest\fR). See docs/LIGHT_CLIENT_PROOFS.md.
+.TP
 .B txpoolstatus
 Number of pending transactions (in the mempool) and queued transactions (waiting for an earlier nonce).
 .TP

@@ -13,6 +13,7 @@ Rules of the store: a failed read is an error, never "not found"; a synced write
 | `mod.rs` | Storage layer for XEPAY. |
 | `accounts/account.rs` | Account structure for the Merkle-trie state trie. |
 | `accounts/mod.rs` | The account state |
+| `accounts/proof.rs` | Merkle proofs of the state trie: `verify` checks the nodes of `StateTrie::prove` against a state root (`docs/LIGHT_CLIENT_PROOFS.md`). |
 | `accounts/snapshot.rs` | State snapshots |
 | `accounts/state.rs` | Flat key-value state database. |
 | `accounts/trie.rs` | Hexary Merkle Patricia Trie used for the state root. |

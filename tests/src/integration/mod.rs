@@ -7,6 +7,7 @@
 mod addnode_test;
 mod amount_unit_test;
 mod arithmetic_safety_test;
+mod account_proof_test;
 mod asert_test;
 mod audit_regression_test;
 mod base58_test;

@@ -266,6 +266,17 @@ fn main() {
             }
             rpc::call_and_print(&args[1], vec![json!(args[2])]);
         }
+        "getaccountproof" => {
+            if args.len() < 3 {
+                eprintln!("Usage: xepay getaccountproof <address> [blockhash]");
+                std::process::exit(1);
+            }
+            let mut params = vec![json!(args[2])];
+            if args.len() >= 4 {
+                params.push(json!(args[3]));
+            }
+            rpc::call_and_print("getaccountproof", params);
+        }
         "txpoolstatus" => rpc::call_and_print("txpoolstatus", vec![]),
         "txpoolcontent" => {
             let params = if args.len() >= 3 {
@@ -430,6 +441,7 @@ fn print_help() {
     println!("  getmempoolinfo                      mempool summary");
     println!("  dumpsnapshot <name>                 save all accounts to <datadir>/snapshots/<name>");
     println!("  verifysnapshot <name>               check a snapshot file against its root and this chain");
+    println!("  getaccountproof <address> [hash]    account with a Merkle proof against the state root of the tip");
     println!("  txpoolstatus                        pending and queued transaction counts");
     println!("  txpoolcontent [address]             pending and queued transactions by sender and nonce");
     println!("  getmetrics [json|prometheus]        node counters since start (blocks, peers, RPC)");

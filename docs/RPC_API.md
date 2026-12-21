@@ -59,6 +59,7 @@ Client for scripts: `clients/python/xepay_rpc.py` (documentation in the file, ex
 - `estimatefee`: default fee (0.01 XEPC), suggested fee now and whether the mempool is congested.
 - `testmempoolaccept <txid>`, `validatemempool`.
 - `getnonce [address]`: next expected nonce.
+- `getaccountproof <address> [blockhash]`: the account (balance in Aldian, nonce, `next_key_hash`, `key_rotated`) with a Merkle proof against the `state_root` of the tip block header; for an unknown address a proof of absence. `blockhash` may only be the tip hash or `latest`. See `docs/LIGHT_CLIENT_PROOFS.md`.
 
 ## Wallet
 

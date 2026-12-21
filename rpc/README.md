@@ -19,6 +19,7 @@ The Python client in `clients/` and the command list in `man/src/xepay.1` must f
 | `handlers/mod.rs` | The RPC commands, one file per topic. |
 | `handlers/network.rs` | Peers and connections |
 | `handlers/node.rs` | The node itself |
+| `handlers/proof.rs` | Light client proofs: `getaccountproof` |
 | `handlers/snapshot.rs` | State snapshots |
 | `handlers/transactions.rs` | Transactions and messages |
 | `handlers/wallet.rs` | The wallet |

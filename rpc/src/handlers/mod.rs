@@ -17,6 +17,8 @@ pub(super) mod mining;
 pub(super) mod network;
 #[path = "node.rs"]
 pub(super) mod node;
+#[path = "proof.rs"]
+pub(super) mod proof;
 #[path = "snapshot.rs"]
 pub(super) mod snapshot;
 #[path = "transactions.rs"]

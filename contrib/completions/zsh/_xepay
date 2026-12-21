@@ -62,6 +62,7 @@ commands=(
   'getmetrics:node counters since start'
   'dumpsnapshot:save all accounts to a snapshot file'
   'verifysnapshot:check a snapshot file'
+  'getaccountproof:account with a Merkle proof against the state root'
   'txpoolstatus:pending and queued transaction counts'
   'txpoolcontent:pending and queued transactions by sender'
   'getnonce:next expected nonce of an address'

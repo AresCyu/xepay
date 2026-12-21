@@ -12,7 +12,7 @@ pub mod blocks;
 pub mod kv;
 
 // The module paths that existed before the files were sorted into folders.
-pub use accounts::{account, snapshot, state, trie};
+pub use accounts::{account, proof, snapshot, state, trie};
 pub use blocks::{block_index, block_store, reorg_journal, repair, undo};
 
 pub use account::Account;
