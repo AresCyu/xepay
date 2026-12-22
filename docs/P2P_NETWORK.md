@@ -95,6 +95,42 @@ Reorganizations never go below the highest checkpoint that is already in the cha
 - These rules only change local behaviour. The wire protocol and the consensus rules are unchanged, so no
   fork is needed and updated nodes stay compatible with nodes that are not yet updated.
 
+## Waiting pools
+
+Three pools hold blocks that cannot be connected yet. Code: `p2p/src/relay/admission.rs` and
+`p2p/src/relay/sync.rs`; tests: `tests/src/integration/pool_admission_test.rs`.
+
+| Pool | Holds | Count limit | Memory limit | Per peer |
+|---|---|---|---|---|
+| orphans | the parent is unknown | 100 blocks, 20 minutes | 32 MiB | 25 blocks |
+| ahead of the clock | timestamp a little ahead of the local clock | 32 blocks | 32 MiB | 8 blocks |
+| side branches | validated, on a branch that is not the best | 2,000 blocks | 256 MiB | none (real work is needed) |
+
+Memory is estimated from the size of the fields of a block (`block_bytes`). When a pool is over a limit
+the oldest entry goes first, and a peer over its own limit loses its own oldest entry first. A block that
+is bigger than the whole budget is not kept (a side-branch block is on disk anyway).
+
+A block is looked at before it is kept in the orphan pool or the clock pool (`cheap_checks`, the same
+functions as the full validation): the hash is the hash of the contents, `nbits` is a valid difficulty
+(not zero, not easier than the proof-of-work limit), and the work is there. A block that fails is
+rejected as invalid and the peer is scored; it is not an orphan. Before this check an orphan was kept
+unseen, so a peer could fill the pool with junk that needed no work, and junk that claimed the hash of a
+real block kept the real block out of the pool (the pool is keyed by hash).
+
+A block whose height is more than 3,424 blocks (a retarget window plus the download window) from the tip
+is not kept and not punished. Looking at its work would need the Xephash cache of a height the node never
+saw, and building an epoch cache takes far longer than checking one block, so a peer could spend a node's
+CPU with it. On the main network the window is less than one epoch (30,000 blocks), so at most two
+caches are in use.
+
+These are node policies. They never change which blocks are valid: every block that leaves a pool is
+validated in full, and the wire protocol and the consensus rules are unchanged, so no fork is needed.
+
+There is no limit on the length of a single field in a block message beyond the 32 MiB of the message,
+because the parsed block takes about as much memory as its message, so the limit on the message is already
+the limit on the field, and the pools above bound what is kept. A tighter limit would have to follow the
+rule era (`max_note_len` can change by a rule era), which the framing does not know.
+
 ## Connections and limits
 
 - At most 115 inbound connections, 8 full-relay and 2 block-relay-only outbound connections. A connection

@@ -4,6 +4,7 @@
 
 //! Keeping the chain in step with the peers: headers-first synchronization, the header tree and the inventory of known hashes.
 
+pub mod admission;
 pub mod header_tree;
 pub mod inv;
 pub mod sync;

@@ -377,7 +377,9 @@ class SourceGuardTests(unittest.TestCase):
         body = sync[sync.index("pub fn process_block("):]
         body = body[:body.index("let parent_is_active_tip")]
         self.assertIn("FutureVerdict::Wait", body)
-        self.assertIn("validation::rule_block_pow(&block).is_ok()", body)  # only blocks with work are kept
+        # only blocks with work are kept: the cheap rules include the proof of work
+        self.assertIn("admission::cheap_checks(&block).is_ok()", body)
+        self.assertIn("validation::rule_block_pow(block)", read("p2p/src/relay/admission.rs"))
         self.assertIn("BlockOutcome::Deferred", body)
         net = read("p2p/src/network.rs")
         self.assertIn("BlockOutcome::Deferred", net)

@@ -19,6 +19,7 @@ Everything that arrives from a peer is untrusted: no `unwrap`/`expect` on networ
 | `discovery/mod.rs` | Finding peers |
 | `discovery/natpmp.rs` | NAT-PMP (RFC 6886): ask the home router to forward the P2P port. |
 | `discovery/peers.rs` | Peer bootstrap parameters for XEPAY. |
+| `relay/admission.rs` | What a block must show before it is kept while it waits (orphan, ahead of the clock, side branch), and the byte budgets of those pools (`docs/P2P_NETWORK.md`, "Waiting pools"). |
 | `relay/header_tree.rs` | Validated headers kept as a TREE, not as one flat list. |
 | `relay/inv.rs` | Inventory management for the XEPAY peer-to-peer network. |
 | `relay/mod.rs` | Keeping the chain in step with the peers |

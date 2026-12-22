@@ -31,6 +31,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
+use super::admission;
 use crate::block::Block;
 use crate::blockchain::Blockchain;
 use crate::storage::{self, BlockStatus};
@@ -327,6 +328,9 @@ pub struct SyncState {
     pub side_chain_pool: HashMap<String, Block>,
     /// Insertion order of the side chain pool, used for FIFO pruning.
     pub side_chain_order: VecDeque<String>,
+    /// Estimated size in bytes of each block of the side chain pool
+    /// (`admission::block_bytes`), so the pool can be bounded by memory.
+    pub side_chain_sizes: HashMap<String, usize>,
     /// Blocks that are ahead of the local clock and wait for it (oldest first).
     /// Bounded by `MAX_FUTURE_BLOCKS`.
     pub future_blocks: VecDeque<FutureBlock>,
@@ -352,6 +356,7 @@ impl SyncState {
             orphan_added_at: HashMap::new(),
             side_chain_pool: HashMap::new(),
             side_chain_order: VecDeque::new(),
+            side_chain_sizes: HashMap::new(),
             future_blocks: VecDeque::new(),
         }
     }
@@ -549,13 +554,32 @@ impl SyncState {
         if self.orphan_pool.contains_key(hash) {
             return false;
         }
+        let size = admission::block_bytes(&block);
+        if size > admission::MAX_ORPHAN_BYTES {
+            return false; // bigger than the whole budget: not kept
+        }
         self.prune_old_orphans();
-        while self.orphan_pool.len() >= MAX_ORPHAN_BLOCKS {
-            if let Some(oldest) = self.orphan_order.pop_front() {
-                self.orphan_pool.remove(&oldest);
-                self.orphan_added_at.remove(&oldest);
-            } else {
-                break;
+        // One peer cannot take the pool: its own oldest orphan goes first.
+        if let Some(peer) = from_peer {
+            while self.orphans_of(peer) >= admission::MAX_ORPHANS_PER_PEER {
+                match self.oldest_orphan_of(peer) {
+                    Some(oldest) => self.remove_orphan(&oldest),
+                    None => break,
+                }
+            }
+        }
+        // The pool is bounded by count and by bytes; the oldest orphan makes room.
+        let mut used = self.orphan_bytes();
+        while self.orphan_pool.len() >= MAX_ORPHAN_BLOCKS
+            || used.saturating_add(size) > admission::MAX_ORPHAN_BYTES
+        {
+            let oldest = match self.orphan_order.pop_front() {
+                Some(h) => h,
+                None => break,
+            };
+            self.orphan_added_at.remove(&oldest);
+            if let Some(gone) = self.orphan_pool.remove(&oldest) {
+                used = used.saturating_sub(admission::block_bytes(&gone.block));
             }
         }
         self.orphan_pool
@@ -564,6 +588,40 @@ impl SyncState {
             .insert(hash.to_string(), Instant::now());
         self.orphan_order.push_back(hash.to_string());
         true
+    }
+
+    /// Estimated memory of the orphan pool in bytes.
+    pub fn orphan_bytes(&self) -> usize {
+        self.orphan_pool
+            .values()
+            .fold(0usize, |sum, o| sum.saturating_add(admission::block_bytes(&o.block)))
+    }
+
+    /// Orphans in the pool that came from `peer`.
+    fn orphans_of(&self, peer: u64) -> usize {
+        self.orphan_pool
+            .values()
+            .filter(|o| o.from_peer == Some(peer))
+            .count()
+    }
+
+    /// The hash of the oldest orphan that came from `peer`.
+    fn oldest_orphan_of(&self, peer: u64) -> Option<String> {
+        self.orphan_order
+            .iter()
+            .find(|h| {
+                self.orphan_pool
+                    .get(*h)
+                    .is_some_and(|o| o.from_peer == Some(peer))
+            })
+            .cloned()
+    }
+
+    /// Take one orphan out of the pool and out of the order list.
+    fn remove_orphan(&mut self, hash: &str) {
+        self.orphan_pool.remove(hash);
+        self.orphan_added_at.remove(hash);
+        self.orphan_order.retain(|h| h != hash);
     }
 
     /// Remove and return every orphan whose parent is now known. The
@@ -640,11 +698,50 @@ impl SyncState {
         if self.future_blocks.iter().any(|f| f.block.hash == block.hash) {
             return false;
         }
-        while self.future_blocks.len() >= MAX_FUTURE_BLOCKS {
-            self.future_blocks.pop_front();
+        let size = admission::block_bytes(&block);
+        if size > admission::MAX_FUTURE_BYTES {
+            return false; // bigger than the whole budget: not kept
+        }
+        // One peer cannot take the pool: its own oldest waiting block goes first.
+        if let Some(peer) = from_peer {
+            while self
+                .future_blocks
+                .iter()
+                .filter(|f| f.from_peer == Some(peer))
+                .count()
+                >= admission::MAX_FUTURE_PER_PEER
+            {
+                match self
+                    .future_blocks
+                    .iter()
+                    .position(|f| f.from_peer == Some(peer))
+                {
+                    Some(i) => {
+                        self.future_blocks.remove(i);
+                    }
+                    None => break,
+                }
+            }
+        }
+        // Bounded by count and by bytes; the oldest entry makes room.
+        let mut used = self.future_bytes();
+        while self.future_blocks.len() >= MAX_FUTURE_BLOCKS
+            || used.saturating_add(size) > admission::MAX_FUTURE_BYTES
+        {
+            match self.future_blocks.pop_front() {
+                Some(gone) => used = used.saturating_sub(admission::block_bytes(&gone.block)),
+                None => break,
+            }
         }
         self.future_blocks.push_back(FutureBlock { block, from_peer });
         true
+    }
+
+    /// Estimated memory of the blocks waiting for the clock, in bytes.
+    pub fn future_bytes(&self) -> usize {
+        self.future_blocks
+            .iter()
+            .fold(0usize, |sum, f| sum.saturating_add(admission::block_bytes(&f.block)))
     }
 
     /// Remove and return the waiting blocks whose timestamp the local clock
@@ -673,16 +770,43 @@ impl SyncState {
         if self.side_chain_pool.contains_key(hash) {
             return false;
         }
-        while self.side_chain_pool.len() >= MAX_SIDE_CHAIN_BLOCKS {
-            if let Some(oldest) = self.side_chain_order.pop_front() {
-                self.side_chain_pool.remove(&oldest);
-            } else {
-                break;
+        let size = admission::block_bytes(&block);
+        if size > admission::MAX_SIDE_CHAIN_BYTES {
+            return false; // bigger than the whole budget: not kept (it is on disk)
+        }
+        // Forget the sizes of blocks that left the pool by another way.
+        let pool = &self.side_chain_pool;
+        self.side_chain_sizes.retain(|h, _| pool.contains_key(h));
+        // Bounded by count and by bytes; the oldest block makes room.
+        let mut used = self.side_chain_bytes();
+        while self.side_chain_pool.len() >= MAX_SIDE_CHAIN_BLOCKS
+            || used.saturating_add(size) > admission::MAX_SIDE_CHAIN_BYTES
+        {
+            let oldest = match self.side_chain_order.pop_front() {
+                Some(h) => h,
+                None => break,
+            };
+            let known = self.side_chain_sizes.remove(&oldest);
+            if let Some(gone) = self.side_chain_pool.remove(&oldest) {
+                used = used.saturating_sub(known.unwrap_or_else(|| admission::block_bytes(&gone)));
             }
         }
         self.side_chain_pool.insert(hash.to_string(), block);
+        self.side_chain_sizes.insert(hash.to_string(), size);
         self.side_chain_order.push_back(hash.to_string());
         true
+    }
+
+    /// Estimated memory of the side chain pool in bytes.
+    pub fn side_chain_bytes(&self) -> usize {
+        self.side_chain_pool.iter().fold(0usize, |sum, (hash, block)| {
+            let size = self
+                .side_chain_sizes
+                .get(hash)
+                .copied()
+                .unwrap_or_else(|| admission::block_bytes(block));
+            sum.saturating_add(size)
+        })
     }
 
     /// Process a single block that has already been deserialized from
@@ -728,7 +852,12 @@ impl SyncState {
         {
             let extends_tip = chain.chain.last().map(|t| t.hash == block.previous_hash) == Some(true);
             let difficulty_fits = !extends_tip || block.nbits == chain.nbits;
-            if difficulty_fits && validation::rule_block_pow(&block).is_ok() {
+            // The cheap rules first (hash, difficulty range, work), and a height near the
+            // tip: junk must not be able to fill the queue or make the node build an
+            // epoch cache of a height it never saw. Everything is checked again in full
+            // when the block is processed after the wait.
+            let near = admission::index_in_window(block.index, chain.height());
+            if difficulty_fits && near && admission::cheap_checks(&block).is_ok() {
                 sync_state.defer_future_block(block, from_peer);
                 return Ok(BlockOutcome::Deferred);
             }
@@ -788,7 +917,20 @@ impl SyncState {
             Some(p) => p,
             None => {
                 // Path 3: the parent is unknown. Keep the block as an
-                // orphan. This is not misbehavior.
+                // orphan. An honest orphan is not misbehavior, but it is not kept
+                // unseen either: the hash must match the contents (or junk would
+                // sit under the name of the real block and keep it out), the work
+                // must be there, and the height must be near the tip. A block far
+                // from the tip is neither kept nor punished.
+                if !admission::index_in_window(block.index, prev.index) {
+                    return Ok(BlockOutcome::Orphan);
+                }
+                if let Err(e) = admission::cheap_checks(&block) {
+                    return Ok(BlockOutcome::Invalid {
+                        code: e.code,
+                        message: e.message,
+                    });
+                }
                 let hash = block.hash.clone();
                 sync_state.add_orphan(&hash, block, from_peer);
                 return Ok(BlockOutcome::Orphan);
