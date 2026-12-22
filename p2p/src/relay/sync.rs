@@ -919,7 +919,7 @@ impl SyncState {
         // Checkpoints are final: never replace a checkpointed block.
         if !crate::blockchain::checkpoint::reorg_allowed(ancestor_index, chain.height()) {
             return Err(format!(
-                "reorg rejected: fork point {} is below the checkpoint at height {}",
+                "reorg rejected: fork point {} is below the checkpoint at height {} or deeper than the reorganization limit",
                 ancestor_index,
                 crate::blockchain::checkpoint::locked_height(chain.height())
             ));
@@ -1777,7 +1777,7 @@ fn reorganize(chain: &mut Blockchain, sync_state: &mut SyncState) -> Result<(), 
     // Checkpoints are final: never replace a checkpointed block.
     if !crate::blockchain::checkpoint::reorg_allowed(ancestor_block.index, chain.height()) {
         return Err(format!(
-            "reorganize: fork point {} is below the checkpoint at height {}",
+            "reorganize: fork point {} is below the checkpoint at height {} or deeper than the reorganization limit",
             ancestor_block.index,
             crate::blockchain::checkpoint::locked_height(chain.height())
         ));

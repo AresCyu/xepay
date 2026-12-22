@@ -280,9 +280,58 @@ pub mod checkpoint {
         fork_point >= locked_height_in(list, tip_height)
     }
 
-    /// Same as `reorg_allowed_in` for the checkpoints of this network.
+    /// Deepest reorganization (blocks taken off the tip) that a node accepts, per network.
+    /// `None`: no limit, which is the running rule. NOT active: it is a rule change and needs an
+    /// activation by release (`docs/REORG_DEPTH_LIMIT.md`); `validate_max_reorg_depth` guards the
+    /// value.
+    pub const MAX_REORG_DEPTH_MAIN: Option<u64> = None;
+    pub const MAX_REORG_DEPTH_TEST: Option<u64> = None;
+    pub const MAX_REORG_DEPTH_REGTEST: Option<u64> = None;
+
+    /// The smallest limit that `validate_max_reorg_depth` accepts. A limit below it could split
+    /// the network on an ordinary fork after a few hours of low hashrate.
+    pub const MIN_REORG_DEPTH_LIMIT: u64 = 1_000;
+
+    /// The reorganization depth limit of the running network.
+    pub fn max_reorg_depth() -> Option<u64> {
+        match spec::current_network() {
+            Network::Main => MAX_REORG_DEPTH_MAIN,
+            Network::Test => MAX_REORG_DEPTH_TEST,
+            Network::Regtest => MAX_REORG_DEPTH_REGTEST,
+        }
+    }
+
+    /// Is a reorganization from `fork_point` while the tip is at `tip_height` within `max`?
+    pub fn reorg_depth_ok_in(max: Option<u64>, fork_point: u64, tip_height: u64) -> bool {
+        match max {
+            None => true,
+            Some(limit) => tip_height.saturating_sub(fork_point) <= limit,
+        }
+    }
+
+    /// Check one limit: `None`, or at least `MIN_REORG_DEPTH_LIMIT`.
+    pub fn validate_max_reorg_depth(max: Option<u64>) -> Result<(), String> {
+        match max {
+            Some(d) if d < MIN_REORG_DEPTH_LIMIT => Err(format!(
+                "the reorganization depth limit {} is below the minimum {}",
+                d, MIN_REORG_DEPTH_LIMIT
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    /// Check the limits of the three networks (`rules::validate_schedule` calls it).
+    pub fn validate_reorg_limits() -> Result<(), String> {
+        validate_max_reorg_depth(MAX_REORG_DEPTH_MAIN)?;
+        validate_max_reorg_depth(MAX_REORG_DEPTH_TEST)?;
+        validate_max_reorg_depth(MAX_REORG_DEPTH_REGTEST)
+    }
+
+    /// Same as `reorg_allowed_in` for the checkpoints of this network, and within the depth limit
+    /// of this network (none today).
     pub fn reorg_allowed(fork_point: u64, tip_height: u64) -> bool {
         reorg_allowed_in(list(), fork_point, tip_height)
+            && reorg_depth_ok_in(max_reorg_depth(), fork_point, tip_height)
     }
 
     /// Hash of the genesis block of the running network (checkpoint 0).

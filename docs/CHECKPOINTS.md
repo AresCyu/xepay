@@ -40,4 +40,5 @@ order, then build and release. Rules for maintainers:
 * add checkpoints with every release, never remove one;
 * a checkpoint is a consensus rule: all nodes must run the same table.
 
-Currently the tables are empty (no checkpoint beyond genesis).
+Currently the tables are empty (no checkpoint beyond genesis). This is the first gap listed in
+`CONSENSUS_COMPARISON.md`; a depth limit for reorganizations is prepared, not active (`REORG_DEPTH_LIMIT.md`).

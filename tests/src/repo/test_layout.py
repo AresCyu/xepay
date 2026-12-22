@@ -22,10 +22,11 @@ MAIN_FILE = {
     "p2p": "p2p/src/mod.rs",
     "rpc": "rpc/src/rpc.rs",
     "storage": "storage/src/mod.rs",
+    "stratum": "stratum/src/mod.rs",
     "version": "version/version.rs",
     "wallet": "wallet/src/wallet.rs",
 }
-GROUPS = {"chain", "consensus", "keys", "node", "p2p", "rpc", "storage", "version", "wallet"}
+GROUPS = {"chain", "consensus", "keys", "node", "p2p", "rpc", "storage", "stratum", "version", "wallet"}
 
 
 def declared_files(file: Path, seen: set) -> None:
@@ -125,7 +126,7 @@ class LayoutTests(unittest.TestCase):
     def test_every_source_folder_has_a_readme_that_names_its_files(self):
         # A folder holds more than its `src/`: a README.md that says what is in it. Every Rust
         # file of the node's folders must be named there, so a new file cannot go undescribed.
-        rust_folders = ["chain", "consensus", "keys", "node", "p2p", "rpc", "storage", "version", "wallet", "cmd"]
+        rust_folders = ["chain", "consensus", "keys", "node", "p2p", "rpc", "storage", "stratum", "version", "wallet", "cmd"]
         other_folders = ["man", "packaging", "scripts", "test-vectors", "tests"]
         for folder in rust_folders + other_folders:
             readme = ROOT / folder / "README.md"
@@ -183,7 +184,7 @@ class LayoutTests(unittest.TestCase):
         deps = node_manifest.split("[dependencies]", 1)[1].split("\n[", 1)[0]
         self.assertNotIn("xepay-core", deps)
         self.assertNotIn("xepay_core", deps)
-        for folder in ("chain", "consensus", "keys", "node", "p2p", "rpc", "storage", "wallet", "cmd"):
+        for folder in ("chain", "consensus", "keys", "node", "p2p", "rpc", "storage", "stratum", "wallet", "cmd"):
             for f in (ROOT / folder).rglob("*.rs"):
                 self.assertNotIn("xepay_core", f.read_text(encoding="utf-8"), str(f))
         self.assertNotIn("xepay_core", (ROOT / "lib.rs").read_text(encoding="utf-8").replace("//!", ""))

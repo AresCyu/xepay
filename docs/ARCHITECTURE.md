@@ -25,6 +25,7 @@ storage/      (mod.rs: save and load the chain)
   blocks/     block store, block index, undo data, reorganization journal
   accounts/   account, state database, state trie
 wallet/       wallet.rs (Wallet), entry.rs (one key), accounts.rs (new address), file.rs (wallet.dat), encrypt.rs
+stratum/      Stratum mining server and client (server.rs, client.rs, protocol.rs, job.rs, vardiff.rs; docs/STRATUM.md)
 cmd/          xepay (CLI), xepayd (node), xepay-miner, xepay-genesis
 lib.rs        module list; re-exports the flat paths (xepay::block, xepay::rpc_auth, ...);
               each folder's mod.rs re-exports its subfolders' modules, so xepay::p2p::sync and

@@ -395,6 +395,7 @@ pub fn validate_schedule() -> Result<(), String> {
     validate_schedule_in(TEST_RULE_SCHEDULE)?;
     validate_schedule_in(REGTEST_RULE_SCHEDULE)?;
     crate::consensus::asert::validate_params()?;
+    crate::blockchain::checkpoint::validate_reorg_limits()?;
     crate::consensus::sigscheme::validate_params()
 }
 

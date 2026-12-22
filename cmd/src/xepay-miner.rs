@@ -6,12 +6,59 @@
 //!
 //! This binary requests a block template from the node, mines the block,
 //! and submits it back to the node through the RPC interface.
+//!
+//! Two other modes are chosen by environment variables (`docs/STRATUM.md`):
+//! `XEPC_STRATUM_LISTEN` runs a Stratum server for other miners in front of the
+//! local node, `XEPC_STRATUM_CONNECT` mines through such a server.
 
 use xepay::block::Block;
 use xepay::rpc;
+use xepay::stratum::client::{self, ClientConfig};
+use xepay::stratum::server::{self, ServerConfig};
+use xepay::stratum::source::RpcNode;
 use xepay::transaction::Transaction;
 
+/// Run the Stratum server until the process is stopped.
+fn run_stratum_server(listen: &str) {
+    println!("[miner] Stratum server for the node at {}", rpc::DEFAULT_RPC_ADDR);
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(r) => r,
+        Err(e) => {
+            println!("[miner] cannot start the runtime: {}", e);
+            return;
+        }
+    };
+    let node = std::sync::Arc::new(RpcNode::new());
+    if let Err(e) = runtime.block_on(server::run(node, ServerConfig::new(listen))) {
+        println!("[miner] the Stratum server stopped: {}", e);
+    }
+}
+
 fn main() {
+    if let Ok(listen) = std::env::var("XEPC_STRATUM_LISTEN") {
+        run_stratum_server(&listen);
+        return;
+    }
+    if let Ok(server_addr) = std::env::var("XEPC_STRATUM_CONNECT") {
+        let address = std::env::var("XEPC_MINE_FOR").unwrap_or_default();
+        if address.is_empty() {
+            println!("[miner] XEPC_MINE_FOR is not set. Set it to a valid XEPAY address.");
+            return;
+        }
+        let worker = std::env::var("XEPC_WORKER").unwrap_or_else(|_| "default".to_string());
+        let threads = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1);
+        client::run(&ClientConfig {
+            server: server_addr,
+            address,
+            worker,
+            threads,
+        });
+    }
     println!("[miner] xepay-miner started");
     println!(
         "[miner] connecting to the node at {}",

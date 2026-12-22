@@ -203,6 +203,6 @@ reproduce these hashes. `xepay getgenesishash` prints the active one.
 |---|---|
 | `xepayd` | the node |
 | `xepay` | command line client (RPC) |
-| `xepay-miner` | stand-alone multi-threaded miner (restarts when the tip changes) |
+| `xepay-miner` | stand-alone multi-threaded miner (restarts when the tip changes); also runs or uses a Stratum server (`STRATUM.md`) |
 | `xepay-genesis` | regenerates the genesis constants |
 | `xephash` (crate `xepay-crypto`) | reference vectors, hash and benchmark tool |

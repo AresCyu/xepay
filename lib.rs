@@ -16,6 +16,7 @@
 //! - `rpc/`       JSON-RPC server, its login, and the commands (`rpc/src/handlers/`, one file per topic)
 //! - `storage/`   `blocks/` (block files, index, undo data, journal), `accounts/` (state database, trie)
 //! - `wallet/`    the wallet: keys, addresses, wallet file, encryption
+//! - `stratum/`   the Stratum mining server and the matching client (`docs/STRATUM.md`)
 //! - `cmd/`       the executables (`xepay`, `xepayd`, `xepay-miner`, `xepay-genesis`)
 //! - `tests/`     `integration/` (Rust tests, one binary) and `repo/` (Python checks)
 //! - `crypto/`    the crate `xepay-crypto`: SHA3, Xephash, AES-GCM, PBKDF2, Ed25519, Base58, Bech32
@@ -39,6 +40,8 @@ pub mod p2p;
 pub mod rpc;
 #[path = "storage/src/mod.rs"]
 pub mod storage;
+#[path = "stratum/src/mod.rs"]
+pub mod stratum;
 #[path = "version/version.rs"]
 pub mod version;
 #[path = "wallet/src/wallet.rs"]

@@ -9,7 +9,7 @@ They are declared in the `[[bin]]` entries of the root `Cargo.toml`. A new `xepa
 | File | What it holds |
 |---|---|
 | `xepay-genesis.rs` | Prints the genesis block constants. |
-| `xepay-miner.rs` | XEPAY standalone miner. |
+| `xepay-miner.rs` | XEPAY standalone miner; with `XEPC_STRATUM_LISTEN` a Stratum server, with `XEPC_STRATUM_CONNECT` a Stratum miner (`stratum/`). |
 | `xepay.rs` | Command-line interface for XEPAY. |
 | `xepayd.rs` | XEPAY node daemon. |
 

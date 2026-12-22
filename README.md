@@ -67,6 +67,7 @@ Regtest is a private network for local development with trivial difficulty.
 ./xepayd -rpcport=8554 -port=8555 -addnode=203.0.113.10:7555   # options beat the config file
 ./xepayd -regtest       # local development
 XEPC_MINE_FOR="<address>" ./xepay-miner   # stand-alone miner (all CPU cores)
+XEPC_STRATUM_LISTEN=127.0.0.1:3333 ./xepay-miner   # Stratum server for other miners (docs/STRATUM.md)
 ```
 
 ## Tools and integrations
@@ -96,6 +97,7 @@ XEPC_MINE_FOR="<address>" ./xepay-miner   # stand-alone miner (all CPU cores)
 | `docs/RPC_API.md`, `docs/WALLET.md`, `docs/GETTING_STARTED.md` | usage |
 | `docs/VERSIONING.md`, `docs/OBSERVABILITY.md` | the version file, logging and metrics |
 | `docs/ADDRESS_INDEX.md` | the optional address index (`-addrindex`, `getaddresstxs`) |
+| `docs/STRATUM.md` | the Stratum mining server and client (`xepay-miner`) |
 | `docs/TXPOOL.md`, `docs/SNAPSHOTS.md`, `docs/P2P_ENCRYPTION.md` | the transaction queue, state snapshots, the encrypted transport and NAT-PMP |
 | `docs/CRASH_RECOVERY.md` | what survives a crash, how the node repairs itself, and the keepalive script |
 | `docs/DESIGN_PRUNING.md` | design that is NOT implemented: block pruning and snapshot sync without old blocks |

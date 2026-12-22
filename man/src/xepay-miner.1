@@ -18,10 +18,28 @@ It uses the RPC address of the main network node (127.0.0.1:7554) and the cookie
 If the variable is not set, the miner prints a message and exits.
 .PP
 This miner is meant for learning and for the test networks. Mining on the main network with a CPU is not profitable.
+.PP
+Two other modes are chosen by environment variables (see docs/STRATUM.md). With
+.B XEPC_STRATUM_LISTEN
+the program runs a Stratum server in front of the local node instead of mining: miners connect to it,
+receive work and send shares, and a share that is also a block is submitted to the node. With
+.B XEPC_STRATUM_CONNECT
+the program mines for such a server instead of for the local node. The server is solo mining: the reward
+goes to the address each miner logs in with. The connection is plain TCP without a login.
 .SH ENVIRONMENT
 .TP
 .B XEPC_MINE_FOR
 XEPAY address that receives the block reward. Required.
+.TP
+.B XEPC_STRATUM_LISTEN
+Run a Stratum server and listen on this host:port (for example 127.0.0.1:3333).
+.TP
+.B XEPC_STRATUM_CONNECT
+Mine for the Stratum server at this host:port. Needs
+.BR XEPC_MINE_FOR .
+.TP
+.B XEPC_WORKER
+Name of this miner at the Stratum server (letters, digits, dash, underscore). Default: default.
 .TP
 .B XEPC_DATADIR
 Data directory with the RPC cookie.
@@ -31,6 +49,16 @@ Data directory with the RPC cookie.
 .nf
 export XEPC_MINE_FOR=\fIyour_address\fR
 xepay\-miner
+.fi
+.RE
+.PP
+A Stratum server and a miner that uses it:
+.PP
+.RS
+.nf
+XEPC_STRATUM_LISTEN=0.0.0.0:3333 xepay\-miner
+export XEPC_MINE_FOR=\fIyour_address\fR
+XEPC_STRATUM_CONNECT=host:3333 xepay\-miner
 .fi
 .RE
 .SH SEE ALSO

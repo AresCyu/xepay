@@ -61,6 +61,13 @@ checkpoint rejects any block or header with a different hash at that height and
 forbids reorganizations below the highest checkpoint already in the chain.
 Add entries with `xepay getcheckpoint [height]` (prints the Rust line to paste).
 
+## Mining through Stratum
+
+`docs/STRATUM.md` describes a server that gives the work of a node to many miners. The job of a
+miner is exactly the Xephash input above: the seal hash (`Block::seal_hash()`), the height (it picks
+the epoch) and a target. The 64-bit nonce is split between connections (top 16 bits: connection,
+low 48 bits: the miner), which does not change the function.
+
 ## Tools for the community
 
 ```text
