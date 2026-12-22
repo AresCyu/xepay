@@ -1,0 +1,354 @@
+.\" Copyright (c) 2026 Aldianokto
+.\" Distributed under the Apache License, see the accompanying
+.\" file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
+.TH XEPAY 1 "December 2026" "xepay 0.2.0" "XEPAY Manual"
+.SH NAME
+xepay \- command line client of the XEPAY node
+.SH SYNOPSIS
+.B xepay
+[\fIoptions\fR]
+.I command
+[\fIarguments\fR]
+.SH DESCRIPTION
+.B xepay
+sends one command to a running XEPAY node (\fBxepayd\fR(1)) over its RPC interface and prints the answer.
+The answer is JSON on standard output.
+An error is printed on standard error as
+.RI \(lq "error: ..." \(rq.
+.PP
+The node listens for RPC only on the local machine (127.0.0.1).
+To use the client from another machine, use an SSH tunnel.
+Never expose the RPC port to the internet.
+.PP
+Without a command, or with the command
+.BR help ,
+.B xepay
+prints the list of commands.
+.SH OPTIONS
+Every option can also be written with two dashes (\fB\-\-testnet\fR).
+Options can stand before or after the command.
+.TP
+.BR \-testnet
+Use the test network (RPC port 12254, data directory \fI~/.xepay\-testnet\fR on Unix).
+.TP
+.BR \-regtest
+Use the regression test network (RPC port 18443, data directory \fI~/.xepay\-regtest\fR on Unix).
+.TP
+.BI \-datadir= dir
+Data directory of the node. The client reads the file
+.B .cookie
+and
+.B xepay.conf
+from there.
+.TP
+.BI \-conf= file
+Configuration file. A relative path is read from the data directory.
+.TP
+.BI \-rpcport= port
+RPC port of the node.
+.TP
+.BI \-rpcbind= address
+RPC address of the node (\fIhost:port\fR, or an IP address that keeps the RPC port).
+.TP
+\fB\-rpcuser=\fR\fIuser\fR, \fB\-rpcpassword=\fR\fIpassword\fR
+Log in with a user name and a password instead of the cookie file.
+Take care: a password on the command line can be seen by other users of the machine.
+Prefer the cookie file or
+.BR xepay.conf (5).
+.SH AUTHENTICATION
+The node creates the file
+.B .cookie
+in its data directory when it starts. The client reads it and sends its content as the login.
+It works without any setting as long as both programs use the same data directory.
+If
+.B rpcuser
+and
+.B rpcpassword
+are set in the configuration file, the client uses them instead of the cookie
+(the node accepts both).
+.SH COMMANDS
+Amounts are in XEPC with up to 8 decimals (1.5), or in Aldian when the command says so.
+1 XEPC is 100,000,000 Aldian.
+Texts with spaces or special characters must be put in quotes.
+.SS Node
+.TP
+.B help
+Show the list of commands.
+.TP
+.B stop
+Save the chain and stop the node.
+.TP
+.B getinfo
+Network information.
+.TP
+.B getsupplyinfo
+Supply and inflation information.
+.TP
+.B getblockchaininfo
+Blockchain information.
+.TP
+.B getnetworkinfo
+Network parameters.
+.SS Peers
+.TP
+.B getpeerinfo
+List the connected peers.
+.TP
+.B getconnectioncount
+Number of connections to other nodes.
+.TP
+\fBaddnode\fR \fInode\fR \fBadd\fR|\fBremove\fR|\fBonetry\fR
+Add a node to the list of nodes to keep connected to, remove it, or try one connection.
+.I node
+is \fIhost[:port]\fR or \fIip[:port]\fR.
+.TP
+\fBgetaddnode\fR \fInode\fR \fBadd\fR|\fBremove\fR|\fBonetry\fR
+The same as \fBaddnode\fR.
+.TP
+\fBgetaddednodeinfo\fR [\fInode\fR]
+The added nodes and whether they are connected.
+.TP
+\fBdisconnectnode\fR \fIaddress\fR|\fIid\fR
+Close the connection to a node. Use the address or the id shown by \fBgetpeerinfo\fR.
+.SS Blockchain
+.TP
+.B getblockcount
+Number of blocks in the chain.
+.TP
+.B getbestblockhash
+Hash of the latest block.
+.TP
+.B getdifficulty
+Current proof of work difficulty.
+.TP
+\fBgetnetworkhashrate\fR [\fInblocks\fR] [\fIheight\fR]
+Estimated hash rate of the network, from the work and the time of the last
+\fInblocks\fR blocks (default 120; 0 means since the last difficulty change),
+ending at \fIheight\fR (default: the tip).
+.TP
+.B getchaintips
+Information about the chain tips.
+.TP
+.B verifychain
+Verify the integrity of the whole chain. This can take a long time.
+.TP
+.B getgenesishash
+Hash of the genesis block.
+.TP
+.B getgenesis
+Details of the genesis block.
+.TP
+\fBgetblockhash\fR \fIheight\fR
+Hash of the block at that height.
+.TP
+\fBgetblockheader\fR \fIhash\fR
+Header of the block with that hash.
+.TP
+\fBgetblock\fR \fIhash\fR
+The block with that hash.
+.TP
+.B getcheckpoints
+List the active checkpoints.
+.TP
+\fBgetcheckpoint\fR [\fIheight\fR]
+Print a checkpoint line for a deep block (default: 1000 blocks below the tip).
+.TP
+\fBgeneratecheckpoints\fR [\fIstep\fR] [\fIdepth\fR]
+Print a full checkpoint table (default: every 1000 blocks, 100 confirmations).
+.SS Transactions and the mempool
+.TP
+\fBgetrawtransaction\fR \fItxid\fR
+Details of a transaction.
+.TP
+\fBdecoderawtransaction\fR \fItxid\fR
+A transaction in a readable form.
+.TP
+\fBtestmempoolaccept\fR \fItxid\fR
+Test whether a transaction would be accepted into the mempool.
+.TP
+.B getmempoolinfo
+Summary of the mempool.
+.TP
+.B dumpsnapshot
+\fIname\fR
+Write every account of the current state to \fIdatadir\fR/snapshots/\fIname\fR (a file that is never overwritten).
+.TP
+.B verifysnapshot
+\fIname\fR
+Check a snapshot file: the state root is computed again from the entries and compared with the block header of this node.
+.TP
+.B getaccountproof
+\fIaddress\fR [\fIblockhash\fR]
+The account (balance, nonce, hash of the key that must sign next) with a Merkle proof against the \fBstate_root\fR of the tip block header, or a proof that the account does not exist. Only the tip can be proven (\fIblockhash\fR may be the tip hash or \fBlatest\fR). See docs/LIGHT_CLIENT_PROOFS.md.
+.TP
+.B getaddresstxs
+\fIaddress\fR [\fIlimit\fR] [\fIcursor\fR]
+The history of an address, newest block first: where it sent, received or mined (and mined an uncle), at most \fIlimit\fR entries (default 50, at most 500) per call. \fBnext_cursor\fR of the answer is the \fIcursor\fR of the next call. A sender entry carries the hash of the key that signed and of the next key. The node must run with \fB\-addrindex\fR. See docs/ADDRESS_INDEX.md.
+.TP
+.B txpoolstatus
+Number of pending transactions (in the mempool) and queued transactions (waiting for an earlier nonce).
+.TP
+.B txpoolcontent
+[\fIaddress\fR]
+The pending and queued transactions, by sender and nonce.
+.TP
+.B getmetrics
+[\fIjson\fR|\fIprometheus\fR]
+Node counters since the node started (blocks by outcome, peers, RPC calls), the height, the peers, the mempool size and the uptime.
+.TP
+.B validatemempool
+Validate every transaction in the mempool.
+.TP
+.B estimatefee
+Suggested fee. It rises when the mempool is congested.
+.TP
+\fBgetnonce\fR [\fIaddress\fR]
+The next expected nonce of an address.
+.SS Wallet
+.TP
+.B getlistwallet
+List the addresses in the wallet.
+.TP
+.B getcreatewallet
+Create a new legacy (Base58Check) address in the wallet.
+.TP
+.B getcreatewalletbech32
+Create a new native SegWit (Bech32) address in the wallet.
+.TP
+\fBgetaddressinfo\fR \fIaddress\fR
+Detailed information about an address.
+.TP
+\fBsetlabel\fR \fIaddress\fR \fIlabel\fR
+Set a label for a wallet address.
+.TP
+\fBgetbalance\fR [\fIaddress\fR]
+The balance of an address, or of the whole wallet.
+.TP
+\fBbackupwallet\fR \fIdestination\fR
+Copy the file wallet.dat to the destination. The destination must not exist yet (an existing file is never overwritten); the copy gets the mode 0600. See the file
+.B docs/BACKUP_AND_RECOVERY.md
+of the source.
+.TP
+\fBencryptwallet\fR \fIpassword\fR
+Encrypt the wallet with a password. There is no way to recover the wallet if the password is lost.
+.TP
+\fBwalletpassphrase\fR \fIpassword\fR [\fIseconds\fR]
+Unlock the wallet. With \fIseconds\fR (1 to 86400) it locks itself again after that time.
+.TP
+.B walletlock
+Lock the wallet and forget the password held in memory.
+.TP
+\fBdumpprivkey\fR \fIaddress\fR
+Show the private key of an address. Whoever has the key owns the coins.
+.TP
+.B dumpwallet
+Show all addresses and private keys. Whoever has them owns the coins.
+.TP
+\fBimportprivkey\fR \fIprivkey\fR [\fItype\fR]
+Import a private key into the wallet. One address is made for it: \fBbech32\fR (the default, the format \fBgetnewaddress\fR makes), \fBlegacy\fR, or \fBboth\fR. The two formats of one key are two separate accounts.
+.SS Sending
+.TP
+\fBsendtoaddress\fR \fIamount\fR \fIto\fR [\fIfrom\fR] [\fIfee\fR]
+Send coins.
+.I amount
+is in XEPC, or the word
+.B sendall.
+Without
+.I from
+the wallet chooses a source address with enough mature balance.
+.I fee
+is in Aldian and must be more than zero; without it the node chooses the fee.
+A fee can only be given together with
+.IR from .
+.TP
+\fBsendmessage\fR \fImessage\fR [\fIfrom\fR] [\fIfee\fR]
+Broadcast an on-chain message as a transaction to oneself.
+.TP
+\fBgetmessages\fR [\fIaddress\fR] [\fIstart\fR] [\fIend\fR]
+Fetch on-chain messages, optionally of one address and between two block heights.
+.SS Mining
+.TP
+\fBgetblocktemplate\fR \fImining_address\fR
+A block template for miners.
+.TP
+\fBsubmitblock\fR \fIfile\fR
+Submit a block from a JSON file.
+.TP
+.B getaddtowallet
+Use the default wallet address as the mining target.
+.TP
+\fBgetaddtoaddress\fR \fIaddress\fR
+Set a mining address by hand.
+.TP
+\fBgeneratetoaddress\fR \fIcount\fR \fIaddress\fR
+Mine
+.I count
+blocks to the address. This is meant for the regression test network.
+.SH EXIT STATUS
+The exit status is 0 also when the node answers with an error or cannot be reached.
+A script must look at the output: an error is written to standard error and starts with
+.RI \(lq error: \(rq.
+.SH ENVIRONMENT
+.TP
+.B XEPC_DATADIR
+Data directory. The option \fB\-datadir\fR sets it.
+.TP
+.B XEPAY_CONF
+Configuration file. The option \fB\-conf\fR sets it.
+.SH FILES
+.TP
+.I ~/.xepay/
+Data directory on Linux and other Unix systems (\fI~/.xepay\-testnet\fR and \fI~/.xepay\-regtest\fR for the other networks).
+.TP
+.I ~/Library/Application Support/Xepay/
+Data directory on macOS (an existing \fI~/.xepay\fR is kept in use).
+.TP
+.I %APPDATA%\eXepay\e
+(Windows) Data directory on Windows.
+.TP
+.I .cookie
+Login of the RPC interface, in the data directory.
+.TP
+.I xepay.conf
+Configuration file, in the data directory. See
+.BR xepay.conf (5).
+.SH EXAMPLES
+Show the state of the node and the height of the chain:
+.PP
+.RS
+.nf
+xepay getinfo
+xepay getblockcount
+.fi
+.RE
+.PP
+Create an address and show the balance of the wallet:
+.PP
+.RS
+.nf
+xepay getcreatewalletbech32
+xepay getbalance
+.fi
+.RE
+.PP
+Send 1.5 XEPC from a chosen address with a fee of 20000 Aldian:
+.PP
+.RS
+.nf
+xepay sendtoaddress 1.5 "TO_ADDRESS" "FROM_ADDRESS" 20000
+.fi
+.RE
+.PP
+Talk to the test network node:
+.PP
+.RS
+.nf
+xepay \-testnet getblockcount
+.fi
+.RE
+.SH SEE ALSO
+.BR xepayd (1),
+.BR xepay\-miner (1),
+.BR xepay.conf (5)
+.SH AUTHOR
+Aldianokto and the XEPAY contributors. Licensed under the Apache License 2.0.

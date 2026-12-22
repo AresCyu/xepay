@@ -1,0 +1,268 @@
+{
+  "description": "Key number i of a wallet: seed = SHA3-256('XEPAY_KDF_V1' || master || 0x01 || i as 8 bytes big endian); hash20 = SHA3-256(public_key || 'addr')[0..20]. The address of an account is made from the hash20 of key number 0.",
+  "kdf_domain": "XEPAY_KDF_V1",
+  "algo_id": 1,
+  "address_suffix": "addr",
+  "wallets": [
+    {
+      "master_seed": "0000000000000000000000000000000000000000000000000000000000000000",
+      "keys": [
+        {
+          "index": "0",
+          "seed": "749d905d2a00aec29fe0421b4230c0ca9445fb9dc9152d774ce437901787ca81",
+          "public_key": "042d8684dc6adb8986821e37ff8a42b9c6c8cda787283b7a461ad71488a938be",
+          "hash20": "1b9ffbb134d5ffe4f1142e4d98a5e00b954368a5"
+        },
+        {
+          "index": "1",
+          "seed": "4f1eb779dfbdac130366e37ed10fa777a53d82dcd3ed9cdda2546cd669352c04",
+          "public_key": "81fd54d1e04db099864def247cb51c23d35c4c55454bc902618c84e10689fc47",
+          "hash20": "ff08fce66c136af5bec47499af3388414fba3e16"
+        },
+        {
+          "index": "2",
+          "seed": "8e8b01be9284c81bf242394a345c8632e4c19cbfd8dd3a49ae03ada87977f899",
+          "public_key": "f3ebbb6ad22268e013825fd6ded2a3676a7f058607e80a2c0b706c75872473ea",
+          "hash20": "14b8705b9a4018ff705c11898b96fdd1f942f623"
+        },
+        {
+          "index": "3",
+          "seed": "7d88e7db2898924eeb33bf90da67e65b2cf9322cb976ee4fed56b64e13d3a40a",
+          "public_key": "7c9ee16000cb3c315479b184920ae02a2712e8bfbc1ac35e00616cd5d8bccf58",
+          "hash20": "3814a41eff6e7f56b580cdb3abb59f26b7ba0522"
+        },
+        {
+          "index": "255",
+          "seed": "3567be89c9e31c666ca6a986aa176eee4bfbc18ebc2125b13fa35e5dea0ea96a",
+          "public_key": "336bbfdc82062cd3a9cabc0afbb4a414b1f15d2f4dd9c0d537d81d69e54bf673",
+          "hash20": "de14e848eb9b0fad66239eefb53a835faa49b2f4"
+        },
+        {
+          "index": "256",
+          "seed": "09e6ede93533d0f7eb9e92ddb89768f56b35585b14ecb26dd026c2f20b1b5c0d",
+          "public_key": "e70bdcf452f05c8461d53c9c7a10f6219e7bdd97f697a748f4770526ffae34c6",
+          "hash20": "e53a645c2f8750becc8a82f33314172c0a34b250"
+        },
+        {
+          "index": "65535",
+          "seed": "a6b767385671f85334f5e4def4ebf17544fa5951b1dbcd972323ae900fea9675",
+          "public_key": "f45d2b82544207a95a9e5577949653bbce8239534e3d4dc5bbd2b55216965e55",
+          "hash20": "84a97d6210bd9b1dad7785f909ce554178eeb56e"
+        },
+        {
+          "index": "4294967296",
+          "seed": "180c4946ce96708e4d791c31d11fca387c6011afaa19f60fc9d0be42fc4ed931",
+          "public_key": "b289c4c6d4af801e36bfd3c00f4bed5e1c9d1152b3065f0242d2aa1168d65a70",
+          "hash20": "042f442a0763c366714fa2966314c726093dbca0"
+        },
+        {
+          "index": "9223372036854775808",
+          "seed": "5d207c726d694feae37be1b456535bb7dbbbcc6b6e2234fc2091008233be526b",
+          "public_key": "6325df35d4bd1712a00edf749ea629c63f4c3f7b7c165077fe340b939a334e26",
+          "hash20": "7c0fd8f6e9711d6e77fe7f653ea32211929582bb"
+        },
+        {
+          "index": "18446744073709551615",
+          "seed": "32f5a5d963b74e1b2e04ea725fe270989dfadc0e0b411958b88ee8441e03bd36",
+          "public_key": "88f0f85190d981f246df76b9fe9b053d95adf93fbe761f2314785399e7659120",
+          "hash20": "02bf2b104888c4c6234d8e9bb638a17eb4611e19"
+        }
+      ]
+    },
+    {
+      "master_seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "keys": [
+        {
+          "index": "0",
+          "seed": "b17f3ad1df51167f7533935505f4e66293f9fd5c46128596c6b251b6ec6b7763",
+          "public_key": "c6b62d678355b694bf46dd721bea23de98673e6b6b107d0af09bcd6ead55b8a5",
+          "hash20": "b67c5bf1fbe24238c2cf74978d24c315acd6551f"
+        },
+        {
+          "index": "1",
+          "seed": "185c2b94223420e72c1b9fa190024eb9a7eb67bd8686db64185c5c7854f5c6aa",
+          "public_key": "02885af6d6a8bafac337a21c42f7e3a9f978ddb9c59966647957bfb26e5d0757",
+          "hash20": "f0c62634feaeed354a38e7fe3ed6b8371fa7bc08"
+        },
+        {
+          "index": "2",
+          "seed": "71eab5044d32f7c3ab67c62cf02ba445c91529c83a387eb8d2b95f4268de35b2",
+          "public_key": "fd4309ad35cecec40169ccfa064356c54559d8f9def1a5fc6df533a5fe5abf2b",
+          "hash20": "8ef892065e6e545221cefffabe843620a4020b2d"
+        },
+        {
+          "index": "3",
+          "seed": "c16c372d286f9a1373ca27a073287daa952b57832d18fb1a13bed3c3e3db7d79",
+          "public_key": "166d4086371ad2acfeb5a27421c9c40d2064ec0b71a4cf8eeb35469a394f164a",
+          "hash20": "966aadc15300a9de228ac8da7d32bce1b86d008b"
+        },
+        {
+          "index": "255",
+          "seed": "02d3f999e7d8c259eb4ee40d943e09a536058adcff2e2d6f45095f58a8e601d7",
+          "public_key": "0385511ec9a6ee6ef3fa7bc5b6ea5e85f2a9fe438b0ca4c3ed279f1d85e8f4b5",
+          "hash20": "0028a22aaf42eb5293f4b6771894ed23842b2320"
+        },
+        {
+          "index": "256",
+          "seed": "54ebb4c21189f6324b39db6f4f2035a668311da6c26e417a6b382e429a82ed01",
+          "public_key": "82ae1a51cae44d52391ea812406632ba312f3208e8fdcff75ed69ad1cde487a5",
+          "hash20": "ae6ed2855ab1ad7c4257e69a6f126b4ebf94ff93"
+        },
+        {
+          "index": "65535",
+          "seed": "81403d29d5b06cb10d9aa6f6b8fc9d099b6a374f7ebebbeee23f26553599a75e",
+          "public_key": "97fa6eb57a3f7d70a18b98cf8a1ca4224088aca609b5952a9f81e678be2906b3",
+          "hash20": "3298d4e32666b06525984c8609062e59b67bb9be"
+        },
+        {
+          "index": "4294967296",
+          "seed": "d676351c69426be37df4551cc20b2a483e07e5b7484518295421edbf2b0fb1e8",
+          "public_key": "fa450596378996544cae2150e5a173aa6557380441a372bcc5df410dec932a92",
+          "hash20": "3885702cdee113c4b42f397cf75bd60cf3318ad8"
+        },
+        {
+          "index": "9223372036854775808",
+          "seed": "69978647ce5c592085ef50446b38b2a7fd8a9491c6a74772d705447d8ed56f51",
+          "public_key": "3ff97a4509ff656940165568a2770218ed7d6e2979c456eba5bd8e5cb99c10d1",
+          "hash20": "fef0e1b7180f3349ba112ea7d293ed78e91e5c68"
+        },
+        {
+          "index": "18446744073709551615",
+          "seed": "bf0f9424d820c7e82bee2fd7744aa1ce7010a4ca71957b4081695213c9355b1e",
+          "public_key": "e72b69dffb82d697035d33388e37071e6abf26c15316a7674b7abb0d486bfb8b",
+          "hash20": "942053594c8294841f131741c7a56db5b0e47fe6"
+        }
+      ]
+    },
+    {
+      "master_seed": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "keys": [
+        {
+          "index": "0",
+          "seed": "528113fa2568e03a9e8079b72aac656aa1005536e70bc6220b457121e9720ecd",
+          "public_key": "394ea7f427f7336a72911687009f9fedbdff92d9d9b89f0480d2eaa87d958e1b",
+          "hash20": "616ed5d114f5771c3ea3465b07b57dba7113c65b"
+        },
+        {
+          "index": "1",
+          "seed": "85ebde4862a6fd5d7236bb2d2e64fbd4b62493049bd216d0c28ce1cc7d17f0f5",
+          "public_key": "644c2f635484fdbf821f9795a60609e38394c391a7f8dd0f669e88b4c9cc54f7",
+          "hash20": "c0f411c7542c905c63d993ed95e773cbfd08a74f"
+        },
+        {
+          "index": "2",
+          "seed": "f9e1331eec9e332e932f626342e2b5dd665667fb782920a148a76fe4716c6e28",
+          "public_key": "8590bf94893074a74a96de15e720811ceb95169aff390f457e7b1289943081e5",
+          "hash20": "b0004c5ff8fe78b1f9671f1a00049cbb315296fc"
+        },
+        {
+          "index": "3",
+          "seed": "6622068feae3e89810f91a0bdc33b8c49fc86a0ae3b821394a47f71791d7cbdd",
+          "public_key": "b9e495caead947bdaf8d4fe9fecd3e217f413d13c736e05df2730461cd76d478",
+          "hash20": "a92a27d3a78cf3e2ad05e78bf93587868b3d1f5e"
+        },
+        {
+          "index": "255",
+          "seed": "a06da4c45e154eb3715eed2e37ae5e92ca378e1ab1b88d14ad06493f90ae43ae",
+          "public_key": "2fcf02d9a9f187b3ed8c9cbc900baabbad20e3ba8b3a3c241325b1c8aa46fd3a",
+          "hash20": "56b87038aba6e5ae5f68ba5c9a9c83bc4feaf500"
+        },
+        {
+          "index": "256",
+          "seed": "d44ce803aa527c88f0ece23fa833df3651a73e62f9244367ad264b27204b3fcc",
+          "public_key": "2ab871d96838eafb09cc5c49452c1c70e1a58b6ace0f372d7ab651fb567631ed",
+          "hash20": "cd6335335848ade1da4defa5664ec4b79c695c3c"
+        },
+        {
+          "index": "65535",
+          "seed": "a1a0ffd69f46f21c133fff8dbe1ee84951d56fc9833d72e31a437c3ac1b1af57",
+          "public_key": "c40c0b833bf4fe874e0eabf7e663ecca3d6de20829e582a1304b03a78d5cf310",
+          "hash20": "616e3721302f56269e5b6cb03e6aee94b084b321"
+        },
+        {
+          "index": "4294967296",
+          "seed": "a66222126cf20764f10139d8590632a0e88f7427806b3f34c7fd931b61dca413",
+          "public_key": "f42e942e7358505067ff92e225869dcf65ecf7b266927677fac49731d98a2428",
+          "hash20": "5fe1acaab49cc1254521639847096ee96216ee4a"
+        },
+        {
+          "index": "9223372036854775808",
+          "seed": "60e63b20954946bdf5bdcf64f24dc07fcd5dfedadfd92fe8fa652cde7a30263f",
+          "public_key": "1ddf6dfbd419f8dcf8cd7fe8131834fcf654dc2472136fb39d208daee8eff6a1",
+          "hash20": "d2ad26103f6d95ca7546c8ace27d882451d2072d"
+        },
+        {
+          "index": "18446744073709551615",
+          "seed": "76d515c3336aefa0c8747611c2e97f1299ada68ea5fbca208c27e0ca53e04eb5",
+          "public_key": "b7e13f407cad6e6949b933f13813788f79bdab8fb22d059b444025850ec11a85",
+          "hash20": "480e1667d4db8a07282487ec5459b6d2fa62e5bf"
+        }
+      ]
+    },
+    {
+      "master_seed": "2dfad2fb02c605944958047826a666e776096871ad1c2869b98809e95026ad46",
+      "keys": [
+        {
+          "index": "0",
+          "seed": "e4b11b63e55a9e630dd327e2d9bddad2360e2c75074fac5d2d0e1ba1044d056b",
+          "public_key": "aaa975d581584d551ec4cdbafcfc36850b3fde38819214d3b4bb4e31fcfc9e65",
+          "hash20": "587412151478c484b9af668640b56193881c4c05"
+        },
+        {
+          "index": "1",
+          "seed": "18edea0a8f96dca5c7a5efb48f50f4110c0679f4d70ec4805b1b954717385cab",
+          "public_key": "b40ec8cd74904e02cfb487f37996088f06d7e1ecdf92ee96c26d6dc882e0d4a0",
+          "hash20": "5ccfe895029cb044bf69355e2b57b94612399bc2"
+        },
+        {
+          "index": "2",
+          "seed": "06a39fd498479ded666fe3c8c39e1cb81af6d2f863c3e4e8bbff485964926bf7",
+          "public_key": "bf4bb34add0ab034946ed45b521953e8afabd8c7271189100a4aa2673d123467",
+          "hash20": "8546a5cefd37014ed0f2c5f066a9c196ee507745"
+        },
+        {
+          "index": "3",
+          "seed": "f724073137ee48255f1bca436e10cdd1ec4db0d0b26b0ca3d4fa1c24ece9a849",
+          "public_key": "0865e121e1106484b079dfa49af364ca6e1382512f57dfde3fc98ab57884951f",
+          "hash20": "797f334402175fa38849af8cd424cd2721278f61"
+        },
+        {
+          "index": "255",
+          "seed": "3d9c568677d727e7edd3f397f2d60eaee62368d73bb7f7cf8ecc8e94bb9480b6",
+          "public_key": "483f383baf252f12416c8a727c53246e8dc0d7b335667a6e17f645ce60b01653",
+          "hash20": "fc6e5a5467b59718368aa7148d3111468121183b"
+        },
+        {
+          "index": "256",
+          "seed": "a1cd17a1a7ff76b8f3a838729ed028592bfda09f80c8603586d8fe8c71e5e4bc",
+          "public_key": "f750595c23d4055c006a9b7bcf20acf71f0edfa94609df3baa1e25c480cb0739",
+          "hash20": "58a80ab56e2a7b6f5e1adebf9410a8caae0c9bac"
+        },
+        {
+          "index": "65535",
+          "seed": "c92c93f74104ec13213839d01175218f1f876fded663b8a4752b58d139a40c06",
+          "public_key": "661dbd91604b7f17a99779e0d035fde0f6dcf52803406d38b34e9df3aed254dc",
+          "hash20": "90e6a6299b590bd692e2247764ad6b80d35615b1"
+        },
+        {
+          "index": "4294967296",
+          "seed": "2360db07dd77f426b73470bb843f6320e40e9f9ceb526e34e5580aa31bbcc4ed",
+          "public_key": "b39aa6c35611cfd359522aa8826dba3b670c6f32f7499abd5879d386534c83e4",
+          "hash20": "1fd4953c51c78bccfe93cae32036b2f8b9095467"
+        },
+        {
+          "index": "9223372036854775808",
+          "seed": "4e444774304348ec5c2e5e627080553bc1fda289bd5b4ee7c1de0fe307086c87",
+          "public_key": "f3a49d0a928f1d0767494f92079ad1b7af4df1ab67fca081ae5d07d0b6d50b2d",
+          "hash20": "e661df1265de1991223e30add92f92509fe14da0"
+        },
+        {
+          "index": "18446744073709551615",
+          "seed": "04ff1381f5b86b7fd66d2918c59d997856efd9d9298ca4e16ccc02441e9ddd32",
+          "public_key": "48d2be203f35c7c8f581af90748c0ab538e865524ec50336ebd7a457f11dc276",
+          "hash20": "b5b775a1e7c810d2c3da73f7f08421e88a78c8bb"
+        }
+      ]
+    }
+  ]
+}

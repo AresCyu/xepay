@@ -1,0 +1,64 @@
+# Copyright (c) 2026 Aldianokto
+# Distributed under the Apache License, see the accompanying
+# file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
+
+# Fuzz targets for XEPAY CHAIN (cargo-fuzz / libFuzzer).
+#
+# This crate is NOT a member of the main workspace: it has its own [workspace] table and its own
+# Cargo.lock, so the fuzzing dependencies never touch the Cargo.lock of the node.
+#
+# Run (nightly Rust and cargo-fuzz are required; the maintainers run it):
+#   cargo install cargo-fuzz
+#   cargo +nightly fuzz run p2p_message
+#   cargo +nightly fuzz list
+
+[package]
+name = "xepay-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+serde_json = "1.0"
+xepay = { path = ".." }
+
+[workspace]
+
+[[bin]]
+name = "p2p_message"
+path = "fuzz_targets/p2p_message.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "p2p_framing"
+path = "fuzz_targets/p2p_framing.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tx_json"
+path = "fuzz_targets/tx_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "block_json"
+path = "fuzz_targets/block_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "address_decode"
+path = "fuzz_targets/address_decode.rs"
+test = false
+doc = false
+bench = false

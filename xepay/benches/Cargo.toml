@@ -1,0 +1,31 @@
+# Copyright (c) 2026 Aldianokto
+# Distributed under the Apache License, see the accompanying
+# file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
+
+# Benchmarks for XEPAY CHAIN (Criterion).
+#
+# This crate is NOT a member of the main workspace: it has its own [workspace] table and its own
+# Cargo.lock, so Criterion and its dependencies never touch the Cargo.lock of the node.
+#
+# Run from this folder (the maintainers run it):
+#   cd benches && cargo bench
+#   cargo bench -- xephash        # only the benchmarks whose name contains "xephash"
+
+[package]
+name = "xepay-benches"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
+serde_json = "1.0"
+xepay = { path = ".." }
+xepay-crypto = { path = "../crypto" }
+
+[workspace]
+
+[[bench]]
+name = "core"
+path = "benches/core.rs"
+harness = false
