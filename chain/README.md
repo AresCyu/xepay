@@ -10,6 +10,7 @@ Consensus constants are never written here: they live in `consensus/`. Do not ch
 
 | File | What it holds |
 |---|---|
+| `addresses.rs` | The list of addresses a chain has seen, rebuilt with a set (it was quadratic). |
 | `blockchain.rs` | The chain and its mempool (`Blockchain`). |
 | `hashrate.rs` | Estimated hash rate of the whole network, from the work in the last blocks and the time they took. |
 | `mod.rs` | The chain itself |

@@ -57,6 +57,7 @@ mod storage_durability_test;
 mod storage_recovery_test;
 mod storage_test;
 mod supply_reorg_test;
+mod address_list_test;
 mod pool_admission_test;
 mod snapshot_test;
 mod stratum_test;

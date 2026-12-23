@@ -5,6 +5,7 @@
 //! The chain itself: blocks, transactions, the chain state, validation and
 //! the proof of work check. (The consensus parameters are in `consensus`.)
 
+pub mod addresses;
 pub mod blockchain;
 pub mod hashrate;
 pub mod pow;

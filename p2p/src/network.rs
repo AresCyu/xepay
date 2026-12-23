@@ -113,7 +113,11 @@ const MAX_HEADERS_RESPONSE_BYTES: usize = 6 * 1024 * 1024;
 ///   state, which differs between forks just like the nonce)
 /// - E900: reorganization failed (for example, the side branch is not
 ///   consistent with the state that would be rolled back to)
-const STATE_MISMATCH_CODES: &[&str] = &["E021", "E022", "E017", "E900"];
+/// - E901: the block follows a difficulty adjustment boundary and the part of
+///   its branch that the difficulty depends on is not known here yet. That is
+///   a gap on this node (the blocks may never have been sent or may have left
+///   the side pool), not a rule broken by the sender.
+const STATE_MISMATCH_CODES: &[&str] = &["E021", "E022", "E017", "E900", "E901"];
 
 /// Return true when orphan-related debug logging is enabled. The
 /// default is off, matching the reference node's behaviour where
