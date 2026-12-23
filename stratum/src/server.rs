@@ -51,6 +51,10 @@ const AUTH_TIMEOUT: Duration = Duration::from_secs(30);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(1800);
 /// Time one write may take.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Time the node has to answer a template or a block (the RPC client has no timeout of its own).
+const NODE_TIMEOUT: Duration = Duration::from_secs(20);
+/// Time the node has to answer the question for its best block.
+const TIP_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long the previous share target is still accepted after a change.
 const TARGET_GRACE: Duration = Duration::from_secs(15);
 /// Bad messages and rejected shares of one connection per minute before it is closed.
@@ -199,9 +203,16 @@ impl<N: NodeApi> Shared<N> {
         }
         let node = Arc::clone(&self.node);
         let owned = address.to_string();
-        let block = tokio::task::spawn_blocking(move || node.template(&owned))
-            .await
-            .map_err(|e| format!("template task failed: {}", e))??;
+        // A node that does not answer must not keep the lock of the job table for ever.
+        let block = match tokio::time::timeout(
+            NODE_TIMEOUT,
+            tokio::task::spawn_blocking(move || node.template(&owned)),
+        )
+        .await
+        {
+            Ok(joined) => joined.map_err(|e| format!("template task failed: {}", e))??,
+            Err(_) => return Err("the node did not answer in time".to_string()),
+        };
         let id = format!("{:x}", self.job_counter.fetch_add(1, Ordering::SeqCst) + 1);
         let mut job = Job::from_block(id, block)?;
         job.generation = generation;
@@ -529,7 +540,18 @@ impl Conn {
                 self.vardiff.record_share();
                 let block = job.block_with_nonce(nonce);
                 let node = Arc::clone(&shared.node);
-                let verdict = tokio::task::spawn_blocking(move || node.submit(&block)).await;
+                let verdict = match tokio::time::timeout(
+                    NODE_TIMEOUT,
+                    tokio::task::spawn_blocking(move || node.submit(&block)),
+                )
+                .await
+                {
+                    Ok(joined) => joined,
+                    Err(_) => {
+                        self.reply_err(&request.id, ERR_OTHER, "the node did not answer in time");
+                        return;
+                    }
+                };
                 match verdict {
                     Ok(Ok(note)) => {
                         shared.stats.blocks.fetch_add(1, Ordering::Relaxed);
@@ -651,7 +673,10 @@ async fn watch_tip<N: NodeApi>(shared: Arc<Shared<N>>) {
     loop {
         tokio::time::sleep(Duration::from_secs(1)).await;
         let node = Arc::clone(&shared.node);
-        if let Ok(Ok(hash)) = tokio::task::spawn_blocking(move || node.best_hash()).await {
+        let asked =
+            tokio::time::timeout(TIP_TIMEOUT, tokio::task::spawn_blocking(move || node.best_hash()))
+                .await;
+        if let Ok(Ok(Ok(hash))) = asked {
             if last.as_deref() != Some(hash.as_str()) {
                 if last.is_some() {
                     let generation = shared.generation.fetch_add(1, Ordering::SeqCst) + 1;

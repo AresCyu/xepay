@@ -103,9 +103,22 @@ class DocumentedLimitsTests(unittest.TestCase):
         self.assertEqual(const(server, "MAX_NEW_ADDRESSES_PER_MINUTE"), "30")
         self.assertIn("| lookups of a new address | 30 per minute", doc)
         self.assertEqual(const(server, "WRITE_TIMEOUT"), "Duration::from_secs(10)")
+        self.assertEqual(const(server, "NODE_TIMEOUT"), "Duration::from_secs(20)")
+        self.assertEqual(const(server, "TIP_TIMEOUT"), "Duration::from_secs(5)")
+        self.assertIn("within 20 seconds (5 seconds for the best-block poll)", doc)
         self.assertEqual(const(server, "MAX_JOBS"), "4")
         self.assertEqual(const(server, "TARGET_GRACE"), "Duration::from_secs(15)")
         self.assertIn("15 seconds after a change", doc)
+
+    def test_every_call_to_the_node_has_a_timeout(self):
+        # The RPC client has no timeout of its own: without these a hung node would hold the lock
+        # of the job table (all connections) or freeze the tip watcher (stale work for everybody).
+        server = " ".join(read("stratum/src/server.rs").split())
+        self.assertIn("NODE_TIMEOUT, tokio::task::spawn_blocking(move || node.template(&owned))", server)
+        self.assertIn("NODE_TIMEOUT, tokio::task::spawn_blocking(move || node.submit(&block))", server)
+        self.assertIn("TIP_TIMEOUT, tokio::task::spawn_blocking(move || node.best_hash())", server)
+        # no call to the node outside a timeout
+        self.assertEqual(server.count("spawn_blocking(move || node."), 3)
 
     def test_the_share_difficulty_numbers_match_the_guide(self):
         vd = read("stratum/src/vardiff.rs")

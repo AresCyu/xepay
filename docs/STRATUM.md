@@ -129,6 +129,7 @@ The server is exposed to anyone who can reach the port, so:
 | different reward addresses | 64 at the same time |
 | lookups of a new address | 30 per minute for the whole server (each is a call to the node) |
 | writes | a client that does not read for 10 seconds is dropped |
+| node calls | a template or a block that the node does not answer within 20 seconds (5 seconds for the best-block poll) is given up, so a hung node cannot freeze the job table or the tip watcher |
 
 Everything a miner sends is untrusted: no `unwrap`/`expect` on it, and the address is checked locally
 before the node is asked anything. Shares are hashed in light mode (a few milliseconds each, only the

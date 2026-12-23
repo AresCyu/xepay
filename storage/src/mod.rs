@@ -90,7 +90,6 @@ use crate::consensus::genesis;
 use crate::consensus::spec;
 use crate::datadir;
 use crate::node::trace::step;
-use crate::validation;
 
 pub const BLOCKS_PER_FILE: usize = 1000;
 
@@ -396,16 +395,17 @@ fn load_chain_with(allow_repair: bool) -> std::io::Result<Blockchain> {
     // block history. The address list is used by GetStateRange to serve
     // accounts to peers during fast sync, so it must be complete even if
     // the snapshot file is missing or empty.
-    chain.addresses.push("GENESIS".to_string());
-
+    // The list is built with a set: a `Vec::contains` per address made this quadratic.
+    let mut seed = vec![crate::chain::addresses::GENESIS_ENTRY.to_string()];
     let snapshot_path = datadir::chainstate_dir().join("state_snapshot.json");
     if let Ok(data) = std::fs::read_to_string(&snapshot_path) {
         if let Ok(map) =
             serde_json::from_str::<std::collections::HashMap<String, serde_json::Value>>(&data)
         {
+            let mut known: std::collections::HashSet<String> = seed.iter().cloned().collect();
             for addr in map.keys() {
-                if !chain.addresses.contains(addr) {
-                    chain.addresses.push(addr.clone());
+                if known.insert(addr.clone()) {
+                    seed.push(addr.clone());
                 }
             }
         }
@@ -414,22 +414,7 @@ fn load_chain_with(allow_repair: bool) -> std::io::Result<Blockchain> {
     // Always walk the block history to recover addresses that are not
     // present in the snapshot. This is cheap because the chain is
     // already loaded in memory.
-    for block in chain.chain.iter() {
-        if !block.mined_for.is_empty() && !chain.addresses.contains(&block.mined_for) {
-            chain.addresses.push(block.mined_for.clone());
-        }
-        for tx in &block.transactions {
-            if validation::is_special_tx(tx) {
-                continue;
-            }
-            if !chain.addresses.contains(&tx.from) {
-                chain.addresses.push(tx.from.clone());
-            }
-            if !chain.addresses.contains(&tx.to) {
-                chain.addresses.push(tx.to.clone());
-            }
-        }
-    }
+    chain.addresses = crate::chain::addresses::collect(&chain.chain, seed);
 
     println!(
         "[node] loaded {} addresses from state snapshot and block history",

@@ -1102,23 +1102,7 @@ impl SyncState {
             },
         )?;
 
-        let mut addresses = vec!["GENESIS".to_string()];
-        for block in &chain.chain {
-            if !block.mined_for.is_empty() && !addresses.contains(&block.mined_for) {
-                addresses.push(block.mined_for.clone());
-            }
-            for tx in &block.transactions {
-                if !validation::is_special_tx(tx) {
-                    if !addresses.contains(&tx.from) {
-                        addresses.push(tx.from.clone());
-                    }
-                    if !addresses.contains(&tx.to) {
-                        addresses.push(tx.to.clone());
-                    }
-                }
-            }
-        }
-        chain.addresses = addresses;
+        chain.addresses = crate::chain::addresses::of_chain(&chain.chain);
 
         // The branch switch succeeded. Put the transactions of the abandoned
         // blocks back and keep the ones that were pending (the mempool used to
@@ -1951,24 +1935,7 @@ fn reorganize(chain: &mut Blockchain, sync_state: &mut SyncState) -> Result<(), 
     }
 
     // Rebuild the address list and mempool.
-    let mut addresses = vec!["GENESIS".to_string()];
-    for block in &chain.chain {
-        if !block.mined_for.is_empty() && !addresses.contains(&block.mined_for) {
-            addresses.push(block.mined_for.clone());
-        }
-        for tx in &block.transactions {
-            if validation::is_special_tx(tx) {
-                continue;
-            }
-            if !addresses.contains(&tx.from) {
-                addresses.push(tx.from.clone());
-            }
-            if !addresses.contains(&tx.to) {
-                addresses.push(tx.to.clone());
-            }
-        }
-    }
-    chain.addresses = addresses;
+    chain.addresses = crate::chain::addresses::of_chain(&chain.chain);
 
     // Return the transactions of the abandoned blocks to the mempool when they
     // are still valid, and keep the transactions that were already pending. The
