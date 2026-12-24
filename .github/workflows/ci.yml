@@ -51,31 +51,107 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --no-default-features --features redb --all-targets
 
-  # Release build on every platform we ship. The binaries are kept for a week.
+  # Build on every platform we ship, and the extra ones (optional: true) that must not turn the run red.
+  # The binaries are kept for a week. The same list is in release.yml (docs/CI.md).
   build:
-    name: Build (${{ matrix.os }})
+    name: Build (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    continue-on-error: ${{ matrix.optional == true }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+        include:
+          - platform: linux-x64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            ext: ""
+          - platform: linux-arm64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            ext: ""
+          - platform: macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            ext: ""
+          - platform: macos-x64
+            os: macos-latest
+            target: x86_64-apple-darwin
+            ext: ""
+          - platform: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            ext: ".exe"
+          - platform: linux-armhf
+            optional: true
+            os: ubuntu-latest
+            target: armv7-unknown-linux-gnueabihf
+            ext: ""
+            packages: gcc-arm-linux-gnueabihf
+            linker: arm-linux-gnueabihf-gcc
+          - platform: linux-i686
+            optional: true
+            os: ubuntu-latest
+            target: i686-unknown-linux-gnu
+            ext: ""
+            packages: gcc-multilib
+            linker: gcc
+          - platform: windows-i686
+            optional: true
+            os: windows-latest
+            target: i686-pc-windows-msvc
+            ext: ".exe"
+          - platform: linux-x64-debug
+            optional: true
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            ext: ""
+            dir: debug
+          - platform: linux-x64-experimental
+            optional: true
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            ext: ""
+            flags: --no-default-features --features redb
+          - platform: linux-arm64-experimental
+            optional: true
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            ext: ""
+            flags: --no-default-features --features redb
+          - platform: windows-x64-experimental
+            optional: true
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            ext: ".exe"
+            flags: --no-default-features --features redb
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release --bins
+        with:
+          key: ci-${{ matrix.platform }}
+      - name: Cross-compilation tools
+        if: matrix.packages != ''
+        run: sudo apt-get update && sudo apt-get install -y ${{ matrix.packages }}
+      - name: Linker of the target
+        if: matrix.linker != ''
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.cargo"
+          printf '[target.%s]\nlinker = "%s"\n' "${{ matrix.target }}" "${{ matrix.linker }}" >> "$HOME/.cargo/config.toml"
+      - name: Build
+        shell: bash
+        run: cargo build ${{ matrix.dir == 'debug' && ' ' || '--release' }} --bins ${{ matrix.flags }} --target ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         with:
-          name: binaries-${{ matrix.os }}
+          name: binaries-${{ matrix.platform }}
           path: |
-            target/release/xepay
-            target/release/xepayd
-            target/release/xepay-miner
-            target/release/xepay-genesis
-            target/release/xepay.exe
-            target/release/xepayd.exe
-            target/release/xepay-miner.exe
-            target/release/xepay-genesis.exe
+            target/${{ matrix.target }}/${{ matrix.dir || 'release' }}/xepay${{ matrix.ext }}
+            target/${{ matrix.target }}/${{ matrix.dir || 'release' }}/xepayd${{ matrix.ext }}
+            target/${{ matrix.target }}/${{ matrix.dir || 'release' }}/xepay-miner${{ matrix.ext }}
+            target/${{ matrix.target }}/${{ matrix.dir || 'release' }}/xepay-genesis${{ matrix.ext }}
           if-no-files-found: error
           retention-days: 7

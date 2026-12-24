@@ -47,7 +47,7 @@ class WorkflowTests(unittest.TestCase):
         # the code builds (docs/CI.md).
         ci = read(CI)
         for command in (
-            "cargo build --release --bins",
+            "--bins ${{ matrix.flags }} --target ${{ matrix.target }}",
             "cargo check --workspace",
             "cargo check --no-default-features --features redb --all-targets",
         ):
@@ -57,6 +57,13 @@ class WorkflowTests(unittest.TestCase):
             self.assertNotIn(left_out, code, left_out)
         for path in (CI, RELEASE):
             self.assertNotIn("--locked", read(path), path)
+
+    def test_ci_and_release_build_the_same_platforms(self):
+        def platforms(path):
+            return set(re.findall(r"- platform: (\S+)", read(path)))
+
+        self.assertEqual(platforms(CI), platforms(RELEASE))
+        self.assertGreaterEqual(len(platforms(CI)), 12)
 
     def test_formatting_is_left_to_the_maintainer(self):
         for path in (CI, RELEASE):

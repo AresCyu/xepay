@@ -10,7 +10,7 @@ CI only answers one question: does the code build? Formatting (`cargo fmt --all`
 |---|---|
 | Minimum Rust version | `cargo check --workspace` with Rust 1.90 (`rust-version` in `Cargo.toml`) |
 | redb engine | `cargo check --no-default-features --features redb --all-targets` (the second storage engine, `docs/STORAGE_ENGINES.md`, has to keep compiling) |
-| Build | `cargo build --release --bins` on Linux (x64 and arm64), macOS and Windows; the binaries are kept for 7 days |
+| Build | `cargo build --release --bins` for every platform of the table in the release section below (the five main ones and the extra ones; an extra one that fails does not turn the run red); the binaries are kept for 7 days |
 
 A newer push to the same branch cancels the older run.
 
