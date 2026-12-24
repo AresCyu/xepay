@@ -69,7 +69,7 @@ fn bounds(prefix: &[u8]) -> (Hash32, Hash32) {
         } else {
             (0u8, 15u8) // after the prefix: lowest and highest nibble
         };
-        if i % 2 == 0 {
+        if i.is_multiple_of(2) {
             lo[i / 2] |= l << 4; // write the high nibble of the byte
             hi[i / 2] |= h << 4; // write the high nibble of the byte
         } else {

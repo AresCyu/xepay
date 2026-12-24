@@ -142,7 +142,7 @@ pub fn save_chain(chain: &mut Blockchain) -> std::io::Result<()> {
     step("save", "block store opened");
     let total = chain.chain.len();
     for (i, block) in chain.chain.iter().enumerate() {
-        if i % 5000 == 0 || i + 3 >= total {
+        if i.is_multiple_of(5000) || i + 3 >= total {
             step(
                 "save",
                 &format!("writing block {} of {}", block.index, total),

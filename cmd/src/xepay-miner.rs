@@ -183,7 +183,7 @@ fn main() {
             while !stop.load(std::sync::atomic::Ordering::SeqCst) {
                 std::thread::sleep(std::time::Duration::from_millis(500));
                 waited += 1;
-                if waited % 2 == 0 {
+                if waited.is_multiple_of(2) {
                     // Every second: has the tip moved? (cheap read-only call)
                     if let Ok(r) = rpc::call("getbestblockhash", vec![]) {
                         if r.ok {
