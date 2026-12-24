@@ -72,4 +72,4 @@ their source.
 
 ## Lints on vendored crates
 
-A path dependency is compiled and linted like the project's own code, even when it is in `exclude`. So `cargo clippy --all-targets -- -D warnings` would stop on upstream style of the copied crates. The `lib.rs` of `ed25519-dalek`, `curve25519-dalek`, `curve25519-derive`, `fjall` and `redb` each have one line `#![allow(warnings, clippy::all)]` marked `XEPAY: lint-only`. It changes no code and no behaviour; the warnings of xepay's own crates are still errors. A newer upstream copy needs the same line again.
+A path dependency is compiled and linted like the project's own code, even when it is in `exclude`. So `cargo clippy --all-targets -- -D warnings` would stop on upstream style of the copied crates. The `lib.rs` of `ed25519-dalek`, `curve25519-dalek`, `curve25519-derive`, `fjall` and `redb` each have one line `#![allow(warnings, missing_docs, clippy::all, clippy::cargo, clippy::pedantic, clippy::nursery)]` marked `XEPAY: lint-only`. It changes no code and no behaviour; the warnings of xepay's own crates are still errors. A newer upstream copy needs the same line again.
