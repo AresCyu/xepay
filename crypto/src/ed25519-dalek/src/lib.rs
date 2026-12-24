@@ -246,6 +246,9 @@
 #![cfg_attr(docsrs, feature(doc_auto_cfg, doc_cfg, doc_cfg_hide))]
 #![cfg_attr(docsrs, doc(cfg_hide(docsrs)))]
 
+// XEPAY: lint-only change (see docs/VENDORING.md): a path dependency is linted like our own code, so
+// `cargo clippy -- -D warnings` would fail on upstream style. No code is changed.
+#![allow(warnings, clippy::all)]
 #[cfg(feature = "batch")]
 extern crate alloc;
 

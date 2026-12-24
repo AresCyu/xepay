@@ -70,6 +70,9 @@
 
 // Everything redb uses beyond core comes through `alloc`, a subset of std, so this is a no-op for
 // std builds.
+// XEPAY: lint-only change (see docs/VENDORING.md): a path dependency is linted like our own code, so
+// `cargo clippy -- -D warnings` would fail on upstream style. No code is changed.
+#![allow(warnings, clippy::all)]
 extern crate alloc;
 
 pub use db::{

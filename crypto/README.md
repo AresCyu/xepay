@@ -23,7 +23,7 @@ code xepay runs.
 
 The folders are listed in `exclude` of the workspace in `Cargo.toml`: they are dependencies, not
 members, so `cargo fmt --all`, `cargo clippy` and `cargo test` do not run on them. Their files are
-the upstream ones except that tests, test vectors and unused docs were left out, and that the
+the upstream ones except that tests, test vectors and unused docs were left out, that each `lib.rs` has one `#![allow(warnings, clippy::all)]` line marked `XEPAY: lint-only` (a path dependency is linted like our own code, and `cargo clippy -- -D warnings` would otherwise fail on upstream style), and that the
 `path` of `curve25519-dalek-derive` in `curve25519-dalek/Cargo.toml` names the folder
 `../curve25519-derive` (marked with a `XEPAY:` comment). In `ed25519-dalek/Cargo.toml` the `[dev-dependencies]` and `[[bench]]` are
 left out (they name a path dependency on `x25519-dalek` that is not copied, and cargo reads it even for a

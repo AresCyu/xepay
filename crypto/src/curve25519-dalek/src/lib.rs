@@ -49,6 +49,9 @@
 // External dependencies:
 //------------------------------------------------------------------------
 
+// XEPAY: lint-only change (see docs/VENDORING.md): a path dependency is linted like our own code, so
+// `cargo clippy -- -D warnings` would fail on upstream style. No code is changed.
+#![allow(warnings, clippy::all)]
 #[cfg(feature = "alloc")]
 #[allow(unused_imports)]
 #[macro_use]

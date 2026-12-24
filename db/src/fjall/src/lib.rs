@@ -85,6 +85,9 @@
 #![allow(dead_code)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
+// XEPAY: lint-only change (see docs/VENDORING.md): a path dependency is linted like our own code, so
+// `cargo clippy -- -D warnings` would fail on upstream style. No code is changed.
+#![allow(warnings, clippy::all)]
 macro_rules! fail_iter {
     ($e:expr) => {
         match $e {
