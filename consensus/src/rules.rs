@@ -559,7 +559,7 @@ pub fn retarget_segment_in(
 /// `retarget_after` for an explicit schedule and Xephash activation height.
 pub fn retarget_after_in(schedule: &[RuleEra], xephash_activation: u64, height: u64) -> bool {
     let (start, interval) = retarget_segment_in(schedule, xephash_activation, height);
-    height > start && (height - start) % interval == 0
+    height > start && (height - start).is_multiple_of(interval)
 }
 
 /// Largest allowed timestamp lead over the local clock (seconds) at `height`.

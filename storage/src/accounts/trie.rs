@@ -29,7 +29,7 @@ pub fn empty_root() -> Hash32 {
 
 /// Return the i-th nibble (4 bits) of a 32-byte key.
 pub(super) fn nibble(key: &Hash32, i: usize) -> u8 {
-    if i % 2 == 0 {
+    if i.is_multiple_of(2) {
         key[i / 2] >> 4 // even index: high nibble of the byte
     } else {
         key[i / 2] & 0x0f // odd index: low nibble of the byte
@@ -366,7 +366,7 @@ mod tests {
                 .wrapping_mul(6364136223846793005)
                 .wrapping_add(1442695040888963407); // next random value
             let id = (seed >> 33) % 80; // pick one of 80 keys
-            if (seed >> 20) % 5 == 0 {
+            if (seed >> 20).is_multiple_of(5) {
                 inc.remove(&k(id)); // sometimes delete
             } else {
                 inc.set(k(id), v(seed >> 40)); // otherwise insert or update

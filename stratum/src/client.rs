@@ -263,7 +263,7 @@ fn search(shared: &Shared, index: u64, threads: u64, extranonce: u16) {
                     break;
                 }
             }
-            counter = counter.checked_add(threads).unwrap_or(u64::MAX);
+            counter = counter.saturating_add(threads);
             done += 1;
             if done.is_multiple_of(256) {
                 shared.hashes.fetch_add(256, Ordering::Relaxed);

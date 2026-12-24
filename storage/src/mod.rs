@@ -193,7 +193,7 @@ fn load_chain_with(allow_repair: bool) -> std::io::Result<Blockchain> {
     // built again from them (see `repair`).
     if blocks.is_empty() && allow_repair && repair::has_block_records(store.directory()) {
         eprintln!("[node] the block index is empty but block files exist. Building it from the block files...");
-        let report = repair::repair_index(&store, &expected_genesis_hash)
+        let report = repair::repair_index(&store, expected_genesis_hash)
             .map_err(|e| Error::other(format!("building the block index failed: {}", e)))?;
         eprintln!("[node] block index built: {}", report.summary());
         for line in &report.damaged {
@@ -337,7 +337,7 @@ fn load_chain_with(allow_repair: bool) -> std::io::Result<Blockchain> {
                     e
                 ),
             }
-            let report = repair::repair_index(&store, &expected_genesis_hash)
+            let report = repair::repair_index(&store, expected_genesis_hash)
                 .map_err(|e| Error::other(format!("repairing the block index failed: {}", e)))?;
             eprintln!("[node] block index repaired: {}", report.summary());
             for line in &report.damaged {
@@ -897,7 +897,7 @@ pub fn load_blocks() -> std::io::Result<Vec<Block>> {
             offset += 4;
             if offset
                 .checked_add(len)
-                .map_or(true, |end| end > buffer.len())
+                .is_none_or(|end| end > buffer.len())
             {
                 ok = false;
                 break;

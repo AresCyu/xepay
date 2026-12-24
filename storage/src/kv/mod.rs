@@ -41,6 +41,9 @@ use fjall_engine::Engine;
 #[cfg(all(feature = "redb", not(feature = "fjall")))]
 use redb_engine::Engine;
 
+/// A list of (key, value) pairs, as returned by `entries` and `scan`.
+pub type KvEntries = Vec<(Vec<u8>, Vec<u8>)>;
+
 #[cfg(not(any(feature = "fjall", feature = "redb")))]
 compile_error!("enable one storage engine: the feature `fjall` (the default) or `redb`");
 
@@ -366,7 +369,7 @@ impl KvDb {
     }
 
     /// Every entry, in key order.
-    pub fn entries(&mut self) -> Result<Vec<(Vec<u8>, Vec<u8>)>, String> {
+    pub fn entries(&mut self) -> Result<KvEntries, String> {
         self.engine.entries()
     }
 
@@ -378,7 +381,7 @@ impl KvDb {
         prefix: &[u8],
         start: &[u8],
         limit: usize,
-    ) -> Result<Vec<(Vec<u8>, Vec<u8>)>, String> {
+    ) -> Result<KvEntries, String> {
         if limit == 0 {
             return Ok(Vec::new());
         }

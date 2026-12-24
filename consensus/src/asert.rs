@@ -310,9 +310,9 @@ fn to_be32(a: &U320) -> Option<[u8; 32]> {
         return None;
     }
     let mut out = [0u8; 32];
-    for i in 0..4 {
+    for (i, limb) in a.iter().enumerate().take(4) {
         let start = 32 - 8 * (i + 1);
-        out[start..start + 8].copy_from_slice(&a[i].to_be_bytes());
+        out[start..start + 8].copy_from_slice(&limb.to_be_bytes());
     }
     Some(out)
 }
@@ -338,12 +338,12 @@ fn shl(a: &U320, n: u32) -> Option<U320> {
     let limbs = (n / 64) as usize;
     let bits = n % 64;
     let mut out = [0u64; 5];
-    for i in 0..5 {
-        if a[i] == 0 {
+    for (i, &limb) in a.iter().enumerate() {
+        if limb == 0 {
             continue;
         }
-        let low = a[i] << bits;
-        let high = if bits == 0 { 0 } else { a[i] >> (64 - bits) };
+        let low = limb << bits;
+        let high = if bits == 0 { 0 } else { limb >> (64 - bits) };
         let at = i + limbs;
         if at >= 5 {
             return None;

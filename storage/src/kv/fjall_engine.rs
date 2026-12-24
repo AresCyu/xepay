@@ -69,7 +69,7 @@ impl Engine {
             .map_err(|e| format!("sync failed: {}", e))
     }
 
-    pub fn entries(&mut self) -> Result<Vec<(Vec<u8>, Vec<u8>)>, String> {
+    pub fn entries(&mut self) -> Result<super::KvEntries, String> {
         let mut out = Vec::new();
         for guard in self.keyspace.iter() {
             let (key, value) = guard
@@ -88,7 +88,7 @@ impl Engine {
         prefix: &[u8],
         start: &[u8],
         limit: usize,
-    ) -> Result<Vec<(Vec<u8>, Vec<u8>)>, String> {
+    ) -> Result<super::KvEntries, String> {
         let mut out = Vec::new();
         for guard in self.keyspace.range::<Vec<u8>, _>(start.to_vec()..) {
             if out.len() >= limit {
