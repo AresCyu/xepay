@@ -17,9 +17,24 @@ A newer push to the same branch cancels the older run.
 ## `release.yml` (a tag `vX.Y.Z`, or run by hand)
 
 1. The tag must be `v` + the version in `Cargo.toml`, the version must be the same in every place, and the repository checks must pass.
-2. The four binaries (`xepay`, `xepayd`, `xepay-miner`, `xepay-genesis`) are built for `linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64` and `windows-x64`. The two macOS builds run on one Apple-silicon runner; the Intel one is cross-compiled.
+2. The four binaries (`xepay`, `xepayd`, `xepay-miner`, `xepay-genesis`) are built for the platforms below. The two macOS builds run on one Apple-silicon runner; the Intel one is cross-compiled. The five main platforms must build, otherwise there is no release. The extra ones are optional: if one fails to build, it is left out and the release goes on.
+
+   | Platform | Rust target | Note |
+   |---|---|---|
+   | `linux-x64` | `x86_64-unknown-linux-gnu` | main |
+   | `linux-arm64` | `aarch64-unknown-linux-gnu` | main |
+   | `macos-x64` | `x86_64-apple-darwin` | main |
+   | `macos-arm64` | `aarch64-apple-darwin` | main |
+   | `windows-x64` | `x86_64-pc-windows-msvc` | main |
+   | `linux-armhf` | `armv7-unknown-linux-gnueabihf` | 32-bit ARM (Raspberry Pi OS 32-bit), cross-compiled |
+   | `linux-i686` | `i686-unknown-linux-gnu` | 32-bit x86 |
+   | `windows-i686` | `i686-pc-windows-msvc` | 32-bit Windows |
+   | `linux-x64-debug` | `x86_64-unknown-linux-gnu` | not optimised, with debug symbols (for bug reports and crash traces) |
+   | `linux-x64-experimental`, `linux-arm64-experimental`, `windows-x64-experimental` | as above | the second storage engine, redb (`--no-default-features --features redb`, `docs/STORAGE_ENGINES.md`) |
+
+   There is no "no wallet" build: the wallet is part of the `xepay` crate and has no feature switch.
 3. One Linux machine packs all archives with `scripts/src/release.sh` (same tar/zip tools, the time stamp of the released commit, so the archives can be reproduced). `scripts/src/release.sh` refuses to pack when `docs/release-history/release-v<version>.md` is missing or still has a TODO line.
-4. For a tag, the archives, their `.sha256` files and `SHA256SUMS` are attached to a GitHub release whose text is that release note. A tag with a `-` in it (`v0.3.0-rc1`) is marked as a pre-release.
+4. For a tag, every archive that was built, its `.sha256` file and `SHA256SUMS` are attached to a GitHub release whose text is that release note. A tag with a `-` in it (`v0.3.0-rc1`) is marked as a pre-release.
 
 Run by hand (without a tag) the workflow builds and packs everything and keeps the archives as a workflow artifact, but publishes nothing.
 

@@ -12,7 +12,9 @@
 # usage:
 #   scripts/src/release.sh <platform> [--bin-dir DIR] [--out DIR] [--skip-checks]
 #
-#   <platform>   linux-x64 | linux-arm64 | macos-x64 | macos-arm64 | windows-x64
+#   <platform>   linux-x64 | linux-arm64 | linux-armhf | linux-i686 | macos-x64 | macos-arm64 |
+#                windows-x64 | windows-i686, optionally with the suffix -debug (unoptimised build with
+#                symbols) or -experimental (redb storage engine), for example linux-x64-experimental
 #   --bin-dir    where the four binaries are (default: target/release; for a cross build use
 #                target/<triple>/release)
 #   --out        where the archive is written (default: dist)
@@ -65,10 +67,12 @@ done
 
 [ -n "$PLATFORM" ] || usage
 
-case "$PLATFORM" in
-    linux-x64|linux-arm64|macos-x64|macos-arm64) EXT=""; ARCHIVE="xepay-$PLATFORM.tar.gz" ;;
-    windows-x64) EXT=".exe"; ARCHIVE="xepay-$PLATFORM.zip" ;;
-    *) fail "unknown platform '$PLATFORM' (linux-x64, linux-arm64, macos-x64, macos-arm64, windows-x64)" ;;
+BASE="${PLATFORM%-experimental}"
+BASE="${BASE%-debug}"
+case "$BASE" in
+    linux-x64|linux-arm64|linux-armhf|linux-i686|macos-x64|macos-arm64) EXT=""; ARCHIVE="xepay-$PLATFORM.tar.gz" ;;
+    windows-x64|windows-i686) EXT=".exe"; ARCHIVE="xepay-$PLATFORM.zip" ;;
+    *) fail "unknown platform '$PLATFORM' (linux-x64, linux-arm64, linux-armhf, linux-i686, macos-x64, macos-arm64, windows-x64, windows-i686; add -debug or -experimental)" ;;
 esac
 
 # Relative paths are relative to the repository root, so the script works from any folder.

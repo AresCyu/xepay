@@ -53,10 +53,13 @@ jobs:
     needs: verify
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    # The five main platforms must build; the extra ones (optional: true) must not stop a release.
+    continue-on-error: ${{ matrix.optional == true }}
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
+          # ---- the five main platforms ----
           - platform: linux-x64
             os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
@@ -77,6 +80,52 @@ jobs:
             os: windows-latest
             target: x86_64-pc-windows-msvc
             ext: ".exe"
+          # ---- 32-bit ----
+          - platform: linux-armhf
+            optional: true
+            os: ubuntu-latest
+            target: armv7-unknown-linux-gnueabihf
+            ext: ""
+            packages: gcc-arm-linux-gnueabihf
+            linker: arm-linux-gnueabihf-gcc
+          - platform: linux-i686
+            optional: true
+            os: ubuntu-latest
+            target: i686-unknown-linux-gnu
+            ext: ""
+            packages: gcc-multilib
+            linker: gcc
+          - platform: windows-i686
+            optional: true
+            os: windows-latest
+            target: i686-pc-windows-msvc
+            ext: ".exe"
+          # ---- debug build (symbols, no optimisation) ----
+          - platform: linux-x64-debug
+            optional: true
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            ext: ""
+            dir: debug
+          # ---- experimental: the redb storage engine (docs/STORAGE_ENGINES.md) ----
+          - platform: linux-x64-experimental
+            optional: true
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            ext: ""
+            flags: --no-default-features --features redb
+          - platform: linux-arm64-experimental
+            optional: true
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            ext: ""
+            flags: --no-default-features --features redb
+          - platform: windows-x64-experimental
+            optional: true
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            ext: ".exe"
+            flags: --no-default-features --features redb
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -84,17 +133,28 @@ jobs:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
-          key: release-${{ matrix.target }}
+          key: release-${{ matrix.platform }}
+      - name: Cross-compilation tools
+        if: matrix.packages != ''
+        run: sudo apt-get update && sudo apt-get install -y ${{ matrix.packages }}
+      - name: Linker of the target
+        if: matrix.linker != ''
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.cargo"
+          printf '[target.%s]\nlinker = "%s"\n' "${{ matrix.target }}" "${{ matrix.linker }}" >> "$HOME/.cargo/config.toml"
       # The binaries: xepay, xepayd, xepay-miner, xepay-genesis (the release script checks that all four exist).
-      - run: cargo build --release --bins --target ${{ matrix.target }}
+      - name: Build
+        shell: bash
+        run: cargo build ${{ matrix.dir == 'debug' && ' ' || '--release' }} --bins ${{ matrix.flags }} --target ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         with:
           name: bin-${{ matrix.platform }}
           path: |
-            target/${{ matrix.target }}/release/xepay${{ matrix.ext }}
-            target/${{ matrix.target }}/release/xepayd${{ matrix.ext }}
-            target/${{ matrix.target }}/release/xepay-miner${{ matrix.ext }}
-            target/${{ matrix.target }}/release/xepay-genesis${{ matrix.ext }}
+            target/${{ matrix.target }}/${{ matrix.dir || 'release' }}/xepay${{ matrix.ext }}
+            target/${{ matrix.target }}/${{ matrix.dir || 'release' }}/xepayd${{ matrix.ext }}
+            target/${{ matrix.target }}/${{ matrix.dir || 'release' }}/xepay-miner${{ matrix.ext }}
+            target/${{ matrix.target }}/${{ matrix.dir || 'release' }}/xepay-genesis${{ matrix.ext }}
           if-no-files-found: error
           retention-days: 7
 
@@ -115,8 +175,10 @@ jobs:
           set -eu
           # The same time stamp in every archive: the time of the commit that is released.
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
-          for platform in linux-x64 linux-arm64 macos-x64 macos-arm64 windows-x64; do
-            scripts/src/release.sh "$platform" --bin-dir "bins/bin-$platform" --out dist
+          # Every platform that built (an extra one that failed has no folder and is left out).
+          for dir in bins/bin-*; do
+            platform="${dir#bins/bin-}"
+            scripts/src/release.sh "$platform" --bin-dir "$dir" --out dist
           done
           ls -l dist
       - uses: actions/upload-artifact@v4
@@ -139,6 +201,11 @@ jobs:
         with:
           name: archives
           path: dist
+      - name: The five main archives must exist
+        run: |
+          for archive in xepay-linux-x64.tar.gz xepay-linux-arm64.tar.gz xepay-macos-x64.tar.gz xepay-macos-arm64.tar.gz xepay-windows-x64.zip; do
+            [ -f "dist/$archive" ] || { echo "missing: $archive"; exit 1; }
+          done
       - name: One checksum file for the whole release
         run: cd dist && cat *.sha256 > SHA256SUMS && cat SHA256SUMS
       - uses: softprops/action-gh-release@v2
@@ -147,15 +214,5 @@ jobs:
           body_path: docs/release-history/release-v${{ needs.verify.outputs.version }}.md
           prerelease: ${{ contains(github.ref_name, '-') }}
           fail_on_unmatched_files: true
-          files: |
-            dist/xepay-linux-x64.tar.gz
-            dist/xepay-linux-x64.tar.gz.sha256
-            dist/xepay-linux-arm64.tar.gz
-            dist/xepay-linux-arm64.tar.gz.sha256
-            dist/xepay-macos-x64.tar.gz
-            dist/xepay-macos-x64.tar.gz.sha256
-            dist/xepay-macos-arm64.tar.gz
-            dist/xepay-macos-arm64.tar.gz.sha256
-            dist/xepay-windows-x64.zip
-            dist/xepay-windows-x64.zip.sha256
-            dist/SHA256SUMS
+          # Every archive in dist/ with its .sha256, and SHA256SUMS.
+          files: dist/*

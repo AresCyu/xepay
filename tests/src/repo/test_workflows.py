@@ -77,15 +77,42 @@ class WorkflowTests(unittest.TestCase):
     def test_release_builds_and_publishes_every_archive(self):
         text = read(RELEASE)
         for archive in RELEASE_ARCHIVES:
-            self.assertIn("dist/" + archive, text)
-            self.assertIn("dist/%s.sha256" % archive, text)
+            self.assertIn(archive, text)
             platform = archive[len("xepay-"):].replace(".tar.gz", "").replace(".zip", "")
             self.assertIn("platform: " + platform, text)
         for name in BIN_NAMES:
-            self.assertIn("release/%s${{ matrix.ext }}" % name, text)
+            self.assertIn("/%s${{ matrix.ext }}" % name, text)
         self.assertIn("scripts/src/release.sh", text)
         self.assertNotIn("--locked", text)  # Cargo.lock is not required to be complete in CI
         self.assertNotIn("--skip-checks", text)
+
+    def test_extra_platforms_are_optional_and_known_to_the_release_script(self):
+        text = read(RELEASE)
+        script = read("scripts/src/release.sh")
+        extra = {
+            "linux-armhf": "armv7-unknown-linux-gnueabihf",
+            "linux-i686": "i686-unknown-linux-gnu",
+            "windows-i686": "i686-pc-windows-msvc",
+            "linux-x64-debug": "x86_64-unknown-linux-gnu",
+            "linux-x64-experimental": "x86_64-unknown-linux-gnu",
+            "linux-arm64-experimental": "aarch64-unknown-linux-gnu",
+            "windows-x64-experimental": "x86_64-pc-windows-msvc",
+        }
+        self.assertIn("continue-on-error: ${{ matrix.optional == true }}", text)
+        for platform, target in extra.items():
+            block = text[text.index("- platform: " + platform + "\n"):]
+            block = block.split("\n          - platform:")[0].split("\n    steps:")[0]
+            self.assertIn("optional: true", block, platform)
+            self.assertIn("target: " + target, block, platform)
+            base = platform.replace("-experimental", "").replace("-debug", "")
+            self.assertIn(base, script, platform)
+        # the experimental builds use the second storage engine, the debug build is not optimised
+        self.assertEqual(text.count("flags: --no-default-features --features redb"), 3)
+        self.assertIn("dir: debug", text)
+        # the five main archives must exist before anything is published
+        publish = text[text.index("  publish:"):]
+        for archive in RELEASE_ARCHIVES:
+            self.assertIn(archive, publish)
 
     def test_release_checks_the_tag_against_the_version(self):
         text = read(RELEASE)
