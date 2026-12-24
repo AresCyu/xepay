@@ -133,7 +133,11 @@ mod tests {
 
     #[test]
     fn a_panic_line_is_one_line() {
-        let line = format_panic("rpc-conn", "rpc/src/rpc.rs:10", "bad\nCRITICAL fake\r\nline");
+        let line = format_panic(
+            "rpc-conn",
+            "rpc/src/rpc.rs:10",
+            "bad\nCRITICAL fake\r\nline",
+        );
         assert!(!line.contains('\n') && !line.contains('\r'));
         assert!(line.starts_with("PANIC thread=rpc-conn at=rpc/src/rpc.rs:10 message=bad"));
     }
@@ -151,7 +155,10 @@ mod tests {
     #[test]
     fn no_pid_file_is_a_clean_start() {
         let dir = tempfile::tempdir().expect("tempdir");
-        assert_eq!(previous_run(&dir.path().join("xepayd.pid")), PreviousRun::Clean);
+        assert_eq!(
+            previous_run(&dir.path().join("xepayd.pid")),
+            PreviousRun::Clean
+        );
     }
 
     #[test]

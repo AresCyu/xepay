@@ -96,6 +96,9 @@ mod tests {
     fn the_banner_names_the_coin_and_both_versions() {
         let b = banner();
         assert!(b.contains(VERSION));
-        assert!(b.contains(&format!("protocol {}", crate::consensus::spec::PROTOCOL_VERSION)));
+        assert!(b.contains(&format!(
+            "protocol {}",
+            crate::consensus::spec::PROTOCOL_VERSION
+        )));
     }
 }

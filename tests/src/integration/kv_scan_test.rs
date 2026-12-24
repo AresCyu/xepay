@@ -17,7 +17,9 @@ fn filled() -> (tempfile::TempDir, KvDb) {
 }
 
 fn keys(rows: &[(Vec<u8>, Vec<u8>)]) -> Vec<String> {
-    rows.iter().map(|(k, _)| String::from_utf8_lossy(k).to_string()).collect()
+    rows.iter()
+        .map(|(k, _)| String::from_utf8_lossy(k).to_string())
+        .collect()
 }
 
 #[test]

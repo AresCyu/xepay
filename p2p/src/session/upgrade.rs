@@ -40,7 +40,10 @@ pub const NODE_ENCRYPTED: u64 = 1 << 1;
 /// Is the encrypted transport switched on in this node? (default: yes)
 pub fn enabled() -> bool {
     match std::env::var("XEPAY_V2TRANSPORT") {
-        Ok(v) => !matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"),
+        Ok(v) => !matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "0" | "off" | "false" | "no"
+        ),
         Err(_) => true,
     }
 }
@@ -330,7 +333,11 @@ mod tests {
     #[test]
     fn the_bit_and_the_switch() {
         assert_eq!(NODE_ENCRYPTED, 2);
-        assert!(is_upgrade_command("encinit") && is_upgrade_command("encack") && is_upgrade_command("encgo"));
+        assert!(
+            is_upgrade_command("encinit")
+                && is_upgrade_command("encack")
+                && is_upgrade_command("encgo")
+        );
         assert!(!is_upgrade_command("version"));
     }
 }

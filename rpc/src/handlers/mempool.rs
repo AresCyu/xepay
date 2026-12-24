@@ -5,11 +5,11 @@
 //! The mempool and the transaction queue: `txpoolstatus`, `txpoolcontent`, `getmempoolinfo`, `estimatefee`, `validatemempool`.
 
 use crate::blockchain;
+use crate::rpc::{to_aldian, to_coin, RpcHandler, RpcRequest, RpcResponse, DEFAULT_FEE_XEPC};
 use crate::transaction::Transaction;
 use crate::validation;
-use serde_json::Value;
 use serde_json::json;
-use crate::rpc::{DEFAULT_FEE_XEPC, RpcHandler, RpcRequest, RpcResponse, to_aldian, to_coin};
+use serde_json::Value;
 
 impl RpcHandler {
     /// `txpoolstatus`: how many transactions are pending (in the mempool) and queued (waiting for
@@ -42,8 +42,13 @@ impl RpcHandler {
         };
         let chain = self.state.chain.blocking_read();
         let wanted = |from: &str| only.as_deref().map(|a| a == from).unwrap_or(true);
-        let (pending, pending_truncated) = txpool_group(chain.mempool.iter(), &wanted, TXPOOL_CONTENT_LIMIT);
-        let (queued, queued_truncated) = txpool_group(chain.queued.iter().map(|q| &q.tx), &wanted, TXPOOL_CONTENT_LIMIT);
+        let (pending, pending_truncated) =
+            txpool_group(chain.mempool.iter(), &wanted, TXPOOL_CONTENT_LIMIT);
+        let (queued, queued_truncated) = txpool_group(
+            chain.queued.iter().map(|q| &q.tx),
+            &wanted,
+            TXPOOL_CONTENT_LIMIT,
+        );
         RpcResponse::ok(json!({
             "pending": pending,
             "queued": queued,

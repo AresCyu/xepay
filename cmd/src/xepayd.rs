@@ -510,7 +510,10 @@ async fn check_after_unclean_shutdown(chain: &Arc<RwLock<xepay::blockchain::Bloc
         PreviousRun::Clean | PreviousRun::Unknown => return,
         PreviousRun::Unclean(pid) => pid,
     };
-    let note = format!("the previous run (pid {}) did not end cleanly; checking the last blocks", pid);
+    let note = format!(
+        "the previous run (pid {}) did not end cleanly; checking the last blocks",
+        pid
+    );
     eprintln!("[node] warning: {}", note);
     xepay::datadir::append_debug_log(&format!("RECOVERY {}", note));
     let guard = chain.read().await;
@@ -537,7 +540,11 @@ fn start_address_index(chain: Arc<RwLock<xepay::blockchain::Blockchain>>) {
     let index = match AddrIndex::open(&path) {
         Ok(i) => i,
         Err(e) => {
-            eprintln!("[index] cannot open the address index ({}): {}", path.display(), e);
+            eprintln!(
+                "[index] cannot open the address index ({}): {}",
+                path.display(),
+                e
+            );
             eprintln!("[index] the node runs without it; getaddresstxs will say so");
             return;
         }
@@ -564,7 +571,10 @@ fn start_address_index(chain: Arc<RwLock<xepay::blockchain::Blockchain>>) {
             let wait = match pass {
                 Ok(Ok(r)) => {
                     if r.removed > 0 {
-                        println!("[index] reorganization: {} block(s) taken out of the address index", r.removed);
+                        println!(
+                            "[index] reorganization: {} block(s) taken out of the address index",
+                            r.removed
+                        );
                     }
                     if r.behind && !announced_behind {
                         println!("[index] building the address index (tip {:?}) ...", r.tip);
@@ -575,11 +585,17 @@ fn start_address_index(chain: Arc<RwLock<xepay::blockchain::Blockchain>>) {
                         announced_behind = false;
                     }
                     // Still behind: go on right away (the chain lock was released in between).
-                    if r.behind { Duration::from_millis(20) } else { Duration::from_secs(2) }
+                    if r.behind {
+                        Duration::from_millis(20)
+                    } else {
+                        Duration::from_secs(2)
+                    }
                 }
                 Ok(Err(e)) => {
                     eprintln!("[index] stopped: {}", e);
-                    eprintln!("[index] delete the folder addrindex in the data directory to rebuild it");
+                    eprintln!(
+                        "[index] delete the folder addrindex in the data directory to rebuild it"
+                    );
                     return;
                 }
                 Err(e) => {

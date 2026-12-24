@@ -426,7 +426,11 @@ impl Conn {
         let user = match request.params.first().and_then(Value::as_str) {
             Some(u) => u,
             None => {
-                self.reply_err(&request.id, ERR_UNAUTHORIZED, "authorize needs [user, password]");
+                self.reply_err(
+                    &request.id,
+                    ERR_UNAUTHORIZED,
+                    "authorize needs [user, password]",
+                );
                 return false;
             }
         };
@@ -456,7 +460,8 @@ impl Conn {
         };
         println!("[stratum] {}.{} authorized", reward_address, worker);
         self.user = Some((reward_address, worker));
-        self.out.push(protocol::response_ok(&request.id, json!(true)));
+        self.out
+            .push(protocol::response_ok(&request.id, json!(true)));
         self.install_job(job, true);
         true
     }
@@ -520,14 +525,22 @@ impl Conn {
                 return;
             }
             Err(e) => {
-                self.reply_err(&request.id, ERR_OTHER, &format!("verification failed: {}", e));
+                self.reply_err(
+                    &request.id,
+                    ERR_OTHER,
+                    &format!("verification failed: {}", e),
+                );
                 return;
             }
         };
         match kind {
             ShareKind::Low => {
                 shared.stats.rejected.fetch_add(1, Ordering::Relaxed);
-                self.reject(&request.id, ERR_LOW_DIFFICULTY, "the share does not meet the target");
+                self.reject(
+                    &request.id,
+                    ERR_LOW_DIFFICULTY,
+                    "the share does not meet the target",
+                );
             }
             ShareKind::Share => {
                 shared.stats.shares.fetch_add(1, Ordering::Relaxed);
@@ -555,7 +568,10 @@ impl Conn {
                 match verdict {
                     Ok(Ok(note)) => {
                         shared.stats.blocks.fetch_add(1, Ordering::Relaxed);
-                        println!("[stratum] block found by {}.{}: {}", reward_address, worker, note);
+                        println!(
+                            "[stratum] block found by {}.{}: {}",
+                            reward_address, worker, note
+                        );
                         self.out
                             .push(protocol::response_ok(&request.id, json!(true)));
                     }
@@ -673,9 +689,11 @@ async fn watch_tip<N: NodeApi>(shared: Arc<Shared<N>>) {
     loop {
         tokio::time::sleep(Duration::from_secs(1)).await;
         let node = Arc::clone(&shared.node);
-        let asked =
-            tokio::time::timeout(TIP_TIMEOUT, tokio::task::spawn_blocking(move || node.best_hash()))
-                .await;
+        let asked = tokio::time::timeout(
+            TIP_TIMEOUT,
+            tokio::task::spawn_blocking(move || node.best_hash()),
+        )
+        .await;
         if let Ok(Ok(Ok(hash))) = asked {
             if last.as_deref() != Some(hash.as_str()) {
                 if last.is_some() {

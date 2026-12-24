@@ -4,11 +4,12 @@
 
 //! Integration tests for XEPAY.
 
+mod account_proof_test;
 mod addnode_test;
 mod addr_index_test;
+mod address_list_test;
 mod amount_unit_test;
 mod arithmetic_safety_test;
-mod account_proof_test;
 mod asert_test;
 mod audit_regression_test;
 mod base58_test;
@@ -39,28 +40,27 @@ mod mempool_eviction_test;
 mod mempool_overdraft_test;
 mod monetary_audit_test;
 mod network_limits_test;
-mod peer_scoring_test;
-mod reorg_depth_test;
 mod observability_test;
+mod peer_scoring_test;
+mod pool_admission_test;
 mod pow_test;
+mod reorg_depth_test;
 mod reorg_recovery_test;
-mod rule_era_test;
 mod rpc_auth_test;
 mod rpc_hardening_test;
 mod rpc_params_test;
+mod rule_era_test;
 mod security_hardening_test;
 mod sendtoaddress_test;
+mod snapshot_test;
 mod state_determinism_test;
 mod state_root_test;
 mod storage_audit_test;
 mod storage_durability_test;
 mod storage_recovery_test;
 mod storage_test;
-mod supply_reorg_test;
-mod address_list_test;
-mod pool_admission_test;
-mod snapshot_test;
 mod stratum_test;
+mod supply_reorg_test;
 mod timestamp_protection_test;
 mod txpool_test;
 mod uncle_test;

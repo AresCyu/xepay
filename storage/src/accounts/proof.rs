@@ -68,7 +68,10 @@ pub fn verify(root: &Hash32, key: &Hash32, proof: &[Vec<u8>]) -> Result<Option<H
     for (i, node) in proof.iter().enumerate() {
         let last = i + 1 == proof.len();
         if sha3_256(node) != expected {
-            return Err(format!("node {} does not hash to the reference of its parent", i));
+            return Err(format!(
+                "node {} does not hash to the reference of its parent",
+                i
+            ));
         }
         let rlp = Rlp::new(node);
         let count = rlp.item_count().map_err(|e| format!("node {}: {}", i, e))?;
@@ -83,7 +86,8 @@ pub fn verify(root: &Hash32, key: &Hash32, proof: &[Vec<u8>]) -> Result<Option<H
                     .and_then(|r| r.data().map(|d| d.to_vec()))
                     .map_err(|e| format!("node {}: {}", i, e))?;
                 let (leaf, nibbles) = decode_hex_prefix(&path)?;
-                let matches = pos + nibbles.len() <= 64 && nibs[pos..pos + nibbles.len()] == nibbles[..];
+                let matches =
+                    pos + nibbles.len() <= 64 && nibs[pos..pos + nibbles.len()] == nibbles[..];
                 if leaf {
                     if !last {
                         return Err("nodes after a leaf".to_string());
@@ -273,12 +277,21 @@ mod tests {
 
     #[test]
     fn hex_prefix_decoding_round_trips_the_known_vectors() {
-        assert_eq!(decode_hex_prefix(&[0x00, 0x12, 0x34]), Ok((false, vec![1, 2, 3, 4])));
+        assert_eq!(
+            decode_hex_prefix(&[0x00, 0x12, 0x34]),
+            Ok((false, vec![1, 2, 3, 4]))
+        );
         assert_eq!(decode_hex_prefix(&[0x11, 0x23]), Ok((false, vec![1, 2, 3])));
-        assert_eq!(decode_hex_prefix(&[0x20, 0x12, 0x34]), Ok((true, vec![1, 2, 3, 4])));
+        assert_eq!(
+            decode_hex_prefix(&[0x20, 0x12, 0x34]),
+            Ok((true, vec![1, 2, 3, 4]))
+        );
         assert_eq!(decode_hex_prefix(&[0x31, 0x23]), Ok((true, vec![1, 2, 3])));
         assert_eq!(decode_hex_prefix(&[]), Err("empty path".to_string()));
         assert_eq!(decode_hex_prefix(&[0x41]), Err("bad path flag".to_string()));
-        assert_eq!(decode_hex_prefix(&[0x05]), Err("bad path padding".to_string()));
+        assert_eq!(
+            decode_hex_prefix(&[0x05]),
+            Err("bad path padding".to_string())
+        );
     }
 }

@@ -92,7 +92,8 @@ impl RepairReport {
 /// The block files of `dir`, by file number.
 fn block_files(dir: &Path) -> Result<Vec<(u32, PathBuf)>, String> {
     let mut files = Vec::new();
-    let entries = std::fs::read_dir(dir).map_err(|e| format!("cannot read {}: {}", dir.display(), e))?;
+    let entries =
+        std::fs::read_dir(dir).map_err(|e| format!("cannot read {}: {}", dir.display(), e))?;
     for entry in entries {
         let entry = entry.map_err(|e| e.to_string())?;
         let name = entry.file_name().to_string_lossy().to_string();
@@ -195,9 +196,11 @@ fn scan_file(
 /// True when `dir` holds at least one block file that is not empty.
 pub fn has_block_records(dir: &Path) -> bool {
     match block_files(dir) {
-        Ok(files) => files
-            .iter()
-            .any(|(_, path)| std::fs::metadata(path).map(|m| m.len() > 0).unwrap_or(false)),
+        Ok(files) => files.iter().any(|(_, path)| {
+            std::fs::metadata(path)
+                .map(|m| m.len() > 0)
+                .unwrap_or(false)
+        }),
         Err(_) => false,
     }
 }
@@ -210,8 +213,10 @@ pub fn backup_index(blocks_dir: &Path) -> Result<PathBuf, String> {
     if target.exists() {
         return Ok(target);
     }
-    std::fs::create_dir_all(&target).map_err(|e| format!("cannot create {}: {}", target.display(), e))?;
-    let entries = std::fs::read_dir(&source).map_err(|e| format!("cannot read {}: {}", source.display(), e))?;
+    std::fs::create_dir_all(&target)
+        .map_err(|e| format!("cannot create {}: {}", target.display(), e))?;
+    let entries = std::fs::read_dir(&source)
+        .map_err(|e| format!("cannot read {}: {}", source.display(), e))?;
     for entry in entries {
         let entry = entry.map_err(|e| e.to_string())?;
         let path = entry.path();
@@ -272,8 +277,10 @@ pub fn repair_index(store: &BlockStore, expected_genesis: &str) -> Result<Repair
 
     // 3. The tree of blocks that link to genesis, with heights that go up by one.
     let entries = store.all_entries()?;
-    let status_of: HashMap<&str, BlockStatus> =
-        entries.iter().map(|e| (e.hash.as_str(), e.status)).collect();
+    let status_of: HashMap<&str, BlockStatus> = entries
+        .iter()
+        .map(|e| (e.hash.as_str(), e.status))
+        .collect();
     report.previous_tip_height = entries
         .iter()
         .filter(|e| e.status == BlockStatus::Active)
@@ -282,7 +289,10 @@ pub fn repair_index(store: &BlockStore, expected_genesis: &str) -> Result<Repair
 
     let mut children: HashMap<&str, Vec<&Record>> = HashMap::new();
     for r in &records {
-        children.entry(r.previous_hash.as_str()).or_default().push(r);
+        children
+            .entry(r.previous_hash.as_str())
+            .or_default()
+            .push(r);
     }
     let mut parent_of: HashMap<&str, &str> = HashMap::new();
     let mut visited: HashSet<&str> = HashSet::new();

@@ -139,7 +139,10 @@ pub fn install() {
     for s in [Signal::SIGSEGV, Signal::SIGBUS] {
         // SAFETY: `on_fault` only uses what is safe enough for a last-gasp report, see the module doc.
         if let Err(e) = unsafe { sigaction(s, &action) } {
-            eprintln!("warning: cannot install the fault report for {:?}: {}", s, e);
+            eprintln!(
+                "warning: cannot install the fault report for {:?}: {}",
+                s, e
+            );
         }
     }
 }
@@ -150,7 +153,8 @@ mod tests {
 
     #[test]
     fn the_report_names_signal_address_thread_and_every_frame() {
-        let maps = vec!["55d0c0a00000-55d0c0b00000 r-xp 00000000 08:01 7 /root/xepay/xepayd".to_string()];
+        let maps =
+            vec!["55d0c0a00000-55d0c0b00000 r-xp 00000000 08:01 7 /root/xepay/xepayd".to_string()];
         let text = format_report(11, 0x7f00_dead_b000, "rpc-conn", &[0x10, 0x20, 0x30], &maps);
         assert_eq!(
             text,
@@ -162,7 +166,10 @@ mod tests {
     #[test]
     fn control_characters_in_a_thread_name_cannot_forge_a_line() {
         let text = format_report(11, 0, "a\nFAULT x", &[], &[]);
-        assert_eq!(text, "FAULT signal=11 address=0x0 thread=a FAULT x frames=0");
+        assert_eq!(
+            text,
+            "FAULT signal=11 address=0x0 thread=a FAULT x frames=0"
+        );
     }
 
     #[test]
@@ -171,7 +178,10 @@ mod tests {
             ips: [0; MAX_FRAMES],
             n: MAX_FRAMES,
         };
-        let stop = collect(std::ptr::null_mut(), &mut frames as *mut Frames as *mut c_void);
+        let stop = collect(
+            std::ptr::null_mut(),
+            &mut frames as *mut Frames as *mut c_void,
+        );
         assert_eq!(stop, 5);
         assert_eq!(frames.n, MAX_FRAMES);
     }

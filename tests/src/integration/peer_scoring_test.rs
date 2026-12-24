@@ -60,14 +60,26 @@ fn a_public_address_passes_the_seed_filter_and_a_bad_one_does_not() {
     // a test network on a LAN keeps the private range, and still nothing that cannot be a node
     assert_eq!(
         filter_seed_answers(&answers, true, 100),
-        vec![sa("203.0.113.5:7555"), sa("192.168.1.9:7555"), sa("[2001:db8::1]:7555")]
+        vec![
+            sa("203.0.113.5:7555"),
+            sa("192.168.1.9:7555"),
+            sa("[2001:db8::1]:7555")
+        ]
     );
 }
 
 #[test]
 fn one_seed_cannot_fill_more_than_its_share_of_the_book() {
-    let many: Vec<SocketAddr> = (1..=200u8).map(|i| sa(&format!("203.0.113.{}:7555", i))).collect();
-    assert_eq!(filter_seed_answers(&many, false, MAX_ADDRS_PER_SEED).len(), MAX_ADDRS_PER_SEED);
+    let many: Vec<SocketAddr> = (1..=200u8)
+        .map(|i| sa(&format!("203.0.113.{}:7555", i)))
+        .collect();
+    assert_eq!(
+        filter_seed_answers(&many, false, MAX_ADDRS_PER_SEED).len(),
+        MAX_ADDRS_PER_SEED
+    );
     assert_eq!(filter_seed_answers(&many, false, 0).len(), 0);
-    assert_eq!(filter_seed_answers(&[], false, 10), Vec::<SocketAddr>::new());
+    assert_eq!(
+        filter_seed_answers(&[], false, 10),
+        Vec::<SocketAddr>::new()
+    );
 }

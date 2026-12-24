@@ -92,7 +92,8 @@ impl Metrics {
         let mut current = counter.load(Ordering::Relaxed);
         loop {
             let next = current.saturating_add(n);
-            match counter.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+            match counter.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed)
+            {
                 Ok(_) => break,
                 Err(seen) => current = seen,
             }
@@ -105,11 +106,17 @@ impl Metrics {
 pub fn render_prometheus(m: &Metrics, extra: &[(&str, &str, u64)]) -> String {
     let mut out = String::new();
     for (name, help, value) in extra {
-        out.push_str(&format!("# HELP {} {}\n# TYPE {} gauge\n{} {}\n", name, help, name, name, value));
+        out.push_str(&format!(
+            "# HELP {} {}\n# TYPE {} gauge\n{} {}\n",
+            name, help, name, name, value
+        ));
     }
     for (name, help, value) in m.snapshot() {
         let full = format!("xepay_{}_total", name);
-        out.push_str(&format!("# HELP {} {}\n# TYPE {} counter\n{} {}\n", full, help, full, full, value));
+        out.push_str(&format!(
+            "# HELP {} {}\n# TYPE {} counter\n{} {}\n",
+            full, help, full, full, value
+        ));
     }
     out
 }
@@ -152,7 +159,9 @@ mod tests {
         Metrics::add(&m.blocks_connected, 7);
         let text = render_prometheus(&m, &[("xepay_height", "Height of the active chain", 120)]);
         assert!(text.contains("# TYPE xepay_height gauge\nxepay_height 120\n"));
-        assert!(text.contains("# TYPE xepay_blocks_connected_total counter\nxepay_blocks_connected_total 7\n"));
+        assert!(text.contains(
+            "# TYPE xepay_blocks_connected_total counter\nxepay_blocks_connected_total 7\n"
+        ));
         assert!(text.ends_with('\n'));
     }
 }

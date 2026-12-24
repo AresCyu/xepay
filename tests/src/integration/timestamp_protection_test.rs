@@ -23,8 +23,8 @@ use xepay::block::Block;
 use xepay::blockchain::{median_time_past, Blockchain};
 use xepay::consensus::rules;
 use xepay::p2p::sync::{
-    future_verdict, rollback_to_height, BlockOutcome, FutureVerdict, SyncState, FUTURE_BLOCK_WAIT_SECS,
-    MAX_FUTURE_BLOCKS,
+    future_verdict, rollback_to_height, BlockOutcome, FutureVerdict, SyncState,
+    FUTURE_BLOCK_WAIT_SECS, MAX_FUTURE_BLOCKS,
 };
 use xepay::pow;
 use xepay::utils::now_millis;
@@ -48,7 +48,10 @@ fn limit_secs(height: u64) -> u64 {
 
 /// The same block with the timestamp `ts_ms` and a valid proof of work for it.
 fn remined_at(block: &Block, ts_ms: u128) -> Block {
-    assert!(ts_ms > block.timestamp, "the helper only moves a timestamp forward");
+    assert!(
+        ts_ms > block.timestamp,
+        "the helper only moves a timestamp forward"
+    );
     assert!(
         !rules::xephash_active(block.index),
         "this helper searches the header-hash rule only"
@@ -119,7 +122,8 @@ fn a_block_too_far_ahead_waits_and_is_not_rejected() {
         assert!(sync.side_chain_pool.is_empty());
         assert!(sync.orphan_pool.is_empty());
         // The same block again is not kept twice.
-        let again = SyncState::process_block(&mut chain, early, Some(8), &mut sync).expect("process");
+        let again =
+            SyncState::process_block(&mut chain, early, Some(8), &mut sync).expect("process");
         assert_eq!(again, BlockOutcome::Deferred);
         assert_eq!(sync.future_blocks.len(), 1);
     });
@@ -230,9 +234,15 @@ fn the_clock_of_a_node_only_decides_how_long_a_block_waits() {
                             // A node whose clock is right sees the block as early ...
     assert_eq!(future_verdict(ts, now, limit), FutureVerdict::Wait);
     // ... a node whose clock is 10 minutes ahead accepts it at once ...
-    assert_eq!(future_verdict(ts, now + 600_000, limit), FutureVerdict::Current);
+    assert_eq!(
+        future_verdict(ts, now + 600_000, limit),
+        FutureVerdict::Current
+    );
     // ... and a node whose clock is an hour BEHIND waits, it does not call it invalid.
-    assert_eq!(future_verdict(ts, now - 3_600_000, limit), FutureVerdict::Wait);
+    assert_eq!(
+        future_verdict(ts, now - 3_600_000, limit),
+        FutureVerdict::Wait
+    );
     // Only a block further ahead than limit + wait is a rejection.
     let edge = now + (limit + FUTURE_BLOCK_WAIT_SECS) as u128 * 1000;
     assert_eq!(future_verdict(edge, now, limit), FutureVerdict::Wait);
@@ -240,11 +250,23 @@ fn the_clock_of_a_node_only_decides_how_long_a_block_waits() {
     // The limit itself is still allowed, to the millisecond.
     let at_limit = now + limit as u128 * 1000;
     assert_eq!(future_verdict(at_limit, now, limit), FutureVerdict::Current);
-    assert_eq!(future_verdict(at_limit + 1, now, limit), FutureVerdict::Wait);
+    assert_eq!(
+        future_verdict(at_limit + 1, now, limit),
+        FutureVerdict::Wait
+    );
     // Extreme values do not overflow.
-    assert_eq!(future_verdict(u128::MAX, u128::MAX, limit), FutureVerdict::Current);
-    assert_eq!(future_verdict(0, u128::MAX, u64::MAX), FutureVerdict::Current);
-    assert_eq!(future_verdict(u128::MAX, 0, u64::MAX), FutureVerdict::TooFar);
+    assert_eq!(
+        future_verdict(u128::MAX, u128::MAX, limit),
+        FutureVerdict::Current
+    );
+    assert_eq!(
+        future_verdict(0, u128::MAX, u64::MAX),
+        FutureVerdict::Current
+    );
+    assert_eq!(
+        future_verdict(u128::MAX, 0, u64::MAX),
+        FutureVerdict::TooFar
+    );
     assert_eq!(future_verdict(u128::MAX, 0, 600), FutureVerdict::TooFar);
 }
 
@@ -279,7 +301,10 @@ fn a_timestamp_not_earlier_than_the_parent_is_never_below_the_median_time_past()
         }
         // And one earlier than the parent is refused, even when it is above the median.
         cand.timestamp = parent.timestamp - 1;
-        assert!((cand.timestamp / 1000) as i64 >= mtp_secs, "above the median");
+        assert!(
+            (cand.timestamp / 1000) as i64 >= mtp_secs,
+            "above the median"
+        );
         assert_eq!(
             validation::rule_block_timestamp_monotonic(&parent, &cand)
                 .unwrap_err()
@@ -346,6 +371,9 @@ fn genesis_and_block_hashes_are_the_same_before_and_after_a_replay() {
         }
         let after: Vec<String> = chain.chain.iter().map(|b| b.hash.clone()).collect();
         assert_eq!(before, after, "no hash changed");
-        assert_eq!(chain.chain[0].hash, genesis_fresh.hash, "genesis is identical");
+        assert_eq!(
+            chain.chain[0].hash, genesis_fresh.hash,
+            "genesis is identical"
+        );
     });
 }

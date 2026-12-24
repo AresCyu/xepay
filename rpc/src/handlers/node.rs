@@ -4,17 +4,17 @@
 
 //! The node itself: `stop`, `getinfo`, `getsupplyinfo`, `getblockchaininfo`, `getmetrics`.
 
-use crate::blockchain::Blockchain;
 use crate::blockchain;
+use crate::blockchain::Blockchain;
 use crate::consensus;
 use crate::datadir;
 use crate::node::metrics;
 use crate::p2p::network::lock_registry;
 use crate::pow;
+use crate::rpc::{to_aldian, to_coin, RpcHandler, RpcRequest, RpcResponse};
 use crate::storage;
 use serde_json::json;
 use std::sync::atomic::Ordering;
-use crate::rpc::{RpcHandler, RpcRequest, RpcResponse, to_aldian, to_coin};
 
 impl RpcHandler {
     pub(in crate::rpc) fn m_stop(&mut self) -> RpcResponse {
@@ -211,9 +211,17 @@ impl RpcHandler {
         if prometheus {
             let gauges = [
                 ("xepay_height", "Height of the active chain", height),
-                ("xepay_mempool_size", "Transactions in the mempool", mempool_size),
+                (
+                    "xepay_mempool_size",
+                    "Transactions in the mempool",
+                    mempool_size,
+                ),
                 ("xepay_peers", "Connected peers", peers),
-                ("xepay_uptime_seconds", "Seconds since the node started", uptime),
+                (
+                    "xepay_uptime_seconds",
+                    "Seconds since the node started",
+                    uptime,
+                ),
             ];
             return RpcResponse::ok(json!({
                 "format": "prometheus",

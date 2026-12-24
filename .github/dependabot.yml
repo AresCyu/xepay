@@ -1,0 +1,12 @@
+# Copyright (c) 2026 Aldianokto
+# Distributed under the Apache License, see the accompanying
+# file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
+
+# Only the actions used by the workflows are kept up to date automatically. Rust crates are NOT
+# updated by a bot: dependencies change by hand, with Cargo.lock and deny.toml (AGENTS.md, rule 11).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

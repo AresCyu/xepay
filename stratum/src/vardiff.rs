@@ -59,7 +59,10 @@ impl VarDiff {
         let wanted = elapsed.as_secs_f64() / TARGET_SECS_PER_SHARE as f64;
         let got = f64::from(self.shares).max(0.5);
         // More shares than wanted: negative logarithm, a smaller shift, a harder share.
-        let step = (wanted / got).log2().round().clamp(-(MAX_STEP as f64), MAX_STEP as f64) as i64;
+        let step = (wanted / got)
+            .log2()
+            .round()
+            .clamp(-(MAX_STEP as f64), MAX_STEP as f64) as i64;
         self.shares = 0;
         self.window_start = now;
         let next = (i64::from(self.shift) + step).clamp(i64::from(MIN_SHIFT), i64::from(MAX_SHIFT));

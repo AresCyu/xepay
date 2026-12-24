@@ -4,17 +4,17 @@
 
 //! Mining: `getblocktemplate`, `submitblock`, `generatetoaddress`.
 
-use crate::blockchain::Blockchain;
 use crate::blockchain;
+use crate::blockchain::Blockchain;
 use crate::consensus;
 use crate::node::trace::step;
 use crate::p2p::network::NetworkCommand;
 use crate::pow;
+use crate::rpc::{optional_u64_param, to_aldian, to_coin, RpcHandler, RpcRequest, RpcResponse};
 use crate::storage;
 use crate::validation;
 use serde_json::json;
 use std::sync::atomic::Ordering;
-use crate::rpc::{RpcHandler, RpcRequest, RpcResponse, optional_u64_param, to_aldian, to_coin};
 
 impl RpcHandler {
     /// `getnetworkhashrate [nblocks] [height]`: estimated hash rate of the network.
@@ -268,7 +268,10 @@ impl RpcHandler {
                 // crash cannot leave a half-applied block behind.
                 let candidates = chain.mempool.clone();
                 // Include stale blocks as uncles when the rules allow it.
-                step("mine", &format!("looking for uncles for block {}", next_index));
+                step(
+                    "mine",
+                    &format!("looking for uncles for block {}", next_index),
+                );
                 let forks = crate::storage::load_uncle_candidates(chain.height());
                 step("mine", "uncle candidates loaded");
                 let uncles = chain.select_uncles(&forks, next_index);
@@ -312,7 +315,10 @@ impl RpcHandler {
                 }
             };
 
-            step("mine", &format!("proof of work starts for block {}", next_index));
+            step(
+                "mine",
+                &format!("proof of work starts for block {}", next_index),
+            );
             if !pow::mine_interruptible(&mut block, nbits, Some(&self.state.interrupt)) {
                 println!("[rpc] mining interrupted at height {}", next_index);
                 break;

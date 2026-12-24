@@ -33,7 +33,8 @@ fn committed(n: u64) -> (tempfile::TempDir, StateDB) {
     let mut db = StateDB::open(&dir.path().join("s")).expect("open");
     db.begin_block().expect("begin");
     for i in 0..n {
-        db.update_account(&format!("acct{}", i), &acc(1_000 + i, i)).expect("update");
+        db.update_account(&format!("acct{}", i), &acc(1_000 + i, i))
+            .expect("update");
     }
     let pending = db.pending_root().expect("pending root");
     db.commit_block(1, "h1", &pending).expect("commit");
@@ -49,7 +50,12 @@ fn every_account_has_a_proof_that_matches_the_state_root() {
         let account = db.get_account(&address).expect("read").expect("exists");
         let nodes = db.prove_account(&address).expect("prove");
         let proved = proof::verify(&root, &account_leaf_key(&address), &nodes);
-        assert_eq!(proved, Ok(Some(account_leaf_value(&account))), "{}", address);
+        assert_eq!(
+            proved,
+            Ok(Some(account_leaf_value(&account))),
+            "{}",
+            address
+        );
     }
 }
 
@@ -89,9 +95,11 @@ fn a_proof_made_before_a_change_does_not_verify_against_the_new_root() {
     let pending = db.pending_root().expect("pending root");
     db.commit_block(2, "h2", &pending).expect("commit");
     let new_root = root_bytes(&db);
-    assert!(proof::verify(&new_root, &account_leaf_key("acct5"), &old_nodes)
-        .expect_err("a proof of the old state")
-        .contains("does not hash"));
+    assert!(
+        proof::verify(&new_root, &account_leaf_key("acct5"), &old_nodes)
+            .expect_err("a proof of the old state")
+            .contains("does not hash")
+    );
     let new_nodes = db.prove_account("acct5").expect("prove");
     let account = db.get_account("acct5").expect("read").expect("exists");
     assert_eq!(
@@ -127,5 +135,6 @@ fn no_proof_is_given_while_a_block_is_open() {
         .expect_err("no proof while a block is open")
         .contains("a block is open"));
     db.abort_block();
-    db.prove_account("acct1").expect("a proof after the block was aborted");
+    db.prove_account("acct1")
+        .expect("a proof after the block was aborted");
 }

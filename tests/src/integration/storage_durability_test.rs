@@ -116,8 +116,12 @@ fn the_lock_messages_of_the_store_and_of_redb_are_recognised() {
     // "lock" in its name.
     assert!(!is_lock_error("Corruption: bad block contents"));
     assert!(!is_lock_error("DB corrupted: invalid block header"));
-    assert!(!is_lock_error("IO error: `/x/plain' exists but is not a directory"));
-    assert!(!is_lock_error("IO error: /root/.xepay/blocks/blk00000.dat: No such file"));
+    assert!(!is_lock_error(
+        "IO error: `/x/plain' exists but is not a directory"
+    ));
+    assert!(!is_lock_error(
+        "IO error: /root/.xepay/blocks/blk00000.dat: No such file"
+    ));
 }
 
 #[test]

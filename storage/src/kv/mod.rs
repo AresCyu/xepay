@@ -212,7 +212,14 @@ fn engine_of(dir: &Path) -> Result<Option<String>, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             // No marker: a LevelDB of the earliest builds has a CURRENT file; anything else is not
             // known.
-            Ok(Some(if dir.join("CURRENT").is_file() { LEGACY_ENGINE } else { "unknown-engine" }.to_string()))
+            Ok(Some(
+                if dir.join("CURRENT").is_file() {
+                    LEGACY_ENGINE
+                } else {
+                    "unknown-engine"
+                }
+                .to_string(),
+            ))
         }
         Err(e) => Err(format!("cannot read {}: {}", marker.display(), e)),
     }
@@ -237,12 +244,24 @@ pub fn set_aside(dir: &Path) -> Result<Option<PathBuf>, String> {
         n += 1;
         target = dir.with_file_name(format!("{}.{}.{}", name, found, n));
     }
-    std::fs::rename(dir, &target)
-        .map_err(|e| format!("cannot move {} to {}: {}", dir.display(), target.display(), e))?;
+    std::fs::rename(dir, &target).map_err(|e| {
+        format!(
+            "cannot move {} to {}: {}",
+            dir.display(),
+            target.display(),
+            e
+        )
+    })?;
     match std::fs::remove_file(marker_path(dir)) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(format!("cannot remove the marker of {}: {}", dir.display(), e)),
+        Err(e) => {
+            return Err(format!(
+                "cannot remove the marker of {}: {}",
+                dir.display(),
+                e
+            ))
+        }
     }
     Ok(Some(target))
 }

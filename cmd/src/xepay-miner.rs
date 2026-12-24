@@ -20,7 +20,10 @@ use xepay::transaction::Transaction;
 
 /// Run the Stratum server until the process is stopped.
 fn run_stratum_server(listen: &str) {
-    println!("[miner] Stratum server for the node at {}", rpc::DEFAULT_RPC_ADDR);
+    println!(
+        "[miner] Stratum server for the node at {}",
+        rpc::DEFAULT_RPC_ADDR
+    );
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

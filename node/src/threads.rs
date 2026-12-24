@@ -135,7 +135,11 @@ mod tests {
         assert_eq!(ladder.first(), Some(&(256 * 1024 * 1024)));
         assert_eq!(ladder.last(), Some(&MIN_HEAVY_STACK));
         assert!(ladder.windows(2).all(|w| w[1] * 2 == w[0]));
-        assert_eq!(stack_ladder(1024), vec![MIN_HEAVY_STACK], "a request below the minimum is raised");
+        assert_eq!(
+            stack_ladder(1024),
+            vec![MIN_HEAVY_STACK],
+            "a request below the minimum is raised"
+        );
     }
 
     #[test]

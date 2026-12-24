@@ -23,9 +23,9 @@
 //!   oldest entry goes first.
 
 use crate::block::Block;
-use crate::validation::{self, ValidationError};
 use crate::pow;
 use crate::transaction::Transaction;
+use crate::validation::{self, ValidationError};
 
 /// Memory the orphan pool may use (estimated, `block_bytes`).
 pub const MAX_ORPHAN_BYTES: usize = 32 * 1024 * 1024;

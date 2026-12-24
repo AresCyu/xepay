@@ -5,9 +5,9 @@
 //! Checkpoints: `getcheckpoints`, `getcheckpoint`, `generatecheckpoints`.
 
 use crate::blockchain;
-use serde_json::Value;
-use serde_json::json;
 use crate::rpc::{RpcHandler, RpcRequest, RpcResponse};
+use serde_json::json;
+use serde_json::Value;
 
 impl RpcHandler {
     /// Print a whole checkpoint table for the active chain: one entry every

@@ -459,13 +459,19 @@ fn print_help() {
     println!("  decoderawtransaction \"<txid>\"       decode a transaction in a readable format");
     println!("  testmempoolaccept \"<txid>\"          test whether a transaction would be accepted into the mempool");
     println!("  getmempoolinfo                      mempool summary");
-    println!("  dumpsnapshot <name>                 save all accounts to <datadir>/snapshots/<name>");
+    println!(
+        "  dumpsnapshot <name>                 save all accounts to <datadir>/snapshots/<name>"
+    );
     println!("  verifysnapshot <name>               check a snapshot file against its root and this chain");
     println!("  getaccountproof <address> [hash]    account with a Merkle proof against the state root of the tip");
     println!("  getaddresstxs <address> [limit] [cursor]   history of an address, newest first (needs xepayd -addrindex)");
     println!("  txpoolstatus                        pending and queued transaction counts");
-    println!("  txpoolcontent [address]             pending and queued transactions by sender and nonce");
-    println!("  getmetrics [json|prometheus]        node counters since start (blocks, peers, RPC)");
+    println!(
+        "  txpoolcontent [address]             pending and queued transactions by sender and nonce"
+    );
+    println!(
+        "  getmetrics [json|prometheus]        node counters since start (blocks, peers, RPC)"
+    );
     println!("  getnonce [address]                  next expected nonce for an address");
     println!("  getlistwallet                       list all addresses in the wallet");
     println!("  getcreatewallet                     create a new Legacy (Base58Check) address in the wallet");

@@ -8,7 +8,8 @@
 
 use tempfile::tempdir;
 use xepay::storage::kv::{
-    marker_path, set_aside, KvBatch, KvDb, ENGINE, ENGINE_MISMATCH, LEGACY_ENGINE, LEGACY_ENGINE_MARKER,
+    marker_path, set_aside, KvBatch, KvDb, ENGINE, ENGINE_MISMATCH, LEGACY_ENGINE,
+    LEGACY_ENGINE_MARKER,
 };
 
 #[test]
@@ -55,7 +56,12 @@ fn entries_come_back_in_key_order_and_start_at_the_first() {
     let keys = db.keys().expect("keys");
     assert_eq!(
         keys,
-        vec![b"\x00meta".to_vec(), b"a".to_vec(), b"b".to_vec(), b"c".to_vec()]
+        vec![
+            b"\x00meta".to_vec(),
+            b"a".to_vec(),
+            b"b".to_vec(),
+            b"c".to_vec()
+        ]
     );
     let entries = db.entries().expect("entries");
     assert_eq!(entries.len(), 4);
@@ -132,7 +138,11 @@ fn an_empty_value_is_refused_by_every_write_path_and_nothing_is_written() {
     batch.put(b"good", b"1");
     batch.put(b"bad", b"");
     let refused = db.write(batch, true);
-    assert!(matches!(&refused, Err(m) if m.contains("empty value")), "{:?}", refused);
+    assert!(
+        matches!(&refused, Err(m) if m.contains("empty value")),
+        "{:?}",
+        refused
+    );
     assert_eq!(db.get(b"good"), Ok(None));
     assert_eq!(db.get(b"empty"), Ok(None));
 }
@@ -151,7 +161,9 @@ fn many_writes_and_a_full_pass_over_them_stay_consistent() {
     db.flush().expect("flush");
     let entries = db.entries().expect("entries");
     assert_eq!(entries.len(), 500);
-    assert!(entries.iter().all(|(_, v)| v.as_slice() == 19u32.to_be_bytes()));
+    assert!(entries
+        .iter()
+        .all(|(_, v)| v.as_slice() == 19u32.to_be_bytes()));
 }
 
 #[test]
@@ -232,9 +244,12 @@ fn a_database_of_another_engine_is_moved_aside_and_a_new_one_opens() {
         db.put(b"k", b"v").expect("put");
         db.flush().expect("flush");
     }
-    std::fs::write(marker_path(&path), format!("{}\n", LEGACY_ENGINE)).expect("marker of the old engine");
+    std::fs::write(marker_path(&path), format!("{}\n", LEGACY_ENGINE))
+        .expect("marker of the old engine");
 
-    let moved = set_aside(&path).expect("set aside").expect("a folder was moved");
+    let moved = set_aside(&path)
+        .expect("set aside")
+        .expect("a folder was moved");
     assert_eq!(moved, dir.path().join(format!("db.{}", LEGACY_ENGINE)));
     assert!(moved.is_dir(), "nothing was deleted");
     assert!(!path.exists());
@@ -281,7 +296,13 @@ fn a_synced_write_leaves_its_files_the_marker_and_the_lock_on_disk() {
     assert!(!names.is_empty(), "the engine wrote its files");
     // The marker and the lock are NOT inside the directory (an engine may refuse a file it does not
     // know); they are next to it.
-    assert!(!names.iter().any(|n| n.contains("XEPAY") || n.ends_with(".engine") || n.ends_with(".lock")), "{:?}", names);
+    assert!(
+        !names
+            .iter()
+            .any(|n| n.contains("XEPAY") || n.ends_with(".engine") || n.ends_with(".lock")),
+        "{:?}",
+        names
+    );
     assert!(marker_path(&path).is_file());
     assert!(xepay::storage::kv::lock_path(&path).is_file());
 }
@@ -298,7 +319,9 @@ fn a_database_that_is_open_cannot_be_opened_a_second_time() {
         "{:?}",
         second.err()
     );
-    assert!(xepay::storage::block_index::is_lock_error(&second.err().unwrap()));
+    assert!(xepay::storage::block_index::is_lock_error(
+        &second.err().unwrap()
+    ));
     drop(first);
     // Let go, and it opens again.
     drop(KvDb::open(&path).expect("open after the first was dropped"));
@@ -320,7 +343,10 @@ fn a_marker_that_an_earlier_build_wrote_inside_the_directory_is_moved_out() {
 
     let mut db = KvDb::open(&path).expect("a directory with the old marker opens");
     assert_eq!(db.get(b"k"), Ok(Some(b"v".to_vec())));
-    assert!(!path.join(LEGACY_ENGINE_MARKER).exists(), "the old marker is gone from the directory");
+    assert!(
+        !path.join(LEGACY_ENGINE_MARKER).exists(),
+        "the old marker is gone from the directory"
+    );
     let marker = std::fs::read_to_string(marker_path(&path)).expect("the new marker");
     assert_eq!(marker.trim(), ENGINE);
 }

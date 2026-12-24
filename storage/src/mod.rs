@@ -143,7 +143,10 @@ pub fn save_chain(chain: &mut Blockchain) -> std::io::Result<()> {
     let total = chain.chain.len();
     for (i, block) in chain.chain.iter().enumerate() {
         if i % 5000 == 0 || i + 3 >= total {
-            step("save", &format!("writing block {} of {}", block.index, total));
+            step(
+                "save",
+                &format!("writing block {} of {}", block.index, total),
+            );
         }
         store
             .write_block(block, BlockStatus::Active)
@@ -329,7 +332,10 @@ fn load_chain_with(allow_repair: bool) -> std::io::Result<Blockchain> {
             );
             match repair::backup_index(store.directory()) {
                 Ok(dir) => eprintln!("[node] the old index was copied to {}", dir.display()),
-                Err(e) => eprintln!("[node] WARNING: the old index could not be copied first: {}", e),
+                Err(e) => eprintln!(
+                    "[node] WARNING: the old index could not be copied first: {}",
+                    e
+                ),
             }
             let report = repair::repair_index(&store, &expected_genesis_hash)
                 .map_err(|e| Error::other(format!("repairing the block index failed: {}", e)))?;
@@ -458,7 +464,10 @@ fn load_chain_with(allow_repair: bool) -> std::io::Result<Blockchain> {
         let loaded = crate::storage::snapshot::read_file(&name)
             .and_then(|s| crate::storage::snapshot::load_into(&mut chain, &s).map(|_| s.height));
         match loaded {
-            Ok(height) => println!("[node] state loaded from snapshot {} (height {})", name, height),
+            Ok(height) => println!(
+                "[node] state loaded from snapshot {} (height {})",
+                name, height
+            ),
             Err(e) => {
                 eprintln!("[node] FATAL: cannot load snapshot {}: {}", name, e);
                 eprintln!("[node] Remove -loadsnapshot to continue (the state is rebuilt from the blocks if it was left incomplete).");
@@ -805,7 +814,10 @@ pub fn save_state_snapshot(chain: &Blockchain) -> std::io::Result<()> {
 
     step("save", "snapshot: accounts read, building the json");
     let json = serde_json::to_string_pretty(&accounts).map_err(Error::other)?;
-    step("save", &format!("snapshot: json built, {} bytes", json.len()));
+    step(
+        "save",
+        &format!("snapshot: json built, {} bytes", json.len()),
+    );
     datadir::write_atomic(
         &datadir::chainstate_dir().join("state_snapshot.json"),
         json.as_bytes(),

@@ -4,10 +4,10 @@
 
 //! Ed25519 key pairs and the deterministic key chain of a wallet.
 
+use crate::sha3_256;
 use ed25519_dalek::SigningKey;
 use rand::rngs::OsRng;
 use rand::RngCore;
-use crate::sha3_256;
 
 use super::{wipe, ALGO_ED25519, KDF_DOMAIN, PUBLIC_KEY_SIZE, SECRET_KEY_SIZE};
 

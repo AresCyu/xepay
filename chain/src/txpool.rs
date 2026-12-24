@@ -83,7 +83,11 @@ impl Blockchain {
     pub fn add_transaction_or_queue(&mut self, tx: Transaction) -> Result<Placement, String> {
         if self.fault.is_some() || validation::is_special_tx(&tx) {
             // the normal path gives the right error
-            return self.add_transaction_checked(tx).map(|_| Placement::Pending { promoted: Vec::new() });
+            return self
+                .add_transaction_checked(tx)
+                .map(|_| Placement::Pending {
+                    promoted: Vec::new(),
+                });
         }
         let expected = self.next_pending_nonce(&tx.from);
         match expected {
@@ -170,9 +174,10 @@ impl Blockchain {
         let mut rounds = self.queued.len();
         while rounds > 0 {
             rounds -= 1;
-            let next = self.queued.iter().position(|q| {
-                self.next_pending_nonce(&q.tx.from) == Some(q.tx.nonce)
-            });
+            let next = self
+                .queued
+                .iter()
+                .position(|q| self.next_pending_nonce(&q.tx.from) == Some(q.tx.nonce));
             let pos = match next {
                 Some(p) => p,
                 None => break,

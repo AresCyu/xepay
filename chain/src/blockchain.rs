@@ -746,14 +746,18 @@ impl Blockchain {
     /// it. Era lengths come from the rule schedule segment by segment (the same
     /// arithmetic as `rules::reward_reductions_in`), so a schedule that changes
     /// the era length is followed. `None` when no height reaches it.
-    pub fn first_height_without_reward_in(schedule: &[crate::consensus::rules::RuleEra]) -> Option<u64> {
+    pub fn first_height_without_reward_in(
+        schedule: &[crate::consensus::rules::RuleEra],
+    ) -> Option<u64> {
         let needed = Self::reductions_until_no_reward();
         if needed == u64::MAX {
             return None;
         }
         let mut steps: u64 = 0;
         let mut start: u64 = 0;
-        let mut interval = crate::consensus::rules::BASE_RULES.subsidy_halving_interval.max(1);
+        let mut interval = crate::consensus::rules::BASE_RULES
+            .subsidy_halving_interval
+            .max(1);
         for era in schedule {
             let in_segment = era.activation_height.saturating_sub(start) / interval;
             if steps.saturating_add(in_segment) >= needed {

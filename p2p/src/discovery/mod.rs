@@ -4,8 +4,8 @@
 
 //! Finding peers: the address book, DNS seeds, saved anchors, manual `addnode` entries and the peer list files.
 
-pub mod addr_book;
 pub mod addnode;
+pub mod addr_book;
 pub mod anchors;
 pub mod dns_seed;
 pub mod natpmp;

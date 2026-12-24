@@ -29,14 +29,21 @@ impl RpcHandler {
             None | Some(Value::Null) => DEFAULT_PAGE,
             Some(v) => match v.as_u64().and_then(|n| usize::try_from(n).ok()) {
                 Some(n) if (1..=MAX_PAGE).contains(&n) => n,
-                _ => return RpcResponse::err(&format!("limit must be a number from 1 to {}", MAX_PAGE)),
+                _ => {
+                    return RpcResponse::err(&format!(
+                        "limit must be a number from 1 to {}",
+                        MAX_PAGE
+                    ))
+                }
             },
         };
         let cursor = match req.params.get(2) {
             None | Some(Value::Null) => None,
             Some(v) => match v.as_str() {
                 Some(c) if !c.is_empty() => Some(c.to_string()),
-                _ => return RpcResponse::err("cursor must be the next_cursor of an earlier answer"),
+                _ => {
+                    return RpcResponse::err("cursor must be the next_cursor of an earlier answer")
+                }
             },
         };
         let index = match addr_index::global() {
@@ -66,7 +73,11 @@ impl RpcHandler {
         drop(idx);
         let more = rows.len() > limit;
         let page: Vec<&Entry> = rows.iter().take(limit).collect();
-        let next_cursor = if more { page.last().map(|e| e.cursor.clone()) } else { None };
+        let next_cursor = if more {
+            page.last().map(|e| e.cursor.clone())
+        } else {
+            None
+        };
         let mut out: Vec<Value> = Vec::with_capacity(page.len());
         for e in page {
             // An entry whose block the chain no longer has (a reorganization in this very
@@ -120,7 +131,10 @@ fn describe(chain: &[crate::block::Block], e: &Entry) -> Option<Value> {
                 // The key chain: the key that signed, and the one that has to sign the next.
                 let signed_with = address::pubkey_hash20(&tx.public_key).map(hex::encode).ok();
                 obj.insert("key_hash".into(), json!(signed_with));
-                obj.insert("next_key_hash".into(), json!(hex::encode(&tx.next_auth_hash)));
+                obj.insert(
+                    "next_key_hash".into(),
+                    json!(hex::encode(&tx.next_auth_hash)),
+                );
             }
         }
         Role::Miner => {

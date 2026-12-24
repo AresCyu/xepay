@@ -37,8 +37,13 @@ fn chain_with_blocks(n: usize) -> Blockchain {
 
 fn capture(chain: &Blockchain) -> Snapshot {
     let tip = chain.chain.last().expect("tip");
-    Snapshot::capture(&chain.state, spec::current_network().name(), tip.index, &tip.hash)
-        .expect("capture")
+    Snapshot::capture(
+        &chain.state,
+        spec::current_network().name(),
+        tip.index,
+        &tip.hash,
+    )
+    .expect("capture")
 }
 
 fn rich_account(balance: u64) -> Account {
@@ -159,6 +164,10 @@ fn a_snapshot_ahead_of_the_chain_is_refused() {
         let mut snap = capture(&chain);
         snap.height = 99;
         let err = snapshot::load_into(&mut chain, &snap).expect_err("no such block");
-        assert!(err.contains("has no block 99") || err.contains("state root"), "{}", err);
+        assert!(
+            err.contains("has no block 99") || err.contains("state root"),
+            "{}",
+            err
+        );
     });
 }

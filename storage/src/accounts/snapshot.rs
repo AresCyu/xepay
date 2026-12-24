@@ -65,7 +65,9 @@ fn number(text: &str, name: &str) -> Result<u64, String> {
 }
 
 fn valid_address(address: &str) -> bool {
-    !address.is_empty() && !address.starts_with('\0') && !address.chars().any(|c| c.is_whitespace() || c.is_control())
+    !address.is_empty()
+        && !address.starts_with('\0')
+        && !address.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
 impl Snapshot {
@@ -79,7 +81,9 @@ impl Snapshot {
         let (accounts, pubkeys) = state.export_all()?;
         let state_root = crate::storage::state::root_of_entries(&accounts, &pubkeys);
         if state_root != state.state_root() {
-            return Err("the trie root differs from the stored accounts; run -reindex first".to_string());
+            return Err(
+                "the trie root differs from the stored accounts; run -reindex first".to_string(),
+            );
         }
         let snapshot = Snapshot {
             network: network.to_string(),
@@ -89,8 +93,16 @@ impl Snapshot {
             accounts,
             pubkeys,
         };
-        if let Some(bad) = snapshot.accounts.keys().chain(snapshot.pubkeys.keys()).find(|a| !valid_address(a)) {
-            return Err(format!("address \"{}\" cannot be written to a snapshot", bad));
+        if let Some(bad) = snapshot
+            .accounts
+            .keys()
+            .chain(snapshot.pubkeys.keys())
+            .find(|a| !valid_address(a))
+        {
+            return Err(format!(
+                "address \"{}\" cannot be written to a snapshot",
+                bad
+            ));
         }
         Ok(snapshot)
     }
@@ -112,7 +124,11 @@ impl Snapshot {
         out.push_str(&format!("accounts={}\n", self.accounts.len()));
         out.push_str(&format!("pubkeys={}\n", self.pubkeys.len()));
         for (address, account) in &self.accounts {
-            out.push_str(&format!("A {} {}\n", address, hex::encode(rlp::encode(account))));
+            out.push_str(&format!(
+                "A {} {}\n",
+                address,
+                hex::encode(rlp::encode(account))
+            ));
         }
         for (address, key) in &self.pubkeys {
             out.push_str(&format!("P {} {}\n", address, hex::encode(key)));
@@ -142,20 +158,30 @@ impl Snapshot {
         let mut pubkeys = BTreeMap::new();
         for line in lines {
             let mut parts = line.split(' ');
-            let (kind, address, data) = match (parts.next(), parts.next(), parts.next(), parts.next()) {
-                (Some(k), Some(a), Some(d), None) => (k, a, d),
-                _ => return Err(format!("snapshot: malformed line \"{}\"", line.chars().take(40).collect::<String>())),
-            };
+            let (kind, address, data) =
+                match (parts.next(), parts.next(), parts.next(), parts.next()) {
+                    (Some(k), Some(a), Some(d), None) => (k, a, d),
+                    _ => {
+                        return Err(format!(
+                            "snapshot: malformed line \"{}\"",
+                            line.chars().take(40).collect::<String>()
+                        ))
+                    }
+                };
             if !valid_address(address) {
                 return Err(format!("snapshot: bad address \"{}\"", address));
             }
-            let bytes = hex::decode(data).map_err(|_| format!("snapshot: bad hex for {}", address))?;
+            let bytes =
+                hex::decode(data).map_err(|_| format!("snapshot: bad hex for {}", address))?;
             match kind {
                 "A" => {
                     let account: Account = rlp::decode(&bytes)
                         .map_err(|e| format!("snapshot: bad account {}: {}", address, e))?;
                     if rlp::encode(&account).to_vec() != bytes {
-                        return Err(format!("snapshot: account {} is not in canonical form", address));
+                        return Err(format!(
+                            "snapshot: account {} is not in canonical form",
+                            address
+                        ));
                     }
                     if accounts.insert(address.to_string(), account).is_some() {
                         return Err(format!("snapshot: duplicate account {}", address));
@@ -220,7 +246,9 @@ impl Snapshot {
             ));
         }
         if block.state_root != self.state_root {
-            return Err("the snapshot state root differs from the one in the block header".to_string());
+            return Err(
+                "the snapshot state root differs from the one in the block header".to_string(),
+            );
         }
         Ok(())
     }
@@ -241,7 +269,9 @@ pub fn path_for(name: &str) -> Result<std::path::PathBuf, String> {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-');
     if !ok {
-        return Err("the snapshot name must be a plain file name (letters, digits, . _ -)".to_string());
+        return Err(
+            "the snapshot name must be a plain file name (letters, digits, . _ -)".to_string(),
+        );
     }
     Ok(snapshots_dir().join(name))
 }
@@ -293,7 +323,9 @@ pub fn load_into(chain: &mut Blockchain, snapshot: &Snapshot) -> Result<(), Stri
         })?
         .clone();
     snapshot.check_against_block(&block, network)?;
-    chain.state.import_all(&snapshot.accounts, &snapshot.pubkeys)?;
+    chain
+        .state
+        .import_all(&snapshot.accounts, &snapshot.pubkeys)?;
     let root = chain.state.state_root();
     if root != snapshot.state_root {
         return Err("internal error: the database root differs after the import".to_string());
@@ -378,7 +410,11 @@ mod tests {
     #[test]
     fn a_duplicate_or_stray_line_is_refused() {
         let text = sample().encode();
-        let first_account = text.lines().find(|l| l.starts_with("A ")).unwrap().to_string();
+        let first_account = text
+            .lines()
+            .find(|l| l.starts_with("A "))
+            .unwrap()
+            .to_string();
         let doubled = format!("{}{}\n", text, first_account);
         assert!(Snapshot::decode(&doubled).is_err());
         let stray = format!("{}hello\n", text);
@@ -399,7 +435,11 @@ mod tests {
     fn an_account_in_a_non_canonical_form_is_refused() {
         let text = sample().encode();
         // a trailing zero byte after the RLP item
-        let line = text.lines().find(|l| l.starts_with("A GENESIS")).unwrap().to_string();
+        let line = text
+            .lines()
+            .find(|l| l.starts_with("A GENESIS"))
+            .unwrap()
+            .to_string();
         let tampered = text.replace(&line, &format!("{}00", line));
         assert!(Snapshot::decode(&tampered).is_err());
     }
@@ -422,9 +462,15 @@ mod tests {
         block.state_root = s.state_root.clone();
         // the check of the activation height depends on the network the test runs on; the
         // network name and the hash are checked first and must fail in every case below
-        assert!(s.check_against_block(&block, "test").is_err(), "other network");
+        assert!(
+            s.check_against_block(&block, "test").is_err(),
+            "other network"
+        );
         let mut other = block.clone();
         other.hash = "cd".repeat(32);
-        assert!(s.check_against_block(&other, "main").is_err(), "other block");
+        assert!(
+            s.check_against_block(&other, "main").is_err(),
+            "other block"
+        );
     }
 }

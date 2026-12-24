@@ -51,11 +51,35 @@ const VECTORS: &[(&str, u32, i128, i128, u32)] = &[
     ("one_half_life_early", 0x1d00ffff, -2100, 100, 0x1c7fff80),
     ("two_half_lives_late", 0x1d00ffff, 10800, 240, 0x1d03fffc),
     ("half_of_a_half_life_late", 0x1d00ffff, 2550, 50, 0x1d016a00),
-    ("quarter_of_a_half_life_early", 0x1d00ffff, -150, 50, 0x1d00d747),
+    (
+        "quarter_of_a_half_life_early",
+        0x1d00ffff,
+        -150,
+        50,
+        0x1d00d747,
+    ),
     ("fraction_cubic_term", 0x1c0a1234, 1339, 7, 0x1c0cc587),
-    ("very_late_hits_the_limit", 0x1d00ffff, 1440150, 10, 0x1e0fffff),
-    ("very_early_hits_the_floor", 0x1d00ffff, 0, 96000, 0x01010000),
-    ("easy_anchor_cannot_pass_the_limit", 0x1e0fffff, 3750, 10, 0x1e0fffff),
+    (
+        "very_late_hits_the_limit",
+        0x1d00ffff,
+        1440150,
+        10,
+        0x1e0fffff,
+    ),
+    (
+        "very_early_hits_the_floor",
+        0x1d00ffff,
+        0,
+        96000,
+        0x01010000,
+    ),
+    (
+        "easy_anchor_cannot_pass_the_limit",
+        0x1e0fffff,
+        3750,
+        10,
+        0x1e0fffff,
+    ),
     ("first_block_after_anchor", 0x1d123456, 0, 0, 0x1d123456),
 ];
 
@@ -81,10 +105,18 @@ fn asert_is_not_active_on_any_network() {
     assert!(!asert::active_after(0));
     assert!(!asert::active_after(u64::MAX));
     assert_eq!(
-        asert::nbits_from_view(1_000_000, &|_| Some(1_700_000_000_000), &|_| Some(0x1d00ffff), 15),
+        asert::nbits_from_view(
+            1_000_000,
+            &|_| Some(1_700_000_000_000),
+            &|_| Some(0x1d00ffff),
+            15
+        ),
         None
     );
-    assert_eq!(asert::header_nbits_ok(1_000_000, 0x1d00ffff, 0x1d00ffff, 15), None);
+    assert_eq!(
+        asert::header_nbits_ok(1_000_000, 0x1d00ffff, 0x1d00ffff, 15),
+        None
+    );
     assert_eq!(asert::validate_params(), Ok(()));
 }
 
@@ -103,8 +135,16 @@ fn one_half_life_of_delay_doubles_the_target_and_of_surplus_halves_it() {
     let base = target_f64(0x1d00ffff);
     let late = target_f64(rule(0x1d00ffff, SPACING * 100 + HALF_LIFE, 100));
     let early = target_f64(rule(0x1d00ffff, SPACING * 100 - HALF_LIFE, 100));
-    assert!((late / base - 2.0).abs() < 0.002, "late ratio {}", late / base);
-    assert!((early / base - 0.5).abs() < 0.001, "early ratio {}", early / base);
+    assert!(
+        (late / base - 2.0).abs() < 0.002,
+        "late ratio {}",
+        late / base
+    );
+    assert!(
+        (early / base - 0.5).abs() < 0.001,
+        "early ratio {}",
+        early / base
+    );
 }
 
 #[test]
@@ -161,7 +201,13 @@ fn view_from(extra_secs: u128) -> (impl Fn(u64) -> Option<u128>, impl Fn(u64) ->
         let extra = if i >= 200 { extra_secs * 1000 } else { 0 };
         Some(BASE_MS + u128::from(i) * 15_000 + extra)
     };
-    let nb = |i: u64| -> Option<u32> { if i > 400 { None } else { Some(0x1d00ffff) } };
+    let nb = |i: u64| -> Option<u32> {
+        if i > 400 {
+            None
+        } else {
+            Some(0x1d00ffff)
+        }
+    };
     (ts, nb)
 }
 
@@ -171,10 +217,19 @@ fn the_first_asert_block_carries_the_anchor_nbits_and_a_branch_on_schedule_keeps
     let (ts, nb) = view_from(0);
     let limit = main_limit();
     // tip = the anchor (block 100): the next block is the first ASERT block.
-    assert_eq!(asert::nbits_from_view_in(&p, 100, &ts, &nb, 15, &limit), Some(0x1d00ffff));
+    assert_eq!(
+        asert::nbits_from_view_in(&p, 100, &ts, &nb, 15, &limit),
+        Some(0x1d00ffff)
+    );
     // On schedule the target stays.
-    assert_eq!(asert::nbits_from_view_in(&p, 150, &ts, &nb, 15, &limit), Some(0x1d00ffff));
-    assert_eq!(asert::nbits_from_view_in(&p, 400, &ts, &nb, 15, &limit), Some(0x1d00ffff));
+    assert_eq!(
+        asert::nbits_from_view_in(&p, 150, &ts, &nb, 15, &limit),
+        Some(0x1d00ffff)
+    );
+    assert_eq!(
+        asert::nbits_from_view_in(&p, 400, &ts, &nb, 15, &limit),
+        Some(0x1d00ffff)
+    );
 }
 
 #[test]
@@ -182,10 +237,25 @@ fn a_view_that_is_below_the_anchor_or_incomplete_gives_no_answer() {
     let p = setting();
     let (ts, nb) = view_from(0);
     let limit = main_limit();
-    assert_eq!(asert::nbits_from_view_in(&p, 99, &ts, &nb, 15, &limit), None);
-    assert_eq!(asert::nbits_from_view_in(&p, 401, &ts, &nb, 15, &limit), None);
-    let no_anchor = |i: u64| -> Option<u32> { if i == 100 { None } else { Some(0x1d00ffff) } };
-    assert_eq!(asert::nbits_from_view_in(&p, 150, &ts, &no_anchor, 15, &limit), None);
+    assert_eq!(
+        asert::nbits_from_view_in(&p, 99, &ts, &nb, 15, &limit),
+        None
+    );
+    assert_eq!(
+        asert::nbits_from_view_in(&p, 401, &ts, &nb, 15, &limit),
+        None
+    );
+    let no_anchor = |i: u64| -> Option<u32> {
+        if i == 100 {
+            None
+        } else {
+            Some(0x1d00ffff)
+        }
+    };
+    assert_eq!(
+        asert::nbits_from_view_in(&p, 150, &ts, &no_anchor, 15, &limit),
+        None
+    );
 }
 
 #[test]
@@ -248,7 +318,11 @@ fn the_none_setting_is_valid_and_the_anchor_is_the_parent_of_the_first_asert_blo
     assert_eq!(asert::validate_params(), Ok(()));
     assert_eq!(setting().anchor_height(), 100);
     assert_eq!(
-        AsertParams { activation_height: 0, half_life_secs: 1 }.anchor_height(),
+        AsertParams {
+            activation_height: 0,
+            half_life_secs: 1
+        }
+        .anchor_height(),
         0
     );
 }

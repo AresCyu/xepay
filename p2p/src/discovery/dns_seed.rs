@@ -65,7 +65,10 @@ pub async fn resolve_seed(seed: &str) -> Vec<SocketAddr> {
             return Vec::new();
         }
         Err(_) => {
-            eprintln!("[dns_seed] {} did not answer within {:?}", host, SEED_LOOKUP_TIMEOUT);
+            eprintln!(
+                "[dns_seed] {} did not answer within {:?}",
+                host, SEED_LOOKUP_TIMEOUT
+            );
             return Vec::new();
         }
     };

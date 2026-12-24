@@ -57,7 +57,11 @@ fn coinbase_and_genesis_transactions_and_empty_miners_add_nothing() {
 
 #[test]
 fn the_seed_is_kept_in_front_and_its_members_are_not_added_twice() {
-    let seed = vec!["GENESIS".to_string(), "snap1".to_string(), "alice".to_string()];
+    let seed = vec![
+        "GENESIS".to_string(),
+        "snap1".to_string(),
+        "alice".to_string(),
+    ];
     let blocks = vec![block("alice", &[("snap1", "new")])];
     assert_eq!(
         collect(&blocks, seed),

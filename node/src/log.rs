@@ -91,7 +91,10 @@ pub fn init_from_env() -> Vec<String> {
         match value.trim().to_ascii_lowercase().as_str() {
             "json" => set_json(true),
             "text" => set_json(false),
-            _ => problems.push(format!("XEPAY_LOG_FORMAT={:?} is not text or json, using text", value)),
+            _ => problems.push(format!(
+                "XEPAY_LOG_FORMAT={:?} is not text or json, using text",
+                value
+            )),
         }
     }
     problems
@@ -115,7 +118,10 @@ pub fn format_line(
     if json {
         let mut map = serde_json::Map::new();
         map.insert("time".into(), serde_json::Value::String(time));
-        map.insert("level".into(), serde_json::Value::String(level.name().into()));
+        map.insert(
+            "level".into(),
+            serde_json::Value::String(level.name().into()),
+        );
         map.insert("target".into(), serde_json::Value::String(target.into()));
         map.insert("msg".into(), serde_json::Value::String(msg.into()));
         for (k, v) in fields {
@@ -126,7 +132,13 @@ pub fn format_line(
         }
         return serde_json::Value::Object(map).to_string();
     }
-    let mut line = format!("{} {:<5} {} {}", time, level.name().to_ascii_uppercase(), target, one_line(msg));
+    let mut line = format!(
+        "{} {:<5} {} {}",
+        time,
+        level.name().to_ascii_uppercase(),
+        target,
+        one_line(msg)
+    );
     for (k, v) in fields {
         line.push(' ');
         line.push_str(k);
@@ -143,7 +155,9 @@ pub fn format_line(
 /// Text lines are one line each: a newline in a message or a value (for example from a peer) would
 /// otherwise let a remote party forge extra log lines.
 fn one_line(text: &str) -> String {
-    text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
+    text.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
 }
 
 fn iso_time(time_ms: u128) -> String {
@@ -205,15 +219,33 @@ mod tests {
 
     #[test]
     fn a_text_line_has_time_level_target_message_and_fields() {
-        let line = format_line(T, Level::Info, "p2p", "block connected", &[("height", "120".into())], false);
+        let line = format_line(
+            T,
+            Level::Info,
+            "p2p",
+            "block connected",
+            &[("height", "120".into())],
+            false,
+        );
         assert!(line.starts_with("2026-12-13T"), "{}", line);
-        assert!(line.contains(" INFO  p2p block connected height=120"), "{}", line);
+        assert!(
+            line.contains(" INFO  p2p block connected height=120"),
+            "{}",
+            line
+        );
         assert!(line.contains('Z'));
     }
 
     #[test]
     fn a_value_with_spaces_is_quoted() {
-        let line = format_line(T, Level::Warn, "rpc", "bad call", &[("why", "no such method".into())], false);
+        let line = format_line(
+            T,
+            Level::Warn,
+            "rpc",
+            "bad call",
+            &[("why", "no such method".into())],
+            false,
+        );
         assert!(line.ends_with("why=\"no such method\""), "{}", line);
     }
 
@@ -234,7 +266,14 @@ mod tests {
 
     #[test]
     fn a_json_line_is_one_valid_object() {
-        let line = format_line(T, Level::Debug, "node", "hello \"world\"", &[("n", "1".into())], true);
+        let line = format_line(
+            T,
+            Level::Debug,
+            "node",
+            "hello \"world\"",
+            &[("n", "1".into())],
+            true,
+        );
         assert!(!line.contains('\n'));
         let v: serde_json::Value = serde_json::from_str(&line).expect("valid json");
         assert_eq!(v["level"], "debug");
@@ -245,7 +284,14 @@ mod tests {
 
     #[test]
     fn a_field_cannot_overwrite_the_fixed_json_keys() {
-        let line = format_line(T, Level::Info, "p2p", "real", &[("msg", "fake".into()), ("level", "error".into())], true);
+        let line = format_line(
+            T,
+            Level::Info,
+            "p2p",
+            "real",
+            &[("msg", "fake".into()), ("level", "error".into())],
+            true,
+        );
         let v: serde_json::Value = serde_json::from_str(&line).expect("valid json");
         assert_eq!(v["msg"], "real");
         assert_eq!(v["level"], "info");

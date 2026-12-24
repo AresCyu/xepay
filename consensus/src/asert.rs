@@ -201,9 +201,21 @@ pub fn header_nbits_ok_in(
 }
 
 /// `header_nbits_ok_in` for the running network.
-pub fn header_nbits_ok(prev_index: u64, prev_nbits: u32, nbits: u32, spacing_secs: u64) -> Option<bool> {
+pub fn header_nbits_ok(
+    prev_index: u64,
+    prev_nbits: u32,
+    nbits: u32,
+    spacing_secs: u64,
+) -> Option<bool> {
     let p = params()?;
-    header_nbits_ok_in(&p, prev_index, prev_nbits, nbits, spacing_secs, &pow_limit_bytes())
+    header_nbits_ok_in(
+        &p,
+        prev_index,
+        prev_nbits,
+        nbits,
+        spacing_secs,
+        &pow_limit_bytes(),
+    )
 }
 
 /// The rule on compact values with an explicit proof-of-work limit: the `nbits`
@@ -379,7 +391,10 @@ mod tests {
     #[test]
     fn limb_helpers_round_trip() {
         let a = from_be32(&t(0x0123_4567_89ab_cdef_0011_2233_4455_6677));
-        assert_eq!(to_be32(&a), Some(t(0x0123_4567_89ab_cdef_0011_2233_4455_6677)));
+        assert_eq!(
+            to_be32(&a),
+            Some(t(0x0123_4567_89ab_cdef_0011_2233_4455_6677))
+        );
         let up = shl(&a, 77).unwrap();
         assert_eq!(shr(&up, 77), a);
         assert_eq!(shl(&[0; 5], 4000), Some([0; 5]));

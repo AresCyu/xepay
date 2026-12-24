@@ -80,8 +80,16 @@ fn with_temp_datadir<F: FnOnce()>(f: F) {
 fn the_tail_check_accepts_a_good_chain_and_counts_the_blocks() {
     with_temp_datadir(|| {
         let chain = Blockchain::new();
-        assert_eq!(crash::tail_check(&chain, 6), Ok(1), "only the genesis block exists");
-        assert_eq!(crash::tail_check(&chain, 0), Ok(1), "a count of 0 still checks the tip");
+        assert_eq!(
+            crash::tail_check(&chain, 6),
+            Ok(1),
+            "only the genesis block exists"
+        );
+        assert_eq!(
+            crash::tail_check(&chain, 0),
+            Ok(1),
+            "a count of 0 still checks the tip"
+        );
     });
 }
 

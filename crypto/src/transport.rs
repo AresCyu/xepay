@@ -416,8 +416,14 @@ mod tests {
             "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f"
         );
         let expected = "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742";
-        assert_eq!(hex::encode(alice.shared_secret(&bob.public).expect("ok")), expected);
-        assert_eq!(hex::encode(bob.shared_secret(&alice.public).expect("ok")), expected);
+        assert_eq!(
+            hex::encode(alice.shared_secret(&bob.public).expect("ok")),
+            expected
+        );
+        assert_eq!(
+            hex::encode(bob.shared_secret(&alice.public).expect("ok")),
+            expected
+        );
     }
 
     #[test]
@@ -461,7 +467,9 @@ mod tests {
     #[test]
     fn data_larger_than_a_record_is_split_and_joined() {
         let (mut a, mut b) = pair();
-        let data: Vec<u8> = (0..(RECORD_MAX_PLAIN * 3 + 123)).map(|i| (i % 251) as u8).collect();
+        let data: Vec<u8> = (0..(RECORD_MAX_PLAIN * 3 + 123))
+            .map(|i| (i % 251) as u8)
+            .collect();
         let wire = a.encrypt(&data).expect("encrypt");
         assert_eq!(b.decrypt(&wire).expect("decrypt"), data);
     }

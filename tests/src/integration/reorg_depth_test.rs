@@ -5,8 +5,9 @@
 //! The reorganization depth limit (`checkpoint::reorg_depth_ok_in`): prepared and switched off.
 
 use xepay::blockchain::checkpoint::{
-    max_reorg_depth, reorg_allowed, reorg_depth_ok_in, validate_max_reorg_depth, validate_reorg_limits,
-    MAX_REORG_DEPTH_MAIN, MAX_REORG_DEPTH_REGTEST, MAX_REORG_DEPTH_TEST, MIN_REORG_DEPTH_LIMIT,
+    max_reorg_depth, reorg_allowed, reorg_depth_ok_in, validate_max_reorg_depth,
+    validate_reorg_limits, MAX_REORG_DEPTH_MAIN, MAX_REORG_DEPTH_REGTEST, MAX_REORG_DEPTH_TEST,
+    MIN_REORG_DEPTH_LIMIT,
 };
 
 #[test]
@@ -35,7 +36,10 @@ fn a_limit_is_checked_to_the_block() {
 #[test]
 fn a_limit_below_the_minimum_is_refused() {
     assert_eq!(validate_max_reorg_depth(None), Ok(()));
-    assert_eq!(validate_max_reorg_depth(Some(MIN_REORG_DEPTH_LIMIT)), Ok(()));
+    assert_eq!(
+        validate_max_reorg_depth(Some(MIN_REORG_DEPTH_LIMIT)),
+        Ok(())
+    );
     assert!(validate_max_reorg_depth(Some(MIN_REORG_DEPTH_LIMIT - 1))
         .expect_err("too small")
         .contains("below the minimum"));

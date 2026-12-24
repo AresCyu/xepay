@@ -60,7 +60,11 @@ impl Engine {
             .db
             .begin_write()
             .map_err(|e| format!("write failed: {}", e))?;
-        let durability = if sync { Durability::Immediate } else { Durability::None };
+        let durability = if sync {
+            Durability::Immediate
+        } else {
+            Durability::None
+        };
         txn.set_durability(durability)
             .map_err(|e| format!("write failed: {}", e))?;
         {
@@ -129,7 +133,10 @@ impl Engine {
             .open_table(TABLE)
             .map_err(|e| format!("read failed: {}", e))?;
         let mut out = Vec::new();
-        for item in table.range(start..).map_err(|e| format!("read failed: {}", e))? {
+        for item in table
+            .range(start..)
+            .map_err(|e| format!("read failed: {}", e))?
+        {
             if out.len() >= limit {
                 break;
             }

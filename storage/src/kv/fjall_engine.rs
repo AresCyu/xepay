@@ -49,7 +49,9 @@ impl Engine {
         let mut write = self.db.batch();
         for op in batch.ops() {
             match op {
-                BatchOp::Put(key, value) => write.insert(&self.keyspace, key.clone(), value.clone()),
+                BatchOp::Put(key, value) => {
+                    write.insert(&self.keyspace, key.clone(), value.clone())
+                }
                 BatchOp::Delete(key) => write.remove(&self.keyspace, key.clone()),
             }
         }
@@ -70,7 +72,9 @@ impl Engine {
     pub fn entries(&mut self) -> Result<Vec<(Vec<u8>, Vec<u8>)>, String> {
         let mut out = Vec::new();
         for guard in self.keyspace.iter() {
-            let (key, value) = guard.into_inner().map_err(|e| format!("read failed: {}", e))?;
+            let (key, value) = guard
+                .into_inner()
+                .map_err(|e| format!("read failed: {}", e))?;
             out.push((key.to_vec(), value.to_vec()));
         }
         Ok(out)
@@ -90,7 +94,9 @@ impl Engine {
             if out.len() >= limit {
                 break;
             }
-            let (key, value) = guard.into_inner().map_err(|e| format!("read failed: {}", e))?;
+            let (key, value) = guard
+                .into_inner()
+                .map_err(|e| format!("read failed: {}", e))?;
             if !key.starts_with(prefix) {
                 break;
             }

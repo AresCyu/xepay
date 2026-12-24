@@ -20,6 +20,7 @@ edition = "2021"
 rust-version = "1.90"
 description = "XEPAY (XEPC) node, CLI, and miner with Ed25519 signatures and auto key-rotation"
 license = "Apache-2.0"
+publish = false
 repository = "https://github.com/xepay-project/xepay"
 homepage = "https://github.com/xepay-project/xepay"
 keywords = ["blockchain", "cryptocurrency", "p2p", "ed25519"]

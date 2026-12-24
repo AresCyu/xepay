@@ -183,5 +183,8 @@ fn the_remaining_blocks_follow_a_rule_era_that_changes_the_era_length() {
     assert!(end < end_base);
 
     let h = 4 * base;
-    assert_eq!(Blockchain::rewarded_blocks_after_in(&schedule, h), end - h - 1);
+    assert_eq!(
+        Blockchain::rewarded_blocks_after_in(&schedule, h),
+        end - h - 1
+    );
 }

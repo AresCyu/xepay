@@ -112,9 +112,7 @@ pub struct BlockIndex {
 impl BlockIndex {
     pub fn open(path: &Path) -> Result<Self, String> {
         let db = KvDb::open(path)?;
-        Ok(BlockIndex {
-            db: Mutex::new(db),
-        })
+        Ok(BlockIndex { db: Mutex::new(db) })
     }
 
     pub fn contains(&self, hash: &str) -> bool {

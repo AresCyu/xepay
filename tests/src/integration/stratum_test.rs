@@ -21,7 +21,9 @@ use xepay::stratum::protocol::{self, ServerMessage};
 use xepay::stratum::server::{self, ServerConfig};
 use xepay::stratum::source::{block_from_template, NodeApi};
 use xepay::stratum::target;
-use xepay::stratum::vardiff::{VarDiff, INITIAL_SHIFT, MAX_STEP, TARGET_SECS_PER_SHARE, WINDOW_SECS};
+use xepay::stratum::vardiff::{
+    VarDiff, INITIAL_SHIFT, MAX_STEP, TARGET_SECS_PER_SHARE, WINDOW_SECS,
+};
 
 /// A target with only the lowest byte set.
 fn low(value: u8) -> [u8; 32] {
@@ -139,9 +141,16 @@ fn a_request_is_parsed_and_a_bad_one_is_refused() {
         r#"{"id":1,"method":"x","params":"nope"}"#,
         r#"{"id":1,"method":"x","params":[1,2,3,4,5,6,7,8,9]}"#,
     ] {
-        assert!(protocol::parse_request(bad).is_err_and(|e| !e.is_empty()), "{}", bad);
+        assert!(
+            protocol::parse_request(bad).is_err_and(|e| !e.is_empty()),
+            "{}",
+            bad
+        );
     }
-    let long = format!(r#"{{"id":1,"method":"{}"}}"#, "m".repeat(protocol::MAX_NAME + 1));
+    let long = format!(
+        r#"{{"id":1,"method":"{}"}}"#,
+        "m".repeat(protocol::MAX_NAME + 1)
+    );
     assert_eq!(
         protocol::parse_request(&long).expect_err("a long method name"),
         "bad method name"
@@ -184,7 +193,15 @@ fn a_user_name_is_an_address_and_a_clean_worker_name() {
         protocol::split_user("abc123"),
         Some(("abc123".to_string(), "default".to_string()))
     );
-    for bad in ["", ".rig", "abc.", "ab c.rig", "abc.ri g", "abc.rig.x", "a-b.rig"] {
+    for bad in [
+        "",
+        ".rig",
+        "abc.",
+        "ab c.rig",
+        "abc.ri g",
+        "abc.rig.x",
+        "a-b.rig",
+    ] {
         assert_eq!(protocol::split_user(bad), None, "{:?}", bad);
     }
     assert_eq!(protocol::split_user(&format!("a.{}", "w".repeat(33))), None);
@@ -309,7 +326,12 @@ fn a_share_that_is_a_block_passes_the_block_rule_of_the_node() {
         assert_eq!(block.nonce, k);
         assert_eq!(block.hash, block.calculate_hash());
         // the server and the consensus rule agree on what a block is
-        assert_eq!(kind == ShareKind::Block, pow::block_meets_pow(&block), "nonce {}", k);
+        assert_eq!(
+            kind == ShareKind::Block,
+            pow::block_meets_pow(&block),
+            "nonce {}",
+            k
+        );
     }
 }
 
@@ -457,10 +479,12 @@ async fn a_miner_logs_in_gets_work_and_finds_a_block() {
         let sub = m.response(1).await;
         assert_eq!(sub["result"]["algo"], json!("xephash1"));
         assert_eq!(sub["result"]["nonce_bits"], json!(48));
-        let extranonce = protocol::parse_extranonce(sub["result"]["extranonce"].as_str().expect("extranonce"))
-            .expect("4 hex characters");
+        let extranonce =
+            protocol::parse_extranonce(sub["result"]["extranonce"].as_str().expect("extranonce"))
+                .expect("4 hex characters");
 
-        m.send(2, "mining.authorize", vec![json!(user), json!("x")]).await;
+        m.send(2, "mining.authorize", vec![json!(user), json!("x")])
+            .await;
         assert_eq!(m.response(2).await["result"], json!(true));
         // set_target and notify follow the answer
         while m.notes.len() < 2 {
@@ -483,7 +507,11 @@ async fn a_miner_logs_in_gets_work_and_finds_a_block() {
             m.send(
                 10 + k,
                 "mining.submit",
-                vec![json!(user), json!(job_id), json!(protocol::format_nonce(nonce))],
+                vec![
+                    json!(user),
+                    json!(job_id),
+                    json!(protocol::format_nonce(nonce)),
+                ],
             )
             .await;
             let answer = m.response(10 + k).await;
@@ -509,36 +537,61 @@ async fn a_miner_logs_in_gets_work_and_finds_a_block() {
         m.send(
             100,
             "mining.submit",
-            vec![json!(user), json!(job_id), json!(protocol::format_nonce(winner))],
+            vec![
+                json!(user),
+                json!(job_id),
+                json!(protocol::format_nonce(winner)),
+            ],
         )
         .await;
-        assert_eq!(m.response(100).await["error"][0], json!(protocol::ERR_DUPLICATE));
+        assert_eq!(
+            m.response(100).await["error"][0],
+            json!(protocol::ERR_DUPLICATE)
+        );
         let foreign = nonce_base(extranonce.wrapping_add(1)) | 1;
         m.send(
             101,
             "mining.submit",
-            vec![json!(user), json!(job_id), json!(protocol::format_nonce(foreign))],
+            vec![
+                json!(user),
+                json!(job_id),
+                json!(protocol::format_nonce(foreign)),
+            ],
         )
         .await;
-        assert_eq!(m.response(101).await["error"][0], json!(protocol::ERR_OTHER));
+        assert_eq!(
+            m.response(101).await["error"][0],
+            json!(protocol::ERR_OTHER)
+        );
         // an unknown job is stale
         m.send(
             102,
             "mining.submit",
-            vec![json!(user), json!("nope"), json!(protocol::format_nonce(nonce_base(extranonce) | 99))],
+            vec![
+                json!(user),
+                json!("nope"),
+                json!(protocol::format_nonce(nonce_base(extranonce) | 99)),
+            ],
         )
         .await;
-        assert_eq!(m.response(102).await["error"][0], json!(protocol::ERR_STALE));
+        assert_eq!(
+            m.response(102).await["error"][0],
+            json!(protocol::ERR_STALE)
+        );
 
         // a second connection gets its own part of the nonce space and shares the template
         let mut other = Miner::connect(addr).await;
         other.send(1, "mining.subscribe", vec![]).await;
         let second = protocol::parse_extranonce(
-            other.response(1).await["result"]["extranonce"].as_str().expect("extranonce"),
+            other.response(1).await["result"]["extranonce"]
+                .as_str()
+                .expect("extranonce"),
         )
         .expect("4 hex characters");
         assert_ne!(second, extranonce);
-        other.send(2, "mining.authorize", vec![json!(user), json!("x")]).await;
+        other
+            .send(2, "mining.authorize", vec![json!(user), json!("x")])
+            .await;
         assert_eq!(other.response(2).await["result"], json!(true));
         assert_eq!(node.templates.load(Ordering::SeqCst), 1);
     })
@@ -553,27 +606,52 @@ async fn a_miner_that_is_not_logged_in_or_has_a_bad_address_gets_no_work() {
     tokio::time::timeout(Duration::from_secs(60), async {
         // authorize before subscribe
         let mut a = Miner::connect(addr).await;
-        a.send(1, "mining.authorize", vec![json!(format!("{}.w", miner_address())), json!("x")])
-            .await;
-        assert_eq!(a.response(1).await["error"][0], json!(protocol::ERR_NOT_SUBSCRIBED));
+        a.send(
+            1,
+            "mining.authorize",
+            vec![json!(format!("{}.w", miner_address())), json!("x")],
+        )
+        .await;
+        assert_eq!(
+            a.response(1).await["error"][0],
+            json!(protocol::ERR_NOT_SUBSCRIBED)
+        );
 
         // submit before authorize
-        a.send(2, "mining.submit", vec![json!("u"), json!("1"), json!("0000000000000001")])
-            .await;
-        assert_eq!(a.response(2).await["error"][0], json!(protocol::ERR_UNAUTHORIZED));
+        a.send(
+            2,
+            "mining.submit",
+            vec![json!("u"), json!("1"), json!("0000000000000001")],
+        )
+        .await;
+        assert_eq!(
+            a.response(2).await["error"][0],
+            json!(protocol::ERR_UNAUTHORIZED)
+        );
 
         // an address that is not one: refused, connection closed, the node never asked
         let mut b = Miner::connect(addr).await;
         b.send(1, "mining.subscribe", vec![]).await;
         b.response(1).await;
-        b.send(2, "mining.authorize", vec![json!("notanaddress.w"), json!("x")]).await;
-        assert_eq!(b.response(2).await["error"][0], json!(protocol::ERR_UNAUTHORIZED));
+        b.send(
+            2,
+            "mining.authorize",
+            vec![json!("notanaddress.w"), json!("x")],
+        )
+        .await;
+        assert_eq!(
+            b.response(2).await["error"][0],
+            json!(protocol::ERR_UNAUTHORIZED)
+        );
         assert!(b.closed().await);
         assert_eq!(node.templates.load(Ordering::SeqCst), 0);
 
         // garbage is answered with an error, not a crash
         let mut c = Miner::connect(addr).await;
-        c.writer.write_all(b"this is not json\n").await.expect("write");
+        c.writer
+            .write_all(b"this is not json\n")
+            .await
+            .expect("write");
         let line = c.lines.next_line().await.expect("read").expect("open");
         let answer: Value = serde_json::from_str(&line).expect("json");
         assert_eq!(answer["error"][0], json!(protocol::ERR_OTHER));

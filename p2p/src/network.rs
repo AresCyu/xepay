@@ -15,11 +15,12 @@ use tokio::sync::{mpsc, RwLock};
 
 use crate::block::Block;
 use crate::blockchain::Blockchain;
+use crate::node::log;
+use crate::node::metrics::{metrics, Metrics};
 use crate::p2p::addnode::{self, AddedNodeList};
 use crate::p2p::addr_book::AddrBook;
 use crate::p2p::anchors::{self, Anchor, MAX_BLOCK_RELAY_ONLY_ANCHORS};
 use crate::p2p::banman::BanMan;
-use crate::p2p::peer_score::{PeerScores, Verdict};
 use crate::p2p::dns_seed;
 use crate::p2p::framing::{read_message, write_message, HEADER_LEN, MAX_PAYLOAD_LEN};
 use crate::p2p::handshake;
@@ -28,13 +29,12 @@ use crate::p2p::inv::InventoryManager;
 use crate::p2p::message::{BlockLocator, InvType, Inventory, Message};
 use crate::p2p::peer::{ConnectionType, PeerState};
 use crate::p2p::peer_manager::{PeerEvent, PeerManager};
+use crate::p2p::peer_score::{PeerScores, Verdict};
 use crate::p2p::sync::{
     BlockOutcome, SyncState, MAX_BLOCKS_IN_TRANSIT_PER_PEER, MAX_HEADERS_RESULTS,
 };
-use crate::node::log;
 use crate::p2p::upgrade::{self, EncState};
 use crate::txpool::Placement;
-use crate::node::metrics::{metrics, Metrics};
 use crate::utils::{format_datetime, now_millis};
 use crate::validation;
 
@@ -920,14 +920,20 @@ impl Network {
         if Instant::now() < self.next_seed_query_at
             || !self.config.bootstrap.is_empty()
             || !self.peer_manager.connected_peers().is_empty()
-            || !self.addr_book.candidates(Duration::from_secs(60), 1).is_empty()
+            || !self
+                .addr_book
+                .candidates(Duration::from_secs(60), 1)
+                .is_empty()
         {
             return;
         }
         self.next_seed_query_at = Instant::now() + SEED_REQUERY_INTERVAL;
         let seeds = dns_seed::resolve_seeds().await;
         let n = self.addr_book.add_many(&seeds);
-        println!("[p2p] no peers: asked the DNS seeds again, {} new address(es)", n);
+        println!(
+            "[p2p] no peers: asked the DNS seeds again, {} new address(es)",
+            n
+        );
     }
 
     async fn try_connect(&mut self) {
@@ -2150,7 +2156,10 @@ impl Network {
                     self.inv.add_block(&hash);
                     self.sync_state.connected_block(&hash);
                     self.broadcast_block_announcement(&hash);
-                    println!("[p2p] block {} accepted after waiting for the clock", height);
+                    println!(
+                        "[p2p] block {} accepted after waiting for the clock",
+                        height
+                    );
                     self.request_blocks_from_peers().await;
                 }
                 Ok(BlockOutcome::SideChain) => {
@@ -2370,7 +2379,10 @@ impl Network {
         let verdict = self.peer_scores.add(peer_ip, score, Instant::now());
         match verdict {
             Verdict::Tolerate => {
-                println!("[p2p] peer {} misbehaved (+{}): {}; connection kept", id, score, reason);
+                println!(
+                    "[p2p] peer {} misbehaved (+{}): {}; connection kept",
+                    id, score, reason
+                );
             }
             Verdict::Disconnect => {
                 self.disconnect(id, reason).await;

@@ -200,7 +200,10 @@ fn a_reorganization_that_abandons_a_fee_paying_block_gives_every_coin_back() {
         let b3 = mine_for_pow(&mut chain, &miner_b);
         assert_eq!(b2.previous_hash, block1.hash);
         let on_b = snapshot(&chain, &w, &to, &miner_a, &miner_b);
-        assert_eq!(on_b.sender, at_block_1.sender, "branch B has no transaction");
+        assert_eq!(
+            on_b.sender, at_block_1.sender,
+            "branch B has no transaction"
+        );
 
         // Back to branch A, then branch B arrives and wins.
         rollback_to_height(&mut chain, 1).expect("rollback");
@@ -228,6 +231,10 @@ fn a_reorganization_that_abandons_a_fee_paying_block_gives_every_coin_back() {
             on_b,
             "after the reorganization the state is the state of branch B"
         );
-        assert_eq!(chain.nonce_of(&w.from), 0, "the abandoned transaction is undone");
+        assert_eq!(
+            chain.nonce_of(&w.from),
+            0,
+            "the abandoned transaction is undone"
+        );
     });
 }

@@ -107,7 +107,10 @@ mod tests {
         let addr = address_from_public_key(&KEY, 0x41).unwrap();
         assert!(verify_legacy_address(&addr, 0x41));
         assert!(!verify_legacy_address(&addr, 0x42));
-        assert_eq!(address_hash20(&addr, 0x41, "xp"), Some(pubkey_hash20(&KEY).unwrap()));
+        assert_eq!(
+            address_hash20(&addr, 0x41, "xp"),
+            Some(pubkey_hash20(&KEY).unwrap())
+        );
         assert_eq!(address_hash20(&addr, 0x42, "xp"), None);
     }
 
@@ -116,7 +119,10 @@ mod tests {
         let addr = address_from_public_key_bech32(&KEY, "xp").unwrap();
         assert!(verify_bech32_address(&addr, "xp"));
         assert!(!verify_bech32_address(&addr, "tx"));
-        assert_eq!(address_hash20(&addr, 0x41, "xp"), Some(pubkey_hash20(&KEY).unwrap()));
+        assert_eq!(
+            address_hash20(&addr, 0x41, "xp"),
+            Some(pubkey_hash20(&KEY).unwrap())
+        );
         assert_eq!(address_hash20(&addr, 0x41, "tx"), None);
     }
 

@@ -43,11 +43,7 @@ pub fn nonce_in_range(extranonce: u16, nonce: u64) -> bool {
 }
 
 /// Judge a hash result against the two targets. Pure, so it can be tested with made-up values.
-pub fn judge(
-    result: &[u8; 32],
-    network_target: &[u8; 32],
-    share_target: &[u8; 32],
-) -> ShareKind {
+pub fn judge(result: &[u8; 32], network_target: &[u8; 32], share_target: &[u8; 32]) -> ShareKind {
     if result <= network_target {
         ShareKind::Block
     } else if result <= share_target {

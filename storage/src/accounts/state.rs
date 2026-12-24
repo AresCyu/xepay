@@ -23,8 +23,8 @@ use crate::storage::kv::{KvBatch as WriteBatch, KvDb};
 
 use super::account::Account;
 use super::trie::{Hash32, StateTrie};
-use crate::storage::undo::UndoData;
 use crate::consensus::rules;
+use crate::storage::undo::UndoData;
 use xepay_crypto::sha3_256;
 
 /// Move every immature reward whose maturity height has been reached into
@@ -280,7 +280,10 @@ impl StateDB {
         if self.overlay.is_some() {
             return Err("a block is open: the state cannot be exported now".to_string());
         }
-        let mut db = self.db.lock().map_err(|_| "state database lock poisoned".to_string())?;
+        let mut db = self
+            .db
+            .lock()
+            .map_err(|_| "state database lock poisoned".to_string())?;
         let mut accounts = BTreeMap::new();
         let mut pubkeys = BTreeMap::new();
         for (key, value) in db.entries()? {
@@ -440,8 +443,7 @@ impl StateDB {
             return Ok(());
         }
         let mut db = self.db.lock().unwrap();
-        db.put(&pk_key(address), pk)
-            ?;
+        db.put(&pk_key(address), pk)?;
         drop(db);
         self.trie
             .lock()
@@ -695,8 +697,7 @@ impl StateDB {
             state_root: String::new(),
         };
         let marker_bytes = bincode::serialize(&marker).map_err(|e| e.to_string())?;
-        db.put(META_TIP, &marker_bytes)
-            ?;
+        db.put(META_TIP, &marker_bytes)?;
         db.flush()?;
         let keys = collect_keys(&mut db)?;
         for key in keys {

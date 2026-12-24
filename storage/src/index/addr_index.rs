@@ -165,10 +165,16 @@ pub fn entries_of(block: &Block) -> Vec<(Vec<u8>, Vec<u8>)> {
             continue;
         }
         if address_ok(&tx.from) {
-            out.push((entry_key(&tx.from, h, position, Role::Sender), tx.txid.as_bytes().to_vec()));
+            out.push((
+                entry_key(&tx.from, h, position, Role::Sender),
+                tx.txid.as_bytes().to_vec(),
+            ));
         }
         if address_ok(&tx.to) {
-            out.push((entry_key(&tx.to, h, position, Role::Receiver), tx.txid.as_bytes().to_vec()));
+            out.push((
+                entry_key(&tx.to, h, position, Role::Receiver),
+                tx.txid.as_bytes().to_vec(),
+            ));
         }
         let mut loc = h.to_be_bytes().to_vec();
         loc.extend_from_slice(&position.to_be_bytes());
@@ -225,7 +231,9 @@ fn decode_record(v: &[u8]) -> Result<(String, Vec<Vec<u8>>), String> {
     at = end;
     let mut keys = Vec::new();
     while at < v.len() {
-        let lb = v.get(at..at.checked_add(2).ok_or_else(bad)?).ok_or_else(bad)?;
+        let lb = v
+            .get(at..at.checked_add(2).ok_or_else(bad)?)
+            .ok_or_else(bad)?;
         let l = usize::from(u16::from_be_bytes([lb[0], lb[1]]));
         at = at.checked_add(2).ok_or_else(bad)?;
         let end = at.checked_add(l).ok_or_else(bad)?;
@@ -273,7 +281,10 @@ impl AddrIndex {
     fn block_record(&mut self, height: u64) -> Result<(String, Vec<Vec<u8>>), String> {
         match self.db.get(&block_key(height))? {
             Some(v) => decode_record(&v),
-            None => Err(format!("the address index has no record of block {}", height)),
+            None => Err(format!(
+                "the address index has no record of block {}",
+                height
+            )),
         }
     }
 
@@ -394,11 +405,16 @@ impl AddrIndex {
             start.extend_from_slice(&rest);
             start.push(0); // the first key after the cursor's own
         }
-        let rows = self.db.scan(&prefix, &start, limit.min(MAX_PAGE.saturating_add(1)))?;
+        let rows = self
+            .db
+            .scan(&prefix, &start, limit.min(MAX_PAGE.saturating_add(1)))?;
         let mut out = Vec::with_capacity(rows.len());
         for (key, value) in rows {
             let damaged = || "the address index has a damaged entry".to_string();
-            let rest = key.get(prefix.len()..).filter(|r| r.len() == CURSOR_LEN).ok_or_else(damaged)?;
+            let rest = key
+                .get(prefix.len()..)
+                .filter(|r| r.len() == CURSOR_LEN)
+                .ok_or_else(damaged)?;
             let mut h = [0u8; 8];
             h.copy_from_slice(&rest[0..8]);
             let mut p = [0u8; 4];

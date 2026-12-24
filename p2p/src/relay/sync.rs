@@ -592,9 +592,9 @@ impl SyncState {
 
     /// Estimated memory of the orphan pool in bytes.
     pub fn orphan_bytes(&self) -> usize {
-        self.orphan_pool
-            .values()
-            .fold(0usize, |sum, o| sum.saturating_add(admission::block_bytes(&o.block)))
+        self.orphan_pool.values().fold(0usize, |sum, o| {
+            sum.saturating_add(admission::block_bytes(&o.block))
+        })
     }
 
     /// Orphans in the pool that came from `peer`.
@@ -695,7 +695,11 @@ impl SyncState {
     /// Keep a block that is ahead of the local clock. Returns `false` when the
     /// block is already waiting. The pool is bounded: the oldest entry makes room.
     pub fn defer_future_block(&mut self, block: Block, from_peer: Option<u64>) -> bool {
-        if self.future_blocks.iter().any(|f| f.block.hash == block.hash) {
+        if self
+            .future_blocks
+            .iter()
+            .any(|f| f.block.hash == block.hash)
+        {
             return false;
         }
         let size = admission::block_bytes(&block);
@@ -733,15 +737,16 @@ impl SyncState {
                 None => break,
             }
         }
-        self.future_blocks.push_back(FutureBlock { block, from_peer });
+        self.future_blocks
+            .push_back(FutureBlock { block, from_peer });
         true
     }
 
     /// Estimated memory of the blocks waiting for the clock, in bytes.
     pub fn future_bytes(&self) -> usize {
-        self.future_blocks
-            .iter()
-            .fold(0usize, |sum, f| sum.saturating_add(admission::block_bytes(&f.block)))
+        self.future_blocks.iter().fold(0usize, |sum, f| {
+            sum.saturating_add(admission::block_bytes(&f.block))
+        })
     }
 
     /// Remove and return the waiting blocks whose timestamp the local clock
@@ -799,14 +804,16 @@ impl SyncState {
 
     /// Estimated memory of the side chain pool in bytes.
     pub fn side_chain_bytes(&self) -> usize {
-        self.side_chain_pool.iter().fold(0usize, |sum, (hash, block)| {
-            let size = self
-                .side_chain_sizes
-                .get(hash)
-                .copied()
-                .unwrap_or_else(|| admission::block_bytes(block));
-            sum.saturating_add(size)
-        })
+        self.side_chain_pool
+            .iter()
+            .fold(0usize, |sum, (hash, block)| {
+                let size = self
+                    .side_chain_sizes
+                    .get(hash)
+                    .copied()
+                    .unwrap_or_else(|| admission::block_bytes(block));
+                sum.saturating_add(size)
+            })
     }
 
     /// Process a single block that has already been deserialized from
@@ -850,7 +857,8 @@ impl SyncState {
         let limit = crate::consensus::rules::max_future_block_time_at(block.index);
         if future_verdict(block.timestamp, crate::utils::now_millis(), limit) == FutureVerdict::Wait
         {
-            let extends_tip = chain.chain.last().map(|t| t.hash == block.previous_hash) == Some(true);
+            let extends_tip =
+                chain.chain.last().map(|t| t.hash == block.previous_hash) == Some(true);
             let difficulty_fits = !extends_tip || block.nbits == chain.nbits;
             // The cheap rules first (hash, difficulty range, work), and a height near the
             // tip: junk must not be able to fill the queue or make the node build an

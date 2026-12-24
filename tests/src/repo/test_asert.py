@@ -2,6 +2,7 @@
 # Distributed under the Apache License, see the accompanying
 # file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
 """ASERT difficulty rule: implemented, inactive (docs/ASERT_DIFFICULTY.md)."""
+import re
 import subprocess
 import sys
 import unittest
@@ -31,8 +32,15 @@ class AsertTests(unittest.TestCase):
         lines = [l for l in out.stdout.splitlines() if l.strip()]
         self.assertGreaterEqual(len(lines), 10)
         text = read("tests/src/integration/asert_test.rs")
+
+        def squeeze(t):
+            # `cargo fmt` may break a long tuple over several lines and add a trailing comma;
+            # the numbers and their order are what is compared.
+            return re.sub(r",\)", ")", re.sub(r"\s+", "", t))
+
+        flat = squeeze(text)
         for line in lines:
-            self.assertIn(line, text, "vector missing from asert_test.rs: " + line)
+            self.assertIn(squeeze(line), flat, "vector missing from asert_test.rs: " + line)
 
     def test_the_rule_is_registered_and_not_active(self):
         self.assertIn("mod asert_test;", read("tests/src/integration/mod.rs"))

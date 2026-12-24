@@ -8,16 +8,16 @@ use crate::blockchain::Blockchain;
 use crate::datadir;
 use crate::ed25519::address;
 use crate::ed25519::keypair::KeyPair;
+use crate::rpc::{to_aldian, to_coin, RpcHandler, RpcRequest, RpcResponse, MAX_UNLOCK_SECS};
 use crate::utils::now_millis;
 use crate::wallet::Wallet;
 use crate::wallet::WalletEntry;
-use serde_json::Value;
 use serde_json::json;
-use std::sync::Arc;
+use serde_json::Value;
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::RwLock;
-use crate::rpc::{MAX_UNLOCK_SECS, RpcHandler, RpcRequest, RpcResponse, to_aldian, to_coin};
 
 impl RpcHandler {
     pub(in crate::rpc) fn m_getcreatewallet(&mut self) -> RpcResponse {
@@ -402,7 +402,11 @@ pub(in crate::rpc) fn m_importprivkey(req: &RpcRequest) -> RpcResponse {
             if want_legacy {
                 out["legacy_address"] = json!(legacy_addr);
             }
-            out["address"] = json!(if want_bech32 { bech32_addr } else { legacy_addr });
+            out["address"] = json!(if want_bech32 {
+                bech32_addr
+            } else {
+                legacy_addr
+            });
             RpcResponse::ok(out)
         }
         Err(e) => RpcResponse::err(&format!("failed to save wallet: {}", e)),

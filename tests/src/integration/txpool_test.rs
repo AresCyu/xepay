@@ -13,9 +13,7 @@ use xepay::blockchain::Blockchain;
 use xepay::ed25519::{address, keypair::KeyPair};
 use xepay::storage::Account;
 use xepay::transaction::Transaction;
-use xepay::txpool::{
-    Placement, MAX_NONCE_GAP, MAX_QUEUED_TXS_PER_SENDER, QUEUED_TX_LIFETIME_SECS,
-};
+use xepay::txpool::{Placement, MAX_NONCE_GAP, MAX_QUEUED_TXS_PER_SENDER, QUEUED_TX_LIFETIME_SECS};
 
 static ENV_MUTEX: Mutex<()> = Mutex::new(());
 
@@ -95,7 +93,10 @@ fn a_transaction_with_a_later_nonce_waits_in_the_queue() {
         let early = signed_tx(&kp, &from, &to, 1_000, FEE, 1);
         let placed = chain.add_transaction_or_queue(early).expect("queued");
         assert_eq!(placed, Placement::Queued);
-        assert!(chain.mempool.is_empty(), "a queued transaction is not mined");
+        assert!(
+            chain.mempool.is_empty(),
+            "a queued transaction is not mined"
+        );
         assert_eq!(chain.txpool_counts(), (0, 1));
         assert_eq!(chain.queued_count_of(&from), 1);
     });
@@ -172,9 +173,18 @@ fn one_sender_has_a_limit_in_the_queue() {
         let (kp, from, to) = funded_pair(&mut chain, RICH);
         for i in 0..MAX_QUEUED_TXS_PER_SENDER as u64 {
             let tx = signed_tx(&kp, &from, &to, 1_000, FEE, i + 1);
-            chain.add_transaction_or_queue(tx).expect("within the limit");
+            chain
+                .add_transaction_or_queue(tx)
+                .expect("within the limit");
         }
-        let extra = signed_tx(&kp, &from, &to, 1_000, FEE, MAX_QUEUED_TXS_PER_SENDER as u64 + 1);
+        let extra = signed_tx(
+            &kp,
+            &from,
+            &to,
+            1_000,
+            FEE,
+            MAX_QUEUED_TXS_PER_SENDER as u64 + 1,
+        );
         let err = chain.add_transaction_or_queue(extra).expect_err("limit");
         assert!(err.contains("too many queued"), "{}", err);
     });

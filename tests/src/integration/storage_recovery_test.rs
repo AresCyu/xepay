@@ -245,7 +245,8 @@ fn a_damaged_tail_of_a_block_file_is_reported_and_the_earlier_blocks_are_used() 
                 .append(true)
                 .open(&file)
                 .expect("open the block file");
-            f.write_all(b"\x01\x02\x03").expect("append a cut-off header");
+            f.write_all(b"\x01\x02\x03")
+                .expect("append a cut-off header");
         }
         let store = BlockStore::open_default().expect("block store");
         let report = storage::repair::repair_index(&store, &genesis).expect("repair");
@@ -278,7 +279,8 @@ fn an_index_of_the_old_engine_is_moved_aside_and_rebuilt_from_the_block_files() 
         std::env::set_var("XEPC_DATADIR", other.path());
         let blocks = datadir::blocks_dir();
         std::fs::create_dir_all(blocks.join("index")).expect("index folder");
-        std::fs::write(blocks.join("index").join("CURRENT"), b"MANIFEST-000001\n").expect("CURRENT");
+        std::fs::write(blocks.join("index").join("CURRENT"), b"MANIFEST-000001\n")
+            .expect("CURRENT");
         std::fs::write(blocks.join("index.engine"), b"rusty-leveldb\n").expect("marker");
         for entry in std::fs::read_dir(&source).expect("read_dir").flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
@@ -357,7 +359,10 @@ fn a_state_without_a_tip_marker_is_not_trusted_because_it_looks_complete() {
         );
         assert_eq!(loaded.state.balance_of(&tip.mined_for), good_balance);
         let marker = loaded.state.tip().expect("the tip marker is written again");
-        assert_eq!((marker.height, marker.hash.as_str()), (3, tip.hash.as_str()));
+        assert_eq!(
+            (marker.height, marker.hash.as_str()),
+            (3, tip.hash.as_str())
+        );
     });
 }
 
@@ -383,7 +388,10 @@ fn a_state_without_a_tip_marker_that_is_intact_ends_up_at_the_committed_root() {
         let loaded = storage::load_chain().expect("restart");
         assert_eq!(loaded.state.state_root(), good_root);
         let marker = loaded.state.tip().expect("the tip marker is written again");
-        assert_eq!((marker.height, marker.hash.as_str()), (3, tip.hash.as_str()));
+        assert_eq!(
+            (marker.height, marker.hash.as_str()),
+            (3, tip.hash.as_str())
+        );
         assert_eq!(loaded.chain.len(), 4);
     });
 }

@@ -33,7 +33,12 @@ fn chain_a() -> Vec<Block> {
     vec![
         block(0, "g", "alice", vec![]),
         block(1, "a1", "miner", vec![tx("t1", "alice", "bob")]),
-        block(2, "a2", "miner", vec![tx("t2", "bob", "alice"), tx("t3", "alice", "alice")]),
+        block(
+            2,
+            "a2",
+            "miner",
+            vec![tx("t2", "bob", "alice"), tx("t3", "alice", "alice")],
+        ),
         block(3, "a3", "alice", vec![]),
     ]
 }
@@ -43,7 +48,9 @@ fn open(dir: &std::path::Path) -> AddrIndex {
 }
 
 fn ids(rows: &[xepay::storage::index::addr_index::Entry]) -> Vec<String> {
-    rows.iter().map(|e| format!("{}@{}:{}", e.id, e.height, e.role.name())).collect()
+    rows.iter()
+        .map(|e| format!("{}@{}:{}", e.id, e.height, e.role.name()))
+        .collect()
 }
 
 #[test]
@@ -52,7 +59,9 @@ fn a_block_gives_one_entry_per_role_and_a_transaction_lookup() {
     let entries = entries_of(&b);
     // alice sends, bob receives, the miner gets the coinbase; and two lookups (tx and coinbase)
     assert_eq!(entries.len(), 5);
-    let miner_key_ends_with_role = entries.iter().any(|(k, _)| k.starts_with(b"aminer\0") && k.last() == Some(&b'c'));
+    let miner_key_ends_with_role = entries
+        .iter()
+        .any(|(k, _)| k.starts_with(b"aminer\0") && k.last() == Some(&b'c'));
     assert!(miner_key_ends_with_role);
 }
 
@@ -101,8 +110,12 @@ fn a_page_ends_where_the_next_one_begins() {
     idx.sync(&chain_a(), 100).expect("sync");
     let first = idx.txs_of("alice", None, 2).expect("page 1");
     assert_eq!(first.len(), 2);
-    let second = idx.txs_of("alice", Some(&first[1].cursor), 2).expect("page 2");
-    let third = idx.txs_of("alice", Some(&second[1].cursor), 2).expect("page 3");
+    let second = idx
+        .txs_of("alice", Some(&first[1].cursor), 2)
+        .expect("page 2");
+    let third = idx
+        .txs_of("alice", Some(&second[1].cursor), 2)
+        .expect("page 3");
     let mut all = ids(&first);
     all.extend(ids(&second));
     all.extend(ids(&third));
@@ -115,10 +128,22 @@ fn a_bad_cursor_or_address_is_an_error() {
     let dir = tempdir().expect("tempdir");
     let mut idx = open(dir.path());
     idx.sync(&chain_a(), 100).expect("sync");
-    assert!(idx.txs_of("alice", Some("zz"), 5).expect_err("not hex").contains("not hex"));
-    assert!(idx.txs_of("alice", Some("00ff"), 5).expect_err("short").contains("not one that this index gave"));
-    assert_eq!(idx.txs_of("", None, 5).expect_err("empty"), "invalid address");
-    assert_eq!(idx.txs_of("a\0b", None, 5).expect_err("zero byte"), "invalid address");
+    assert!(idx
+        .txs_of("alice", Some("zz"), 5)
+        .expect_err("not hex")
+        .contains("not hex"));
+    assert!(idx
+        .txs_of("alice", Some("00ff"), 5)
+        .expect_err("short")
+        .contains("not one that this index gave"));
+    assert_eq!(
+        idx.txs_of("", None, 5).expect_err("empty"),
+        "invalid address"
+    );
+    assert_eq!(
+        idx.txs_of("a\0b", None, 5).expect_err("zero byte"),
+        "invalid address"
+    );
 }
 
 #[test]
@@ -144,7 +169,9 @@ fn a_reorganization_takes_the_old_blocks_out_and_puts_the_new_ones_in() {
     chain_b.push(block(2, "b2", "carol", vec![tx("u1", "bob", "dave")]));
     chain_b.push(block(3, "b3", "carol", vec![]));
     chain_b.push(block(4, "b4", "carol", vec![tx("u2", "dave", "alice")]));
-    let report = idx.sync(&chain_b, 100).expect("sync after the reorganization");
+    let report = idx
+        .sync(&chain_b, 100)
+        .expect("sync after the reorganization");
     assert_eq!((report.removed, report.added, report.tip), (2, 3, Some(4)));
     // what only the old branch had is gone
     assert_eq!(idx.tx_location("t2").expect("lookup"), None);
@@ -154,8 +181,15 @@ fn a_reorganization_takes_the_old_blocks_out_and_puts_the_new_ones_in() {
         ids(&idx.txs_of("alice", None, 50).expect("list")),
         vec!["u2@4:receiver", "t1@1:sender", "cb0-g@0:miner"]
     );
-    assert_eq!(ids(&idx.txs_of("carol", None, 50).expect("list")), vec!["cb4-b4@4:miner", "cb3-b3@3:miner", "cb2-b2@2:miner"]);
-    assert!(idx.txs_of("miner", None, 50).expect("list").iter().all(|e| e.height == 1));
+    assert_eq!(
+        ids(&idx.txs_of("carol", None, 50).expect("list")),
+        vec!["cb4-b4@4:miner", "cb3-b3@3:miner", "cb2-b2@2:miner"]
+    );
+    assert!(idx
+        .txs_of("miner", None, 50)
+        .expect("list")
+        .iter()
+        .all(|e| e.height == 1));
 }
 
 #[test]
@@ -214,7 +248,12 @@ fn a_page_of_the_largest_size_can_still_show_that_another_page_follows() {
     let rows = idx.txs_of("alice", None, MAX_PAGE + 1).expect("list");
     assert_eq!(rows.len(), MAX_PAGE + 1);
     // and no more than that, whatever is asked
-    assert_eq!(idx.txs_of("alice", None, 100_000).expect("list").len(), MAX_PAGE + 1);
-    let next = idx.txs_of("alice", Some(&rows[MAX_PAGE - 1].cursor), MAX_PAGE + 1).expect("next page");
+    assert_eq!(
+        idx.txs_of("alice", None, 100_000).expect("list").len(),
+        MAX_PAGE + 1
+    );
+    let next = idx
+        .txs_of("alice", Some(&rows[MAX_PAGE - 1].cursor), MAX_PAGE + 1)
+        .expect("next page");
     assert_eq!(next.len(), 20);
 }

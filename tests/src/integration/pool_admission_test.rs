@@ -139,7 +139,10 @@ fn the_orphan_pool_is_bounded_in_bytes() {
     }
     assert!(sync.orphan_pool.len() < 40, "some were evicted");
     assert!(sync.orphan_pool.len() >= 25, "and a good number is kept");
-    assert!(!sync.orphan_pool.contains_key("big0"), "the oldest went first");
+    assert!(
+        !sync.orphan_pool.contains_key("big0"),
+        "the oldest went first"
+    );
     assert!(sync.orphan_pool.contains_key("big39"), "the newest stays");
     // the order list and the time list follow the pool
     assert_eq!(sync.orphan_added_at.len(), sync.orphan_pool.len());
@@ -344,7 +347,8 @@ fn a_block_far_from_the_tip_is_neither_kept_nor_punished() {
         orphan.previous_hash = "12".repeat(32);
         let orphan = with_nonce_search(orphan, true);
         let mut sync = SyncState::new();
-        let out = SyncState::process_block(&mut chain, orphan, Some(4), &mut sync).expect("process");
+        let out =
+            SyncState::process_block(&mut chain, orphan, Some(4), &mut sync).expect("process");
         assert_eq!(out, BlockOutcome::Orphan);
         assert!(sync.orphan_pool.is_empty());
     });

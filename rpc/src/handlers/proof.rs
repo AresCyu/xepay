@@ -22,7 +22,11 @@ impl RpcHandler {
             Some(a) => a.to_string(),
             None => return RpcResponse::err("getaccountproof requires an address"),
         };
-        let wanted = req.params.get(1).and_then(|v| v.as_str()).map(|s| s.to_string());
+        let wanted = req
+            .params
+            .get(1)
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string());
         let chain = self.state.chain.blocking_read();
         if !validation::is_valid_address(&address, &chain) {
             return RpcResponse::err("invalid address format");
@@ -40,7 +44,9 @@ impl RpcHandler {
             }
         }
         if !crate::consensus::rules::state_root_active(tip.index) {
-            return RpcResponse::err("the block header at this height does not commit to the state");
+            return RpcResponse::err(
+                "the block header at this height does not commit to the state",
+            );
         }
         match chain.state.tip() {
             Some(st) if st.height == tip.index && st.hash == tip.hash => {}
@@ -65,7 +71,9 @@ impl RpcHandler {
         }
         let proved = match proof::verify(&root, &account_leaf_key(&address), &nodes) {
             Ok(v) => v,
-            Err(e) => return RpcResponse::err(&format!("internal: the proof does not verify: {}", e)),
+            Err(e) => {
+                return RpcResponse::err(&format!("internal: the proof does not verify: {}", e))
+            }
         };
         let expected = account.as_ref().map(account_leaf_value);
         if proved != expected {
@@ -74,7 +82,10 @@ impl RpcHandler {
         // The key that has to sign the next transaction: the account's own record, or key 0
         // (its hash is part of the address) when the account has never rotated.
         let next_key_hash = chain.state.auth_hash_of(&address).map(hex::encode);
-        let rotated = account.as_ref().map(|a| !a.auth_hash.is_empty()).unwrap_or(false);
+        let rotated = account
+            .as_ref()
+            .map(|a| !a.auth_hash.is_empty())
+            .unwrap_or(false);
         let account_json = account.as_ref().map(|a| {
             json!({
                 "balance_ald": a.balance,

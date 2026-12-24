@@ -283,8 +283,16 @@ pub fn apply_cli_option(arg: &str) -> Result<bool, String> {
             key, value
         ));
     }
-    if key == "addrindex" && !matches!(value, "0" | "1" | "true" | "false" | "yes" | "no" | "on" | "off") {
-        return Err(format!("option -{}: '{}' is not valid (use 0 or 1)", key, value));
+    if key == "addrindex"
+        && !matches!(
+            value,
+            "0" | "1" | "true" | "false" | "yes" | "no" | "on" | "off"
+        )
+    {
+        return Err(format!(
+            "option -{}: '{}' is not valid (use 0 or 1)",
+            key, value
+        ));
     }
     if key == "rpcmaxconnections"
         && !matches!(value.parse::<usize>(), Ok(n) if (1..=MAX_RPC_MAX_CONNECTIONS).contains(&n))

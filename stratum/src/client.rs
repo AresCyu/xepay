@@ -342,7 +342,10 @@ fn session(cfg: &ClientConfig) -> io::Result<()> {
     let started = Instant::now();
     while !(login.extranonce.is_some() && login.authorized && lock(&shared.work).is_some()) {
         if started.elapsed() > LOGIN_TIMEOUT {
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "the login took too long"));
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "the login took too long",
+            ));
         }
         if let Some(message) = reader.next_message()? {
             apply(&shared, message, &mut login).map_err(io::Error::other)?;

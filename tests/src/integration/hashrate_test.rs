@@ -59,7 +59,10 @@ fn the_window_can_end_below_the_tip() {
         let r = network_hashrate(chain, 4, Some(6)).expect("estimate");
         assert_eq!((r.from_height, r.to_height, r.blocks), (2, 6, 4));
         assert_eq!(r.work, 4_000);
-        assert!(network_hashrate(chain, 4, Some(11)).is_err(), "above the tip");
+        assert!(
+            network_hashrate(chain, 4, Some(11)).is_err(),
+            "above the tip"
+        );
     });
 }
 
@@ -119,7 +122,10 @@ fn blocks_that_came_out_of_order_still_give_a_time_span() {
         // the newest block carries an older timestamp: the span is min..max of the window
         chain.chain[10].timestamp = START_MS + 20_000;
         let r = network_hashrate(chain, 10, None).expect("estimate");
-        assert_eq!(r.seconds, 90, "from block 0 to the block with the highest timestamp (9)");
+        assert_eq!(
+            r.seconds, 90,
+            "from block 0 to the block with the highest timestamp (9)"
+        );
     });
 }
 

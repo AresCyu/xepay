@@ -58,7 +58,8 @@ pub struct PeerScores {
 fn decayed(e: &Entry, now: Instant) -> u32 {
     let secs = now.saturating_duration_since(e.at).as_secs();
     let forgiven = secs / DECAY_SECS_PER_POINT;
-    e.score.saturating_sub(u32::try_from(forgiven).unwrap_or(u32::MAX))
+    e.score
+        .saturating_sub(u32::try_from(forgiven).unwrap_or(u32::MAX))
 }
 
 impl PeerScores {
@@ -92,7 +93,13 @@ impl PeerScores {
         if !self.map.contains_key(&ip) && self.map.len() >= MAX_TRACKED {
             self.make_room(now);
         }
-        self.map.insert(ip, Entry { score: total, at: now });
+        self.map.insert(
+            ip,
+            Entry {
+                score: total,
+                at: now,
+            },
+        );
         if total >= DISCOURAGE_AT {
             Verdict::Discourage
         } else if points >= SERIOUS_POINTS {
@@ -161,12 +168,13 @@ mod tests {
         let mut s = PeerScores::new();
         let t = Instant::now();
         s.add(ip(1), 50, t);
+        // half of the time forgives half of the points
+        let half = t + forgiven_after(25);
+        assert_eq!(s.score(&ip(1), half), 25);
         let later = t + forgiven_after(50);
         assert_eq!(s.score(&ip(1), later), 0);
         // after that a serious offence is a first offence again
         assert_eq!(s.add(ip(1), 50, later), Verdict::Disconnect);
-        let half = t + forgiven_after(25);
-        assert_eq!(s.score(&ip(1), half), 25);
     }
 
     #[test]

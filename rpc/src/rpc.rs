@@ -7,16 +7,21 @@
 #[path = "auth.rs"]
 pub mod auth;
 
-use crate::blockchain::Blockchain;
+use self::handlers::checkpoints::m_getcheckpoints;
+use self::handlers::wallet::{
+    m_backupwallet, m_encryptwallet, m_getaddressinfo, m_getaddtoaddress, m_getaddtowallet,
+    m_getlistwallet, m_importprivkey, m_setlabel,
+};
 use crate::blockchain;
+use crate::blockchain::Blockchain;
 use crate::config::Config;
-use crate::consensus::spec::Network;
 use crate::consensus;
+use crate::consensus::spec::Network;
 use crate::datadir;
-use crate::node::metrics::Metrics;
 use crate::node::metrics;
-use crate::p2p::addnode::AddedNodeList;
+use crate::node::metrics::Metrics;
 use crate::p2p::addnode;
+use crate::p2p::addnode::AddedNodeList;
 use crate::p2p::network::NetworkCommand;
 use crate::p2p::network::PeerRegistry;
 use crate::utils::format_xepc;
@@ -26,20 +31,18 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
 use std::io::BufReader;
+use std::io::{BufRead, Read, Write};
 use std::net::TcpListener;
 use std::net::TcpStream;
-use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
-use tokio::sync::RwLock;
 use tokio::sync::mpsc;
-use std::io::{BufRead, Read, Write};
-use self::handlers::checkpoints::m_getcheckpoints;
-use self::handlers::wallet::{m_backupwallet, m_encryptwallet, m_getaddressinfo, m_getaddtoaddress, m_getaddtowallet, m_getlistwallet, m_importprivkey, m_setlabel};
+use tokio::sync::RwLock;
 
 #[path = "handlers/mod.rs"]
 mod handlers;
@@ -846,9 +849,7 @@ impl RpcHandler {
             _ => RpcResponse::err("unknown method"),
         }
     }
-
 }
-
 
 fn write_http_response(
     mut stream: TcpStream,

@@ -1,0 +1,81 @@
+# Copyright (c) 2026 Aldianokto
+# Distributed under the Apache License, see the accompanying
+# file LICENSE or https://www.apache.org/licenses/LICENSE-2.0.
+
+# Continuous integration. It runs commands of the Makefile and the aliases in .cargo/config.toml;
+# see docs/CI.md. Clippy, cargo-deny, the repository checks and the tests are not run here, they are
+# run by hand when wanted.
+# Formatting is not checked here, the maintainer formats by hand. Nothing here changes how the code is compiled.
+
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push to the same branch or pull request cancels the older run.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# The token can only read the repository.
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  # The oldest Rust version the project promises to build with (`rust-version` in Cargo.toml).
+  msrv:
+    name: Minimum Rust version
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.90.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --workspace
+
+  # The second storage engine (docs/STORAGE_ENGINES.md) has to keep compiling.
+  redb-engine:
+    name: Build with the redb engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --no-default-features --features redb --all-targets
+
+  # Release build on every platform we ship. The binaries are kept for a week.
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --bins
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binaries-${{ matrix.os }}
+          path: |
+            target/release/xepay
+            target/release/xepayd
+            target/release/xepay-miner
+            target/release/xepay-genesis
+            target/release/xepay.exe
+            target/release/xepayd.exe
+            target/release/xepay-miner.exe
+            target/release/xepay-genesis.exe
+          if-no-files-found: error
+          retention-days: 7

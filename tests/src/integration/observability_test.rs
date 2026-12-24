@@ -109,7 +109,12 @@ fn the_version_file_is_the_one_source() {
     assert_eq!(spec::version(), version::VERSION);
     assert_eq!(version::user_agent(), xepay::p2p::message::USER_AGENT);
     assert_eq!(
-        format!("{}.{}.{}", version::major(), version::minor(), version::patch()),
+        format!(
+            "{}.{}.{}",
+            version::major(),
+            version::minor(),
+            version::patch()
+        ),
         version::VERSION
     );
 }
@@ -118,6 +123,9 @@ fn the_version_file_is_the_one_source() {
 fn the_protocol_version_is_not_the_software_version() {
     // The software version and the protocol version are different things, kept in different
     // files. The protocol version is announced in the P2P handshake and is pinned here.
-    assert_eq!(spec::PROTOCOL_VERSION, xepay::p2p::message::PROTOCOL_VERSION);
+    assert_eq!(
+        spec::PROTOCOL_VERSION,
+        xepay::p2p::message::PROTOCOL_VERSION
+    );
     assert_eq!(spec::PROTOCOL_VERSION, 2);
 }

@@ -303,7 +303,10 @@ fn a_target_at_the_limit_stays_a_valid_target() {
     let limit_nbits = spec::current_network().genesis_nbits();
     let eased = compute_retarget(limit_nbits, 4 * 36_000, 36_000);
     let t = pow::nbits_to_target(eased);
-    assert!(t.iter().any(|b| *b != 0), "a zero target would never be met");
+    assert!(
+        t.iter().any(|b| *b != 0),
+        "a zero target would never be met"
+    );
     assert!(target_f64(eased) >= target_f64(limit_nbits) * 0.999);
 }
 
@@ -361,7 +364,10 @@ fn two_nodes_with_the_same_blocks_compute_the_same_difficulty() {
         return;
     }
     let tip = first_boundary();
-    let f = view(SPACING_MS, vec![(tip - 700, 7 * HOUR_MS), (tip - 100, HOUR_MS)]);
+    let f = view(
+        SPACING_MS,
+        vec![(tip - 700, 7 * HOUR_MS), (tip - 100, HOUR_MS)],
+    );
     // Node 1 reads from a function, node 2 from a table filled in another order.
     let mut table: HashMap<u64, u128> = HashMap::new();
     for h in (0..=tip).rev() {
@@ -475,7 +481,8 @@ fn a_header_inside_a_window_must_repeat_the_parents_nbits() {
     let mut prev = boundary_parent();
     prev.index += 5; // not a boundary
     assert!(validation::rule_header_nbits_path(&prev, &header_after(&prev, START)).is_ok());
-    let e = validation::rule_header_nbits_path(&prev, &header_after(&prev, 0x1d01ffff)).unwrap_err();
+    let e =
+        validation::rule_header_nbits_path(&prev, &header_after(&prev, 0x1d01ffff)).unwrap_err();
     assert_eq!(e.code, "E063");
 }
 
@@ -499,14 +506,22 @@ fn child_with_timestamp(parent: &Block, ts: u128) -> Block {
 fn a_timestamp_before_the_parent_is_refused() {
     let now = xepay::utils::now_millis();
     let parent = parent_with_timestamp(now);
-    let err = validation::rule_block_timestamp_monotonic(&parent, &child_with_timestamp(&parent, now - 1))
-        .unwrap_err();
+    let err = validation::rule_block_timestamp_monotonic(
+        &parent,
+        &child_with_timestamp(&parent, now - 1),
+    )
+    .unwrap_err();
     assert_eq!(err.code, "E032");
-    let zero = validation::rule_block_timestamp_monotonic(&parent, &child_with_timestamp(&parent, 0))
-        .unwrap_err();
+    let zero =
+        validation::rule_block_timestamp_monotonic(&parent, &child_with_timestamp(&parent, 0))
+            .unwrap_err();
     assert_eq!(zero.code, "E032");
     // Equal to the parent is allowed.
-    assert!(validation::rule_block_timestamp_monotonic(&parent, &child_with_timestamp(&parent, now)).is_ok());
+    assert!(validation::rule_block_timestamp_monotonic(
+        &parent,
+        &child_with_timestamp(&parent, now)
+    )
+    .is_ok());
 }
 
 #[test]
@@ -516,7 +531,9 @@ fn a_timestamp_far_in_the_future_is_refused_and_a_near_one_is_accepted() {
     let limit = rules::max_future_block_time_at(11) as u128 * 1000;
     let far = child_with_timestamp(&parent, now + limit + 100_000);
     assert_eq!(
-        validation::rule_block_timestamp_monotonic(&parent, &far).unwrap_err().code,
+        validation::rule_block_timestamp_monotonic(&parent, &far)
+            .unwrap_err()
+            .code,
         "E050"
     );
     let near = child_with_timestamp(&parent, now + limit / 2);
@@ -543,7 +560,9 @@ fn a_block_built_on_a_parent_stamped_ahead_of_our_clock_is_still_valid() {
     .expect("block");
     // Stamped with the local clock alone, the block is refused by every node.
     assert_eq!(
-        validation::rule_block_timestamp_monotonic(&parent, &raw).unwrap_err().code,
+        validation::rule_block_timestamp_monotonic(&parent, &raw)
+            .unwrap_err()
+            .code,
         "E032"
     );
 

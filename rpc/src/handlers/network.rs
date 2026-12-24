@@ -6,12 +6,12 @@
 
 use crate::blockchain;
 use crate::p2p::addnode;
+use crate::p2p::network::lock_registry;
 use crate::p2p::network::NetworkCommand;
 use crate::p2p::network::PeerInfo;
-use crate::p2p::network::lock_registry;
-use serde_json::Value;
-use serde_json::json;
 use crate::rpc::{RpcHandler, RpcRequest, RpcResponse};
+use serde_json::json;
+use serde_json::Value;
 
 impl RpcHandler {
     pub(in crate::rpc) fn m_getnetworkinfo(&self) -> RpcResponse {

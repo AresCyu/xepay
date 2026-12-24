@@ -117,7 +117,12 @@ pub fn falcon_activation_for(network: Network) -> Option<u64> {
 /// Is `algo` accepted for a transaction in a block at `height`, with the activation height
 /// `falcon_activation`? Ed25519 always is; Falcon-512 from its activation height on, and only if a
 /// verifier is built in.
-pub fn is_enabled_in(algo: SigAlgo, height: u64, falcon_activation: Option<u64>, verifier: bool) -> bool {
+pub fn is_enabled_in(
+    algo: SigAlgo,
+    height: u64,
+    falcon_activation: Option<u64>,
+    verifier: bool,
+) -> bool {
     match algo {
         SigAlgo::Ed25519 => true,
         SigAlgo::Falcon512 => verifier && matches!(falcon_activation, Some(h) if height >= h),
@@ -126,7 +131,12 @@ pub fn is_enabled_in(algo: SigAlgo, height: u64, falcon_activation: Option<u64>,
 
 /// `is_enabled_in` with the settings of `network` and of this build.
 pub fn is_enabled(algo: SigAlgo, height: u64, network: Network) -> bool {
-    is_enabled_in(algo, height, falcon_activation_for(network), FALCON_VERIFIER_BUILT_IN)
+    is_enabled_in(
+        algo,
+        height,
+        falcon_activation_for(network),
+        FALCON_VERIFIER_BUILT_IN,
+    )
 }
 
 /// The scheme of a witness with these sizes, if it is one that is accepted at `height`. This is the
@@ -140,8 +150,12 @@ pub fn check_witness_in(
     falcon_activation: Option<u64>,
     verifier: bool,
 ) -> Result<SigAlgo, String> {
-    let algo = SigAlgo::from_public_key_len(public_key_len)
-        .ok_or_else(|| format!("no signature scheme has a public key of {} bytes", public_key_len))?;
+    let algo = SigAlgo::from_public_key_len(public_key_len).ok_or_else(|| {
+        format!(
+            "no signature scheme has a public key of {} bytes",
+            public_key_len
+        )
+    })?;
     if signature_len != algo.signature_size() {
         return Err(format!(
             "a {} signature has {} bytes, got {}",
@@ -151,7 +165,11 @@ pub fn check_witness_in(
         ));
     }
     if !is_enabled_in(algo, height, falcon_activation, verifier) {
-        return Err(format!("{} is not active at height {}", algo.name(), height));
+        return Err(format!(
+            "{} is not active at height {}",
+            algo.name(),
+            height
+        ));
     }
     Ok(algo)
 }
@@ -174,11 +192,16 @@ pub fn check_witness(
 
 /// Check one setting: an activation height needs a verifier, and must lie above the Xephash restart
 /// (the migration is a rule change of the Xephash era, never of the genesis rules).
-pub fn validate_one(activation: Option<u64>, verifier: bool, xephash_activation: u64) -> Result<(), String> {
+pub fn validate_one(
+    activation: Option<u64>,
+    verifier: bool,
+    xephash_activation: u64,
+) -> Result<(), String> {
     match activation {
         None => Ok(()),
         Some(_) if !verifier => Err(
-            "a Falcon-512 activation height is set but no Falcon-512 verifier is built in".to_string(),
+            "a Falcon-512 activation height is set but no Falcon-512 verifier is built in"
+                .to_string(),
         ),
         Some(h) if h <= xephash_activation => {
             Err("the Falcon-512 activation must lie above the Xephash activation".to_string())
@@ -192,9 +215,21 @@ pub fn validate_params() -> Result<(), String> {
     use crate::consensus::rules::{
         XEPHASH_ACTIVATION_MAIN, XEPHASH_ACTIVATION_REGTEST, XEPHASH_ACTIVATION_TEST,
     };
-    validate_one(FALCON_ACTIVATION_MAIN, FALCON_VERIFIER_BUILT_IN, XEPHASH_ACTIVATION_MAIN)?;
-    validate_one(FALCON_ACTIVATION_TEST, FALCON_VERIFIER_BUILT_IN, XEPHASH_ACTIVATION_TEST)?;
-    validate_one(FALCON_ACTIVATION_REGTEST, FALCON_VERIFIER_BUILT_IN, XEPHASH_ACTIVATION_REGTEST)
+    validate_one(
+        FALCON_ACTIVATION_MAIN,
+        FALCON_VERIFIER_BUILT_IN,
+        XEPHASH_ACTIVATION_MAIN,
+    )?;
+    validate_one(
+        FALCON_ACTIVATION_TEST,
+        FALCON_VERIFIER_BUILT_IN,
+        XEPHASH_ACTIVATION_TEST,
+    )?;
+    validate_one(
+        FALCON_ACTIVATION_REGTEST,
+        FALCON_VERIFIER_BUILT_IN,
+        XEPHASH_ACTIVATION_REGTEST,
+    )
 }
 
 #[cfg(test)]
@@ -205,8 +240,14 @@ mod tests {
     fn the_ids_and_sizes_agree_with_the_crypto_crate() {
         assert_eq!(ALGO_ID_ED25519, crate::ed25519::ALGO_ED25519);
         assert_eq!(ALGO_ID_FALCON_512, crate::ed25519::ALGO_FALCON_512);
-        assert_eq!(SigAlgo::Ed25519.public_key_size(), crate::ed25519::PUBLIC_KEY_SIZE);
-        assert_eq!(SigAlgo::Ed25519.signature_size(), crate::ed25519::SIGNATURE_SIZE);
+        assert_eq!(
+            SigAlgo::Ed25519.public_key_size(),
+            crate::ed25519::PUBLIC_KEY_SIZE
+        );
+        assert_eq!(
+            SigAlgo::Ed25519.signature_size(),
+            crate::ed25519::SIGNATURE_SIZE
+        );
         assert_eq!(SigAlgo::Falcon512.witness_size(), 897 + 666);
     }
 
@@ -230,7 +271,10 @@ mod tests {
         }
         assert_eq!(validate_params(), Ok(()));
         let verifier = FALCON_VERIFIER_BUILT_IN;
-        assert!(!verifier, "a release must not claim a verifier it does not have");
+        assert!(
+            !verifier,
+            "a release must not claim a verifier it does not have"
+        );
     }
 
     #[test]
@@ -243,7 +287,10 @@ mod tests {
 
     #[test]
     fn a_witness_is_checked_by_size_and_by_activation() {
-        assert_eq!(check_witness_in(32, 64, 5, None, false), Ok(SigAlgo::Ed25519));
+        assert_eq!(
+            check_witness_in(32, 64, 5, None, false),
+            Ok(SigAlgo::Ed25519)
+        );
         assert_eq!(
             check_witness_in(32, 666, 5, None, false),
             Err("a ed25519 signature has 64 bytes, got 666".to_string())
@@ -252,7 +299,10 @@ mod tests {
             check_witness_in(897, 666, 99, Some(100), true),
             Err("falcon-512 is not active at height 99".to_string())
         );
-        assert_eq!(check_witness_in(897, 666, 100, Some(100), true), Ok(SigAlgo::Falcon512));
+        assert_eq!(
+            check_witness_in(897, 666, 100, Some(100), true),
+            Ok(SigAlgo::Falcon512)
+        );
         assert_eq!(
             check_witness_in(100, 64, 5, None, false),
             Err("no signature scheme has a public key of 100 bytes".to_string())

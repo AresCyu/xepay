@@ -73,7 +73,10 @@ fn constant_time_checks_run_before_merkle_and_proof_of_work() {
         b.nbits = chain.nbits ^ 1; // defect 2: not the nbits the chain calls for
         b.hash = b.calculate_hash();
         let err = validation::validate_block(&mut chain, &prev, &b).unwrap_err();
-        assert_eq!(err.code, "E033", "the nbits are checked before the merkle root");
+        assert_eq!(
+            err.code, "E033",
+            "the nbits are checked before the merkle root"
+        );
     });
 }
 

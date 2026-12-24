@@ -51,7 +51,12 @@ pub fn parse_setting(text: &str) -> Result<Setting, String> {
         other => other
             .parse::<Ipv4Addr>()
             .map(Setting::Gateway)
-            .map_err(|_| format!("XEPAY_NATPMP={:?} is not off, auto or a gateway IPv4 address", text)),
+            .map_err(|_| {
+                format!(
+                    "XEPAY_NATPMP={:?} is not off, auto or a gateway IPv4 address",
+                    text
+                )
+            }),
     }
 }
 
@@ -86,7 +91,11 @@ pub fn parse_external_address_response(buf: &[u8]) -> Result<Ipv4Addr, String> {
 }
 
 /// Request of a TCP mapping (opcode 2).
-pub fn map_tcp_request(internal_port: u16, suggested_external_port: u16, lifetime: u32) -> [u8; 12] {
+pub fn map_tcp_request(
+    internal_port: u16,
+    suggested_external_port: u16,
+    lifetime: u32,
+) -> [u8; 12] {
     let mut out = [0u8; 12];
     out[1] = 2;
     out[4..6].copy_from_slice(&internal_port.to_be_bytes());
@@ -160,7 +169,10 @@ async fn exchange(gateway: Ipv4Addr, request: &[u8]) -> Result<Vec<u8>, String> 
     let target = SocketAddr::from((gateway, GATEWAY_PORT));
     let mut wait = Duration::from_millis(250);
     for _ in 0..3 {
-        socket.send_to(request, target).await.map_err(|e| e.to_string())?;
+        socket
+            .send_to(request, target)
+            .await
+            .map_err(|e| e.to_string())?;
         let mut buf = [0u8; 64];
         match tokio::time::timeout(wait, socket.recv_from(&mut buf)).await {
             Ok(Ok((n, from))) => {
@@ -211,7 +223,10 @@ pub async fn run(setting: Setting, port: u16) {
                     "natpmp",
                     "port forwarded",
                     &[
-                        ("external", format!("{}:{}", external, mapping.external_port)),
+                        (
+                            "external",
+                            format!("{}:{}", external, mapping.external_port),
+                        ),
                         ("lifetime_s", mapping.lifetime.to_string()),
                     ],
                 );
@@ -272,7 +287,9 @@ mod tests {
 
     #[test]
     fn a_mapping_is_read() {
-        let answer = [0, 130, 0, 0, 0, 0, 0, 9, 0x1d, 0x83, 0x1d, 0x84, 0, 0, 0x0e, 0x10];
+        let answer = [
+            0, 130, 0, 0, 0, 0, 0, 9, 0x1d, 0x83, 0x1d, 0x84, 0, 0, 0x0e, 0x10,
+        ];
         assert_eq!(
             parse_map_response(&answer),
             Ok(Mapping {
@@ -288,7 +305,10 @@ mod tests {
         let refused = [0, 128, 0, 2, 0, 0, 0, 9, 0, 0, 0, 0];
         let err = parse_external_address_response(&refused).expect_err("refused");
         assert!(err.contains("not authorized"), "{}", err);
-        assert!(parse_external_address_response(&[0, 128]).is_err(), "too short");
+        assert!(
+            parse_external_address_response(&[0, 128]).is_err(),
+            "too short"
+        );
         let wrong_version = [1, 128, 0, 0, 0, 0, 0, 9, 1, 2, 3, 4];
         assert!(parse_external_address_response(&wrong_version).is_err());
         let wrong_opcode = [0, 130, 0, 0, 0, 0, 0, 9, 1, 2, 3, 4];
@@ -298,10 +318,14 @@ mod tests {
 
     #[test]
     fn the_default_gateway_is_found_in_the_route_table() {
-        let table = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n\
+        let table =
+            "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n\
                      eth0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n\
                      eth0\t0001A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n";
-        assert_eq!(parse_proc_net_route(table), Some(Ipv4Addr::new(192, 168, 1, 1)));
+        assert_eq!(
+            parse_proc_net_route(table),
+            Some(Ipv4Addr::new(192, 168, 1, 1))
+        );
         assert_eq!(parse_proc_net_route("Iface\tDestination\n"), None);
         assert_eq!(parse_proc_net_route(""), None);
     }

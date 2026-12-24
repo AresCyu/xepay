@@ -4,10 +4,10 @@
 
 //! State snapshots: `dumpsnapshot`, `verifysnapshot` (`docs/SNAPSHOTS.md`).
 
-use crate::storage::snapshot::Snapshot;
-use crate::storage::snapshot;
-use serde_json::json;
 use crate::rpc::{RpcHandler, RpcRequest, RpcResponse};
+use crate::storage::snapshot;
+use crate::storage::snapshot::Snapshot;
+use serde_json::json;
 
 impl RpcHandler {
     /// `dumpsnapshot <name>`: write every account of the current state to
