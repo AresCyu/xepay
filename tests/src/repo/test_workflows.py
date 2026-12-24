@@ -11,26 +11,25 @@ from tests.src.repo.common import BIN_NAMES, RELEASE_ARCHIVES, exists, read
 
 CI = ".github/workflows/ci.yml"
 RELEASE = ".github/workflows/release.yml"
-SECURITY = ".github/workflows/security.yml"
 
 
 class WorkflowTests(unittest.TestCase):
     def test_files_exist_and_are_documented(self):
-        for path in (CI, RELEASE, SECURITY, ".github/dependabot.yml", "docs/CI.md"):
+        for path in (CI, RELEASE, ".github/dependabot.yml", "docs/CI.md"):
             self.assertTrue(exists(path), path)
-        for path in (CI, RELEASE, SECURITY, ".github/dependabot.yml"):
+        for path in (CI, RELEASE, ".github/dependabot.yml"):
             self.assertIn("Copyright (c) 2026 Aldianokto", read(path), path)
-        for name in ("ci.yml", "release.yml", "security.yml", "dependabot.yml"):
+        for name in ("ci.yml", "release.yml", "dependabot.yml"):
             self.assertIn(name, read("docs/CI.md"))
 
     def test_no_tabs_and_no_trailing_spaces(self):
-        for path in (CI, RELEASE, SECURITY, ".github/dependabot.yml"):
+        for path in (CI, RELEASE, ".github/dependabot.yml"):
             for number, line in enumerate(read(path).splitlines(), 1):
                 self.assertNotIn("\t", line, "%s:%d" % (path, number))
                 self.assertEqual(line, line.rstrip(), "%s:%d trailing space" % (path, number))
 
     def test_the_token_is_read_only_except_for_publishing(self):
-        for path in (CI, RELEASE, SECURITY):
+        for path in (CI, RELEASE):
             text = read(path)
             self.assertRegex(text, r"(?m)^permissions:\n  contents: read\n", path)
             self.assertNotIn("pull_request_target", text, path)
@@ -38,38 +37,29 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("contents: write", read(CI))
 
     def test_every_action_has_a_version(self):
-        for path in (CI, RELEASE, SECURITY):
+        for path in (CI, RELEASE):
             for use in re.findall(r"uses:\s*(\S+)", read(path)):
                 self.assertRegex(use, r"^[\w./-]+@[\w.-]+$", "%s: %s has no version" % (path, use))
                 self.assertFalse(use.endswith(("@main", "@master")), "%s: %s" % (path, use))
 
-    def test_ci_runs_what_the_makefile_runs(self):
+    def test_ci_only_builds(self):
+        # The maintainer runs fmt, clippy, cargo-deny and the tests by hand; CI only checks that
+        # the code builds (docs/CI.md).
         ci = read(CI)
         for command in (
-            "cargo clippy --all-targets",
             "cargo build --release --bins",
-            "python3 -m unittest discover -s tests/src/repo -t .",
-            "python3 test-vectors/src/generate.py --check",
-            "python3 scripts/src/bump-version.py --check",
-            "cargo test --features skip-pow --release --lib",
-            "cargo test --features skip-pow --release --test integration",
-            "cargo test --workspace --doc",
+            "cargo check --workspace",
+            "cargo check --no-default-features --features redb --all-targets",
         ):
             self.assertIn(command, ci, command)
-        makefile = read("Makefile")
-        self.assertIn("clippy --workspace --all-targets --locked -- -D warnings", makefile)
-        for path in (CI, RELEASE, SECURITY):
+        code = "\n".join(l for l in ci.splitlines() if not l.strip().startswith("#"))
+        for left_out in ("cargo clippy", "cargo test", "cargo fmt", "rustfmt", "cargo-deny", "unittest", "-D warnings"):
+            self.assertNotIn(left_out, code, left_out)
+        for path in (CI, RELEASE):
             self.assertNotIn("--locked", read(path), path)
 
-    def test_clippy_and_deny_do_not_block(self):
-        ci = read(CI)
-        self.assertNotIn("-D warnings", ci)
-        self.assertEqual(ci.count("continue-on-error: true"), 1)
-        self.assertIn("continue-on-error: true", read(SECURITY))
-
     def test_formatting_is_left_to_the_maintainer(self):
-        # `cargo fmt --all` is run by hand (the maintainer's choice), so no workflow checks it.
-        for path in (CI, RELEASE, SECURITY):
+        for path in (CI, RELEASE):
             self.assertNotIn("cargo fmt", read(path), path)
             self.assertNotIn("rustfmt", read(path), path)
 
